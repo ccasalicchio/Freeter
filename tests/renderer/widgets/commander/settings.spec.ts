@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { settingsEditorComp } from '@/widgets/commander/settings';
+import { createSettingsState, settingsEditorComp } from '@/widgets/commander/settings';
 import { OpenDialogResult } from '@/widgets/appModules';
 import { screen } from '@testing-library/react';
 import { setupSettingsSut } from '@tests/widgets/setupSut'
@@ -83,5 +83,23 @@ describe('Commander Widget Settings', () => {
     await userEvent.click(btn);
 
     expect(getSettings().cwd).toEqual(pickedCwd)
+  })
+
+  it('should allow to toggle "Allow AI to run these command-lines", default off', async () => {
+    const settings = fixtureSettings({ allowAiRun: false });
+    const { userEvent, getSettings } = setupSettingsSut(settingsEditorComp, settings);
+    const checkbox = screen.getByRole('checkbox', { name: /allow ai to run these command-lines/i });
+    expect(checkbox).not.toBeChecked();
+
+    await userEvent.click(checkbox);
+
+    expect(getSettings().allowAiRun).toBe(true);
+  })
+
+  it('createSettingsState should turn the AI opt-in on only for a literal true', () => {
+    expect(createSettingsState({}).allowAiRun).toBe(false);
+    expect(createSettingsState({ allowAiRun: 'true' } as never).allowAiRun).toBe(false);
+    expect(createSettingsState({ allowAiRun: 1 } as never).allowAiRun).toBe(false);
+    expect(createSettingsState({ allowAiRun: true }).allowAiRun).toBe(true);
   })
 })

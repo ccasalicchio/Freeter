@@ -58,6 +58,18 @@ describe('sanitizeAppStateForExport', () => {
     expect(res.obj.entities.widgets).toEqual({ AI: { id: 'AI', type: 'alert-inbox', settings: { ingestToken: '', maxAlerts: 10 } } });
   })
 
+  it('should turn off every commander\'s "Allow AI to run" opt-in', () => {
+    const res = sanitizeAppStateForExport(doc({
+      C1: { id: 'C1', type: 'commander', settings: { cmds: ['npm test'], cwd: '/repo', allowAiRun: true } },
+      C2: { id: 'C2', type: 'commander', settings: { cmds: ['ls'], cwd: '' } },
+    }));
+
+    expect(res.obj.entities.widgets).toEqual({
+      C1: { id: 'C1', type: 'commander', settings: { cmds: ['npm test'], cwd: '/repo', allowAiRun: false } },
+      C2: { id: 'C2', type: 'commander', settings: { cmds: ['ls'], cwd: '' } },
+    });
+  })
+
   it('should blank the MCP token and disable the MCP server', () => {
     const res = sanitizeAppStateForExport(doc({}, { appConfig: { uiTheme: 'dark', mcp: { enabled: true, port: 1234, token: 'bearer', allowExternal: true } } }));
 

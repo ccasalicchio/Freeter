@@ -198,6 +198,11 @@ if (!app.requestSingleInstanceLock()) {
     // shell (open URLs/paths): IPC controllers and the MCP freeter_open_link action
     const shellProvider = createShellProvider();
 
+    // terminal (commander widget): IPC controllers and the MCP freeter_run_commander action
+    const appsProvider = createAppsProvider();
+    const childProcessProvider = createChildProcessProvider();
+    const execCmdLinesInTerminalUseCase = createExecCmdLinesInTerminalUseCase({ appsProvider, childProcessProvider, processProvider })
+
     // localhost MCP server for AI clients (Settings > AI / MCP)
     const mcpServer = createFreeterMcpServer({
       appDataStorage,
@@ -210,6 +215,7 @@ if (!app.requestSingleInstanceLock()) {
       openExternalUrl: url => shellProvider.openExternal(url),
       showNotification: showDesktopNotification,
       backupNow: () => autoBackup.runNow(),
+      execCmdLines: execCmdLinesInTerminalUseCase,
       reloadRenderer: () => (appWindow as unknown as ElectronBrowserWindow | null)?.reload()
     });
     try {
@@ -274,9 +280,6 @@ if (!app.requestSingleInstanceLock()) {
 
     const showBrowserWindowUseCase = createShowBrowserWindowUseCase();
 
-    const appsProvider = createAppsProvider();
-    const childProcessProvider = createChildProcessProvider();
-    const execCmdLinesInTerminalUseCase = createExecCmdLinesInTerminalUseCase({ appsProvider, childProcessProvider, processProvider })
 
     const openAppUseCase = createOpenAppUseCase({ childProcessProvider, processProvider })
 

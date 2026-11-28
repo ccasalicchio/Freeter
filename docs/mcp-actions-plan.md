@@ -3,7 +3,7 @@
 What the Freeter MCP server can do today, what's missing, and the order to
 build the rest. Date: 2026-08-12.
 
-## Current surface (44 tools + 2 resource templates)
+## Current surface (45 tools + 2 resource templates)
 
 **Read**: `list_projects`, `list_workflows` (incl. isArchived), `list_widgets`,
 `get_widget` (full settings of any widget), `read_note`, `read_todo`,
@@ -26,11 +26,13 @@ handlers enumerate every note / to-do widget across projects (named
 "Project / Workflow / Widget").
 **Navigation**: `switch_project`, `switch_workflow`.
 **Safety**: `undo` (20-deep, covers all MCP mutations, undo-of-undo = redo;
-undo never restores the MCP config, so it can't re-enable actions or a revoked token).
+undo never restores the MCP config, so it can't re-enable actions or a revoked token;
+persisted across restarts and refused when it would overwrite newer manual edits, see T013).
 **Monitoring (read)**: `read_monitors` (configuration-level summary, see T012 below).
 **Actions (opt-in, Phase 3)**: `trigger_webhook`, `open_link`,
-`show_notification`, `backup_now` — refused unless Settings → AI "Allow AI to
-trigger actions" is on.
+`run_commander`, `show_notification`, `backup_now` — refused unless Settings →
+AI "Allow AI to trigger actions" is on; webhook, link and commander targets
+written over MCP are refused until the user edits them (B007).
 
 Non-tool surface on the same listener (added 2026-08-13): `POST
 /ingest/{token}` — webhook alert ingest for the `alert-inbox` widget (path
@@ -59,7 +61,7 @@ by the `freeter_show_notification` tool).
 | `freeter_read_calendar / add_calendar_event(widgetId, date, title, description?)` | ✅ Shipped 2026-08-13. Data model: `{events: [{id, title, date: 'YYYY-MM-DD', description}], nextEventId}` under key `events`; all-day events only (no time-of-day field), date validated as a real calendar day. |
 | MCP **resources** | ✅ Shipped 2026-08-13. `freeter://note/{widgetId}` (text/markdown) + `freeter://todo/{widgetId}` (application/json) via `registerResource` + `ResourceTemplate`; list callbacks enumerate all note/to-do widgets across projects as "Project / Workflow / Widget". |
 
-### Phase 3 — action execution (OPT-IN; separate setting) — SHIPPED 2026-11-28 (except run_commander)
+### Phase 3 — action execution (OPT-IN; separate setting) — SHIPPED 2026-11-28 (run_commander: T010, branch `feat/mcp-commander-undo`)
 These make external things happen, so they ship behind a toggle in
 Settings → AI ("Allow AI to trigger actions", default OFF), stored as
 `ui.appConfig.mcp.allowActions`. Every action tool reads it from the SAVED
@@ -80,7 +82,7 @@ outcome; never URLs, bodies, toast texts or secrets). No undo (no state change).
 |---|---|
 | `freeter_trigger_webhook(widgetId)` | ✅ Shipped. Sends the saved request exactly like the widget (GET/PUT else POST; body + JSON Content-Type only for non-GET with a body) through the same main-process HTTP function as the widget `http` API (`infra/httpRequest`). `enc:v1:` values are decrypted with safeStorage, failure sends nothing. http(s) only. Returns the status only — never the URL (often bearer-equivalent) or response body. |
 | `freeter_open_link(widgetId, urlIndex?)` | ✅ Shipped. Opens the saved non-empty URLs (or the `urlIndex`-th) after the same https:// normalization as the shell use case; anything not http(s) (`file:`, `javascript:`, `ms-*:`) is refused. **Deviation:** always the default browser — the widget's custom `browserPath` is NOT honoured over MCP, because the widget spawns it with the URL as an argument and `update_widget` can write both (`powershell.exe` + `https://x;calc` = command execution). |
-| `freeter_run_commander(widgetId)` | **Not built** (T010, out of scope). Highest risk — needs a per-widget "AI may run this" checkbox, not just the global toggle. |
+| `freeter_run_commander(widgetId)` | ✅ Shipped (T010). Runs the widget's saved non-empty command-lines through the same main-process `execCmdLinesInTerminal` use case as the widget's terminal API (each line in its own OS terminal window, saved `cwd`). Three gates, in order: the actions toggle; the per-widget opt-in `allowAiRun` ("Allow AI to run these command-lines" checkbox in the commander settings, default off, only a literal `true` counts); and B007 (any command-line or the cwd written over MCP is refused). MCP can never set the opt-in: `create_widget`/`update_widget` refuse any `allowAiRun` key (also `null`), and every MCP state write (duplicate_workflow clones, undo) turns off an opt-in that is not on in the saved state right now. No command, args or cwd input. Logs tool, widget id, outcome and the number of lines, never the text. **No exit status or output**: the use case spawns each line detached in a terminal window, so no status exists; output stays in that window (capturing it would also hand terminal output, which can contain secrets, to the token holder). |
 | `freeter_show_notification(title, body)` | ✅ Shipped. Control characters stripped; title ≤ 100, body ≤ 500 chars (truncated). |
 | `freeter_backup_now()` | ✅ Shipped. `AutoBackup.runNow()` writes the same sanitized backup file into the configured folder, even when scheduled backups are off; errors when no folder is set. |
 
@@ -104,16 +106,58 @@ others would need the widgets to save a last result (future work).
 - ✅ `freeter_read_monitors()` — shipped 2026-11-28 as T012 (see Phase 3 section).
 - ✅ `freeter_set_theme(themeId)` — switch theme (`ui.appConfig.uiTheme`: `auto` or one of 8 themes; unknown ids rejected with the valid list; undo-covered). Shipped 2026-11-28.
 - Batch variant of `update_widget` (array input) if tool-call round-trips prove slow in practice.
-- Undo hardening: persist the stack to disk (survive restarts); conflict guard that warns when the state changed since the undone op (hash compare) instead of silently clobbering manual edits.
+- ✅ Undo hardening (T013, branch `feat/mcp-commander-undo`) — see the T013 section below.
+
+#### T013 — persistent undo with a conflict guard — SHIPPED (decisions)
+- **Persisted** in main-process DataStorage key `mcp-undo` (`{v:1, entries}`),
+  loaded once and kept in memory as the source of truth, rewritten after each
+  change; all bookkeeping runs under one async lock (no lost entries from
+  concurrent requests). Not part of profile exports/backups (only `app` is).
+- **Diffs, not snapshots** (`src/main/infra/mcpServer/undoHistory.ts`): an
+  app-state entry stores only the paths the change touched, down to
+  `obj.entities.<collection>.<id>` and `obj.ui.<section>.<key>`, each with the
+  value before and a signature of the value the change produced. A typical
+  entry is one widget/workflow (hundreds of bytes) instead of the whole state.
+  Widget-content entries store the previous text plus a hash of the written text.
+- **Bound**: at most 20 entries AND at most 4 MiB of serialized JSON (oldest
+  evicted first); a single entry bigger than the cap (e.g. replacing a huge
+  note) is not recorded, so that change is not undoable (logged). The cap is
+  injectable (`undoMaxBytes`) for tests.
+- **Conflict guard**: undo is refused, with nothing changed and the history
+  kept, when any touched path no longer holds what the MCP change produced
+  (canonical sorted-key JSON hashes, so the renderer's key reordering doesn't
+  count). Per path rather than one whole-state hash: the renderer rewrites
+  the state on every save (key order, defaults, tab switches), so a
+  whole-state hash would refuse nearly every undo, and unrelated edits are not
+  at risk because undo only writes the touched paths. Entity paths compare per
+  key and per settings key, ignoring keys the produced value didn't have
+  (renderer defaults added on load). Residual: a user edit that only ADDS a
+  settings key the MCP write didn't set is not detected.
+- **No `force`**: the guard protects exactly the user's newer manual edits;
+  a forced undo would let a token holder revert them (e.g. turn a commander's
+  "Allow AI to run" back on after the user switched it off).
+- The MCP config (`ui.appConfig.mcp`: token, toggle) is never diffed, stored or
+  restored, so the bearer token never lands in `mcp-undo` and undo keeps the
+  current config. Undo also never turns a commander opt-in back on.
+- Undo-of-undo still toggles (redo); it does not walk deeper.
 
 ## Security model (decided)
 - Read/structure/content tools: token-auth only, as today. All mutations undo-covered.
 - Action-execution tools: additional opt-in setting; commander execution additionally per-widget opt-in. Rationale: an exfiltrated token must not become arbitrary command execution.
 - Secrets in widget settings (github tokens, vault entries): `get_widget` REDACTS keys named token/password/secret (mask to `***`), and `update_widget` accepts writes to them. Password-vault widgets are excluded from get/update entirely. **(Phase 1 hardening, do first.)**
 - B006 (2026-11-28): `get_widget` masking also covers every key declared secret for the widget type (`src/main/base/secretSettings.ts`, so legacy plaintext such as a pre-#33 json-stat `headersJson` is masked) and any `enc:v1:` ciphertext under any key at any depth.
-- Action tools never take a URL/command/header from MCP input and never run a program path from widget settings (link-opener `browserPath` ignored). Known residual: `update_widget` (not gated) can change a webhook-button's URL/body or a link-opener's URLs, which a later action call then uses; with the toggle on, a token holder can therefore make HTTP requests to arbitrary http(s) targets and open arbitrary http(s) pages.
+- Action tools never take a URL/command/header from MCP input and never run a program path from widget settings (link-opener `browserPath` ignored).
+- **B007 (decided, closes the retarget-then-trigger residual)**: action tools act only on targets the USER set. `src/main/infra/mcpServer/actionTargets.ts`, record in main DataStorage key `mcp-action-targets` (not app state: the renderer normalizes and rewrites that).
+  - Granularity: per widget, per value — webhook `url` and `body` (the body only when it is sent, i.e. non-GET), each link-opener URL, each commander line and the `cwd`. Per value, so a cosmetic edit of one field (body, cwd, name) doesn't approve an MCP-written value in another, and `open_link` with `urlIndex` still opens the user's own URLs. The webhook method is not a target (GET/PUT/POST changes neither destination nor payload, and tainting a 3-value field would lock the user out of re-selecting it).
+  - Values are hashed (sha256, no plaintext in the record) after the same normalization the renderer's `createSettingsState` and the action apply, so the renderer's normalize-and-resave after an MCP reload can't wash a value clean.
+  - Recording: every MCP state write (`writeState`, so create/update/duplicate and any future tool) compares each webhook/link/commander widget with the saved state before the write; values not present in that widget before are recorded as MCP-written. So MCP writing the value the widget has right now locks nothing, but a value the user had earlier and removed (a deleted command line, an old URL; also A→B→A) is MCP-written when MCP puts it back: there is deliberately no "known user value" exemption, which would let MCP resurrect what the user deleted. An empty commander `cwd` is a target too (the lines would run in Freeter's own working directory), recorded only when MCP cleared a set cwd, so commanders MCP creates without a cwd don't lock a legitimately empty one. The record is persisted BEFORE the state is written; if saving it fails nothing is written.
+  - The record is never cleared by undo: MCP-written values stay refused when undo/redo brings them back (a single "last hash" would be bypassable by write X, write Y, undo). Hashes still in the state or restorable by undo are never pruned; only non-live ones go, beyond 64 per widget / 1000 widgets.
+  - `duplicate_workflow` copies each source widget's record to its clone (an MCP-written webhook stays refused in the copy; a copy of a user widget stays usable) and turns off cloned commander opt-ins.
+  - Allowed again once the user edits the value in Freeter (the hash no longer matches). Re-saving unchanged stays refused (indistinguishable from not reviewing); the refusal says to edit.
+  - Fail closed: an unreadable record taints every current target (the user re-edits what AI should fire; clicking widgets in Freeter is unaffected). A missing record (first run) trusts the targets already in the state.
+  - Residuals: copying an MCP-written widget by hand in the UI, or importing a profile/backup holding an MCP-written target into an install whose record doesn't cover it (another machine, a fresh install, or a record pruned since), yields an untracked target (all need the user's action). Exports and backups turn every commander opt-in off, so a restore never brings back runnable command lines.
 
 ## Open questions (defaults chosen)
 1. Delete tools for workflows/projects — **not planned**; archive covers the need, delete stays UI-only.
-2. Undo depth 20, memory-only — revisit in Phase 4.
+2. Undo depth 20 — persisted across restarts with a 4 MiB cap and a conflict guard since T013.
 3. Resources vs tools for content — tools first (universal client support), resources in Phase 2.

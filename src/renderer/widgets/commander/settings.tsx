@@ -9,11 +9,14 @@ import { useEffect, useRef, useState } from 'react';
 export interface Settings {
   cmds: List<string>;
   cwd: string;
+  /** "Allow AI to run these command-lines" (MCP freeter_run_commander); only the user can set it */
+  allowAiRun: boolean;
 }
 
 export const createSettingsState: CreateSettingsState<Settings> = (settings) => ({
   cmds: Array.isArray(settings.cmds) ? settings.cmds.map(cmd=>typeof cmd==='string'?cmd:'') : [''],
-  cwd: typeof settings.cwd === 'string' ? settings.cwd : ''
+  cwd: typeof settings.cwd === 'string' ? settings.cwd : '',
+  allowAiRun: settings.allowAiRun === true
 })
 
 function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactComponentProps<Settings>) {
@@ -108,6 +111,22 @@ function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactComponen
             }]}
           />
         </SettingRow>
+      </SettingBlock>
+
+      <SettingBlock
+        titleForId='commander-allow-ai-run'
+        title='AI Access'
+        moreInfo='Lets AI clients connected over MCP run these command-lines (freeter_run_commander), when "Allow AI to trigger actions" is also on in Settings > AI. Command-lines or a working directory written by an AI are never run by it until you edit them here.'
+      >
+        <label>
+          <input
+            id='commander-allow-ai-run'
+            type='checkbox'
+            checked={settings.allowAiRun}
+            onChange={e => updateSettings({...settings, allowAiRun: e.target.checked})}
+          />
+          Allow AI to run these command-lines
+        </label>
       </SettingBlock>
     </>
   )

@@ -103,6 +103,7 @@ async function setup(encryptString = jest.fn((plainText: string) => `CIPHER(${pl
     openExternalUrl: jest.fn(),
     showNotification: jest.fn(),
     backupNow: jest.fn(),
+    execCmdLines: jest.fn(),
   });
   const port = await getFreePort();
   server.start({ enabled: true, port, token: mcpToken });

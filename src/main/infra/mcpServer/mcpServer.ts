@@ -29,7 +29,7 @@ import {
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
   getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig,
   actionsAllowed, buildWebhookRequest, selectLinkOpenerUrls, cleanNotificationText,
-  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings
+  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings, AppStateDoc
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload, parseAlertInboxData
@@ -37,6 +37,15 @@ import {
 import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
+import {
+  ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes, commanderAllowAiRunKey, commanderCmdLines,
+  createEmptyActionTargetStore, keepCommanderOptInUserOnly, mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore,
+  recordAllCurrentTargetsAsMcp, recordMcpTargetWrites
+} from '@/infra/mcpServer/actionTargets';
+import {
+  UndoEntry, applyUndoOps, boundUndoEntries, conflictingOps, defaultUndoMaxBytes, describePath, diffState, hashValue,
+  parseUndoHistory, serializeUndoHistory, undoEntryBytes, undoWidgetEntities
+} from '@/infra/mcpServer/undoHistory';
 
 export interface McpServerConfig {
   enabled: boolean;
@@ -66,6 +75,13 @@ type Deps = {
   showNotification: (title: string, body: string) => void;
   /** writes a profile backup into the configured auto-backup folder now */
   backupNow: () => Promise<RunNowResult>;
+  /**
+   * runs command lines in the OS terminal, detached (the commander widget's
+   * terminal API: main-process execCmdLinesInTerminal use case)
+   */
+  execCmdLines: (cmdLines: ReadonlyArray<string>, cwd?: string) => Promise<void>;
+  /** byte cap of the persisted undo history (default 4 MiB) */
+  undoMaxBytes?: number;
   /** app version, reported by freeter_get_app_info */
   appVersion: string;
   /** data directory root, reported by freeter_get_app_info */
@@ -114,7 +130,7 @@ function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<s
 
 export function createFreeterMcpServer({
   appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir,
-  httpRequest, openExternalUrl, showNotification, backupNow
+  httpRequest, openExternalUrl, showNotification, backupNow, execCmdLines, undoMaxBytes = defaultUndoMaxBytes
 }: Deps) {
   let httpServer: http.Server | null = null;
 
@@ -137,6 +153,8 @@ export function createFreeterMcpServer({
   async function readState() {
     return parseAppState(await appDataStorage.getText('app'));
   }
+
+  const allowAiRunRefusedMessage = `The commander setting "${commanderAllowAiRunKey}" ("Allow AI to run these command-lines") can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
 
   const actionsOffMessage = 'AI actions are turned off in Freeter. To allow this, the user must enable "Allow AI to trigger actions" in Freeter: Settings > AI. Nothing was done.';
 
@@ -244,38 +262,190 @@ export function createFreeterMcpServer({
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, stored: entries.length }));
   }
 
-  // undo history for MCP mutations; lives for the app's lifetime (max 20 entries)
-  interface UndoEntry {
-    label: string;
-    at: string;
-    appStateJson?: string;
-    widgetData?: { widgetId: string; key: string; prevText: string | undefined };
-  }
-  const undoStack: UndoEntry[] = [];
-  function pushUndo(entry: UndoEntry): void {
-    undoStack.push(entry);
-    if (undoStack.length > 20) {
-      undoStack.shift();
-    }
-  }
+  // ---- persisted bookkeeping (main-process DataStorage keys, not app state):
+  // the MCP undo history (T013) and the MCP-written action targets (B007).
+  // Both are loaded once and then kept in memory as the source of truth;
+  // every mutation of them runs under `locked`, so concurrent MCP requests
+  // can't lose entries.
+  const undoStorageKey = 'mcp-undo';
+  const actionTargetsStorageKey = 'mcp-action-targets';
+  let undoStack: UndoEntry[] = [];
+  let actionTargets: ActionTargetStore = createEmptyActionTargetStore();
+  let loaded: Promise<void> | null = null;
 
-  async function writeState(stateObj: object, undoLabel?: string) {
-    if (undoLabel) {
-      const prev = await appDataStorage.getText('app');
-      if (prev !== undefined) {
-        pushUndo({ label: undoLabel, at: new Date().toISOString(), appStateJson: prev });
+  function ensureLoaded(): Promise<void> {
+    loaded ??= (async () => {
+      undoStack = parseUndoHistory(await appDataStorage.getText(undoStorageKey));
+      boundUndoEntries(undoStack, undoMaxBytes);
+      const parsed = parseActionTargetStore(await appDataStorage.getText(actionTargetsStorageKey));
+      if (parsed === 'corrupt') {
+        // fail closed: treat every target in the state as MCP-written
+        logToFile('warn', 'mcp: the MCP-written action targets record is unreadable; every current action target now needs a user edit before AI can fire it');
+        actionTargets = createEmptyActionTargetStore();
+        recordAllCurrentTargetsAsMcp(actionTargets, await readState());
+        await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
+      } else {
+        // nothing saved yet (first run with B007): targets already in the state are the user's
+        actionTargets = parsed ?? createEmptyActionTargetStore();
       }
-    }
-    await appDataStorage.setText('app', JSON.stringify(stateObj));
-    reloadRenderer();
+    })();
+    return loaded;
   }
 
-  async function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string) {
-    const storage = await widgetDataStorageManager.getObject(widgetId);
-    const prevText = await storage.getText(key);
-    pushUndo({ label: undoLabel, at: new Date().toISOString(), widgetData: { widgetId, key, prevText } });
-    await storage.setText(key, text);
-    reloadRenderer();
+  let lockChain: Promise<unknown> = Promise.resolve();
+  function locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = lockChain.then(async () => {
+      await ensureLoaded();
+      return fn();
+    });
+    lockChain = run.catch(() => undefined);
+    return run;
+  }
+
+  async function persistUndo(): Promise<void> {
+    try {
+      await appDataStorage.setText(undoStorageKey, serializeUndoHistory(undoStack));
+    } catch (err) {
+      // best effort: the history still works in memory
+      logToFile('warn', `mcp: could not save the undo history: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function pushUndo(entry: UndoEntry): void {
+    if (undoEntryBytes(entry) > undoMaxBytes) {
+      logToFile('warn', `mcp: change "${entry.label}" is too large for the undo history and can't be undone`);
+      return;
+    }
+    undoStack.push(entry);
+    boundUndoEntries(undoStack, undoMaxBytes);
+  }
+
+  /** target hashes still in the state or restorable by undo, per widget id (never pruned) */
+  function liveTargetHashes(state: AppStateDoc | null) {
+    const live = new Map<string, Set<string>>();
+    addLiveTargetHashes(live, Object.entries(state?.obj?.entities?.widgets ?? {}));
+    addLiveTargetHashes(live, undoWidgetEntities(undoStack));
+    return live;
+  }
+
+  /**
+   * Writes the app state for an MCP tool: keeps the commander opt-in
+   * user-only, records the action targets the write introduces (persisted
+   * BEFORE the state is written: if that fails, nothing is written), pushes
+   * the undo diff, then writes the state and reloads the renderer.
+   * `clonedFrom` maps widgets cloned by duplicate_workflow to their source.
+   */
+  function writeState(stateObj: AppStateDoc, undoLabel?: string, clonedFrom?: Record<string, string>) {
+    return locked(async () => {
+      const prevJson = await appDataStorage.getText('app');
+      const prevState = parseAppState(prevJson);
+      keepCommanderOptInUserOnly(stateObj, prevState);
+      const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
+      if (ops) {
+        pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
+      }
+      if (recordMcpTargetWrites(actionTargets, prevState, stateObj, clonedFrom)) {
+        pruneActionTargetStore(actionTargets, liveTargetHashes(stateObj));
+        try {
+          await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
+        } catch (err) {
+          if (ops) {
+            undoStack.pop();
+          }
+          logToFile('error', `mcp: could not save the MCP-written action targets, state not written: ${err instanceof Error ? err.message : String(err)}`);
+          throw err;
+        }
+      }
+      if (ops) {
+        await persistUndo();
+      }
+      await appDataStorage.setText('app', JSON.stringify(stateObj));
+      reloadRenderer();
+    });
+  }
+
+  function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string) {
+    return locked(async () => {
+      const storage = await widgetDataStorageManager.getObject(widgetId);
+      const prevText = await storage.getText(key);
+      pushUndo({
+        label: undoLabel, at: new Date().toISOString(),
+        widgetData: { widgetId, key, ...(prevText !== undefined ? { prevText } : {}), producedHash: hashValue(text) }
+      });
+      await persistUndo();
+      await storage.setText(key, text);
+      reloadRenderer();
+    });
+  }
+
+  const undoConflictMessage = (label: string, what: string) =>
+    `Undo refused: "${label}" can't be undone because ${what} changed in Freeter since that MCP change. Undoing it now would overwrite those newer manual edits, so nothing was changed and the undo history is kept as it is. Make the change directly instead (in Freeter, or with the other freeter_* tools).`;
+
+  /** freeter_undo: reverts the newest entry unless that would clobber newer edits */
+  function undoLast() {
+    return locked(async (): Promise<{ ok: true; label: string } | { ok: false; message: string }> => {
+      const entry = undoStack[undoStack.length - 1];
+      if (!entry) {
+        return { ok: false, message: 'Nothing to undo.' };
+      }
+      const at = new Date().toISOString();
+      if (entry.state) {
+        const currentJson = await appDataStorage.getText('app');
+        let current: Record<string, unknown>;
+        try {
+          current = JSON.parse(currentJson ?? '');
+        } catch {
+          return { ok: false, message: 'Freeter has no readable saved state; nothing was undone.' };
+        }
+        const conflicts = conflictingOps(entry.state, current);
+        if (conflicts.length > 0) {
+          const names = conflicts.slice(0, 3).map(op => describePath(op.path)).join(', ');
+          return { ok: false, message: undoConflictMessage(entry.label, `${names}${conflicts.length > 3 ? ` and ${conflicts.length - 3} more` : ''}`) };
+        }
+        const { restored, redo } = applyUndoOps(entry.state, current);
+        // undo never turns a commander's "Allow AI to run" back on
+        keepCommanderOptInUserOnly(restored as unknown as AppStateDoc, parseAppState(currentJson));
+        undoStack.pop();
+        pushUndo({ label: `undo of: ${entry.label}`, at, state: redo });
+        await persistUndo();
+        // the MCP config (token, actions toggle) always stays as currently saved:
+        // undo must not re-enable actions the user turned off since
+        await appDataStorage.setText('app', withCurrentMcpConfig(JSON.stringify(restored), currentJson));
+        reloadRenderer();
+      } else if (entry.widgetData) {
+        const { widgetId, key, prevText, producedHash } = entry.widgetData;
+        const storage = await widgetDataStorageManager.getObject(widgetId);
+        const current = await storage.getText(key);
+        if (hashValue(current ?? '') !== producedHash) {
+          return { ok: false, message: undoConflictMessage(entry.label, `the content (${key}) of widget ${widgetId}`) };
+        }
+        const restoredText = prevText ?? '';
+        undoStack.pop();
+        pushUndo({
+          label: `undo of: ${entry.label}`, at,
+          widgetData: { widgetId, key, ...(current !== undefined ? { prevText: current } : {}), producedHash: hashValue(restoredText) }
+        });
+        await persistUndo();
+        await storage.setText(key, restoredText);
+        reloadRenderer();
+      }
+      return { ok: true, label: entry.label };
+    });
+  }
+
+  /**
+   * B007 gate of the action tools: the given targets of a widget that were
+   * written over MCP. Logs and returns the refusal message, or null.
+   */
+  async function refuseMcpWrittenTargets(tool: string, widgetId: string, type: string, targets: readonly ActionTargetValue[], what: string, extraLog = ''): Promise<string | null> {
+    await locked(async () => undefined);
+    const written = mcpWrittenTargets(actionTargets, widgetId, type, targets);
+    if (written.length === 0) {
+      return null;
+    }
+    const fields = [...new Set(written.map(t => t.field))];
+    logAction(tool, widgetId, `refused (target written over MCP: ${fields.join(', ')}${extraLog})`);
+    return `Refused: ${what} of this widget was written over MCP (by an AI client), not set by the user, so the AI may not use it. Nothing was done. To allow it, the user must review the widget's settings in Freeter and edit the ${fields.join('/')} there; re-saving it unchanged is not enough.`;
   }
 
   function buildMcpServer(): McpServer {
@@ -404,7 +574,7 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_create_widget', {
-      description: 'Creates a widget in a workflow. Common types and settings: note (content via freeter_write_note afterwards), to-do-list, link-opener {"urls": [...]}, webhook-button {"url"}, http-monitor {"url","method","intervalSecs","expectStatus"}, file-explorer {"folderPath","showHidden","sortBy","refreshSecs"}, git-status {"repoPath","refreshSecs"}, github-ci/github-prs {"repo","token","refreshSecs"}, app-launcher {"appPath","args"}, webpage {"url"}, timer, commander {"cmdLines","cwd"}.',
+      description: 'Creates a widget in a workflow. Common types and settings: note (content via freeter_write_note afterwards), to-do-list, link-opener {"urls": [...]}, webhook-button {"url"}, http-monitor {"url","method","intervalSecs","expectStatus"}, file-explorer {"folderPath","showHidden","sortBy","refreshSecs"}, git-status {"repoPath","refreshSecs"}, github-ci/github-prs {"repo","token","refreshSecs"}, app-launcher {"appPath","args"}, webpage {"url"}, timer, commander {"cmds": [...], "cwd"}.',
       inputSchema: {
         workflowId: z.string().describe('Workflow id to add the widget to'),
         type: z.enum([
@@ -422,6 +592,9 @@ export function createFreeterMcpServer({
       const state = await readState();
       if (!state) {
         return errorResult('Freeter has no saved state yet.');
+      }
+      if (type === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
+        return errorResult(allowAiRunRefusedMessage);
       }
       const settingsToWrite = encryptSecrets(type, settings ?? {});
       if (!settingsToWrite) {
@@ -565,7 +738,7 @@ export function createFreeterMcpServer({
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
       }
-      await writeState(state, 'duplicate workflow');
+      await writeState(state, 'duplicate workflow', Object.fromEntries(res.clonedWidgetIds.map(({ from, to }) => [to, from])));
       // widget content (stored outside the app state) is copied best-effort;
       // no undo entries — the state undo above restores the structure
       let copied = 0;
@@ -665,43 +838,23 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_undo', {
-      description: 'Undoes the most recent MCP change (up to 20 back). Restores the exact state saved before that change, so any MANUAL edits made in the app since then to the same data are lost. Undoing an undo redoes it.',
+      description: 'Undoes the most recent MCP change (up to 20 back; the history survives restarts). Only the items that change touched are reverted. Refused, with nothing changed, when any of them was edited in Freeter since (undoing would overwrite those newer manual edits). Undoing an undo redoes it.',
       inputSchema: {}
     }, async () => {
-      const entry = undoStack.pop();
-      if (!entry) {
-        return errorResult('Nothing to undo.');
-      }
-      const at = new Date().toISOString();
-      if (entry.appStateJson !== undefined) {
-        const current = await appDataStorage.getText('app');
-        if (current !== undefined) {
-          pushUndo({ label: `undo of: ${entry.label}`, at, appStateJson: current });
-        }
-        // the MCP config (token, actions toggle) always stays as currently saved:
-        // undo must not re-enable actions the user turned off since
-        await appDataStorage.setText('app', withCurrentMcpConfig(entry.appStateJson, current));
-        reloadRenderer();
-      } else if (entry.widgetData) {
-        const { widgetId, key, prevText } = entry.widgetData;
-        const storage = await widgetDataStorageManager.getObject(widgetId);
-        const current = await storage.getText(key);
-        pushUndo({ label: `undo of: ${entry.label}`, at, widgetData: { widgetId, key, prevText: current } });
-        await storage.setText(key, prevText ?? '');
-        reloadRenderer();
-      }
-      return textResult(`Undone: ${entry.label}`);
+      const res = await undoLast();
+      return res.ok ? textResult(`Undone: ${res.label}`) : errorResult(res.message);
     });
 
     server.registerTool('freeter_list_undo', {
       description: 'Lists the undo history of MCP changes, newest first (what freeter_undo would revert).',
       inputSchema: {}
-    }, async () => textResult(
-      [...undoStack].reverse().map((e, i) => ({ depth: i + 1, label: e.label, at: e.at }))
-    ));
+    }, async () => {
+      await ensureLoaded();
+      return textResult([...undoStack].reverse().map((e, i) => ({ depth: i + 1, label: e.label, at: e.at })));
+    });
 
     server.registerTool('freeter_get_widget', {
-      description: 'Reads a widget\'s full details: type, name and settings JSON (e.g. a link-opener\'s urls, a commander\'s cmdLines, an http-monitor\'s url). Use before freeter_update_widget.',
+      description: 'Reads a widget\'s full details: type, name and settings JSON (e.g. a link-opener\'s urls, a commander\'s cmds, an http-monitor\'s url). Use before freeter_update_widget.',
       inputSchema: { widgetId: z.string().describe('Widget id (from freeter_list_widgets or freeter_search)') }
     }, async ({ widgetId }) => {
       const state = await readState();
@@ -719,7 +872,7 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_update_widget', {
-      description: 'Renames a widget and/or edits its settings (merge: only the keys you pass change; pass null to delete a key). Works for every widget type — e.g. edit a link-opener\'s {"urls": [...]}, a commander\'s {"cmdLines": [...]}, an app-launcher\'s {"appPath"}. Read current settings with freeter_get_widget first.',
+      description: 'Renames a widget and/or edits its settings (merge: only the keys you pass change; pass null to delete a key). Works for every widget type — e.g. edit a link-opener\'s {"urls": [...]}, a commander\'s {"cmds": [...]}, an app-launcher\'s {"appPath"}. Read current settings with freeter_get_widget first.',
       inputSchema: {
         widgetId: z.string().describe('Widget id'),
         name: z.string().optional().describe('New display name (optional)'),
@@ -730,6 +883,9 @@ export function createFreeterMcpServer({
       const widgetType = state ? getWidget(state, widgetId)?.type : undefined;
       if (widgetType === 'password-vault') {
         return errorResult('Password vault widgets are not editable over MCP.');
+      }
+      if (widgetType === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
+        return errorResult(allowAiRunRefusedMessage);
       }
       const settingsToWrite = settings && widgetType !== undefined ? encryptSecrets(widgetType, settings) : settings;
       if (settingsToWrite === null) {
@@ -1110,6 +1266,12 @@ export function createFreeterMcpServer({
           : 'This webhook has no URL configured; nothing was sent.';
         return errorResult(message);
       }
+      // B007: only a URL/body the user set (the body counts only when it is sent)
+      const targets = actionTargetValues(widget.type, widget.settings).filter(t => t.field === 'url' || built.request.body !== undefined);
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, targets, 'the URL or body');
+      if (refusal) {
+        return errorResult(refusal);
+      }
       const res = await httpRequest(built.request);
       logAction(tool, widgetId, res.ok ? `sent, HTTP ${res.status}` : `failed, HTTP ${res.status}`);
       if (!res.ok) {
@@ -1148,6 +1310,12 @@ export function createFreeterMcpServer({
         logAction(tool, widgetId, `refused (${sel.refused} non-http(s) URL(s))`);
         return errorResult('None of the selected URLs is an http(s) URL; nothing was opened.');
       }
+      // B007: refuse the call when any selected URL was written over MCP
+      const allUrls = actionTargetValues(widget.type, widget.settings);
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, urlIndex !== undefined ? [allUrls[urlIndex]] : allUrls, 'a selected URL');
+      if (refusal) {
+        return errorResult(refusal);
+      }
       // the widget's custom browserPath is deliberately NOT used over MCP: it is
       // spawned with the URL as its argument, and update_widget can write both,
       // so honouring it would let a token holder run any program (see
@@ -1157,6 +1325,49 @@ export function createFreeterMcpServer({
       }
       logAction(tool, widgetId, `opened ${sel.open.length}${sel.refused ? `, refused ${sel.refused}` : ''}`);
       return textResult(`Opened ${sel.open.length} link(s) in the default browser${sel.refused ? `; skipped ${sel.refused} non-http(s) URL(s)` : ''}.`);
+    });
+
+    server.registerTool('freeter_run_commander', {
+      description: 'Runs a commander widget\'s saved command-lines exactly like clicking it: each line in its own OS terminal window, in the widget\'s saved working directory. Takes no command, arguments or directory. Requires the user to enable "Allow AI to trigger actions" in Settings > AI AND "Allow AI to run these command-lines" in that widget\'s settings; command-lines or a directory written over MCP are refused until the user edits them. Returns no exit status or output: the commands run detached in a terminal window.',
+      inputSchema: { widgetId: z.string().describe('Commander widget id (type "commander")') }
+    }, async ({ widgetId }) => {
+      const tool = 'freeter_run_commander';
+      const state = await readStateForAction(tool, widgetId);
+      if (!state) {
+        return errorResult(actionsOffMessage);
+      }
+      const widget = getWidget(state, widgetId);
+      if (!widget || widget.type !== 'commander') {
+        logAction(tool, widgetId, 'refused (not a commander)');
+        return errorResult(`Widget "${widgetId}" is not a commander. Use freeter_list_widgets to find commander widgets.`);
+      }
+      const cmdLines = commanderCmdLines(widget.settings);
+      const count = `${cmdLines.length} command line(s)`;
+      if (widget.settings[commanderAllowAiRunKey] !== true) {
+        logAction(tool, widgetId, `refused (not opted in, ${count})`);
+        return errorResult('This commander widget does not allow AI to run it. The user can enable "Allow AI to run these command-lines" in the widget\'s settings in Freeter. Nothing was run.');
+      }
+      if (cmdLines.length === 0) {
+        logAction(tool, widgetId, 'refused (no command lines)');
+        return errorResult('This commander widget has no command-lines configured. Nothing was run.');
+      }
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, actionTargetValues(widget.type, widget.settings), 'a command-line or the working directory', `, ${count}`);
+      if (refusal) {
+        return errorResult(refusal);
+      }
+      const cwd = typeof widget.settings.cwd === 'string' && widget.settings.cwd !== '' ? widget.settings.cwd : undefined;
+      try {
+        await execCmdLines(cmdLines, cwd);
+      } catch (err) {
+        logAction(tool, widgetId, `failed (${count})`);
+        logToFile('warn', `mcp action ${tool}: launching failed: ${err instanceof Error ? err.message : String(err)}`);
+        return errorResult('The command-lines could not be launched (see the Freeter log). Nothing is known to have run.');
+      }
+      logAction(tool, widgetId, `launched ${count}`);
+      // no exit status or output exists: the widget's terminal API spawns each
+      // line detached in a terminal window; output stays in that window (it
+      // could contain secrets and is not captured)
+      return textResult(`Launched ${count} in terminal window(s), exactly as the widget does. No exit status or output is available: the commands run detached in the OS terminal.`);
     });
 
     server.registerTool('freeter_show_notification', {

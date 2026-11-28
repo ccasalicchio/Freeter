@@ -47,6 +47,9 @@ interface StateDocLike {
  *   `enc:v1:` ciphertext is kept — it is bound to this machine's OS keychain
  *   (DPAPI / Keychain / libsecret) and can't be decrypted anywhere else;
  * - the alert-inbox ingest tokens are blanked;
+ * - every commander's "Allow AI to run these command-lines" opt-in is off:
+ *   the record of MCP-written command lines stays on this machine (not
+ *   exported), so a restore elsewhere must not bring back runnable lines;
  * - the MCP server bearer token is blanked and the server exported as disabled
  *   (re-enabling it in Settings > AI generates a new token), with the
  *   "Allow AI to trigger actions" toggle off.
@@ -72,6 +75,9 @@ export function sanitizeAppStateForExport<T>(stateDoc: T): T {
         if (key in settings) {
           settings[key] = '';
         }
+      }
+      if (widget.type === 'commander' && 'allowAiRun' in settings) {
+        settings.allowAiRun = false;
       }
     }
   }
