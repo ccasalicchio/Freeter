@@ -38,6 +38,7 @@ export interface AppStateDoc {
     ui: {
       projectSwitcher?: { projectIds?: string[]; currentProjectId?: string;[key: string]: unknown };
       shelf?: { widgetList?: { id: string; widgetId: string }[];[key: string]: unknown };
+      appConfig?: { uiTheme?: string;[key: string]: unknown };
       [key: string]: unknown
     };
     [key: string]: unknown;
@@ -82,6 +83,59 @@ export function encryptSecretSettingsForType(
     }
   }
   return result;
+}
+
+/**
+ * UI themes: a copy of src/renderer/base/uiTheme.ts (ids + display names,
+ * plus the 'auto' follow-the-OS id) — keep in sync (a test enforces it).
+ */
+export const autoThemeId = 'auto';
+export const uiThemeNames: Readonly<Record<string, string>> = {
+  'dark': 'Dark',
+  'light': 'Light',
+  'nord': 'Nord',
+  'catppuccin': 'Catppuccin Mocha',
+  'solarized-dark': 'Solarized Dark',
+  'gruvbox-dark': 'Gruvbox Dark',
+  'dracula': 'Dracula',
+  'high-contrast': 'High Contrast',
+};
+export const validThemeIds: readonly string[] = [autoThemeId, ...Object.keys(uiThemeNames)];
+
+/**
+ * Sets the UI theme (`ui.appConfig.uiTheme`). Returns 'unknown-theme' for ids
+ * that are not 'auto' or a known theme, 'no-config' when the state has no
+ * appConfig yet (nothing is created: the renderer owns its defaults).
+ */
+export function setThemeInState(state: AppStateDoc, themeId: string): 'ok' | 'unknown-theme' | 'no-config' {
+  if (!validThemeIds.includes(themeId)) {
+    return 'unknown-theme';
+  }
+  const appConfig = state.obj.ui.appConfig;
+  if (!appConfig || typeof appConfig !== 'object') {
+    return 'no-config';
+  }
+  appConfig.uiTheme = themeId;
+  return 'ok';
+}
+
+/**
+ * Summary of the app for get_app_info. Only whitelisted, non-sensitive
+ * fields are read: never appConfig.mcp (bearer token) or widget settings.
+ */
+export function getAppInfo(state: AppStateDoc | null, env: { version: string; dataDir: string }) {
+  const themeId = state?.obj.ui.appConfig?.uiTheme ?? autoThemeId;
+  const currentProjectId = state?.obj.ui.projectSwitcher?.currentProjectId ?? '';
+  const project = state?.obj.entities.projects[currentProjectId];
+  const workflow = project ? state?.obj.entities.workflows[project.currentWorkflowId] : undefined;
+  return {
+    version: env.version,
+    dataDir: env.dataDir,
+    theme: { id: themeId, name: themeId === autoThemeId ? 'Auto (follow OS)' : uiThemeNames[themeId] ?? themeId },
+    validThemeIds,
+    currentProject: project ? { id: project.id, name: project.settings.name ?? '' } : null,
+    currentWorkflow: workflow ? { id: workflow.id, name: workflow.settings.name ?? '' } : null,
+  };
 }
 
 export function parseAppState(json: string | undefined): AppStateDoc | null {

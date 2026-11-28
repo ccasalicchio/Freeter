@@ -26,7 +26,8 @@ import {
   createProjectInState, renameProjectInState, setProjectArchivedInState,
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
   addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData,
-  parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType
+  parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
+  getAppInfo, setThemeInState, validThemeIds
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload
@@ -48,6 +49,10 @@ type Deps = {
   reloadRenderer: () => void;
   /** OS keychain encryption, for the secret settings of widgets written over MCP */
   safeStorageProvider: { encryptString: (plainText: string) => string };
+  /** app version, reported by freeter_get_app_info */
+  appVersion: string;
+  /** data directory root, reported by freeter_get_app_info */
+  dataDir: string;
 }
 
 function textResult(data: unknown) {
@@ -90,7 +95,7 @@ function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<s
   });
 }
 
-export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider }: Deps) {
+export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir }: Deps) {
   let httpServer: http.Server | null = null;
 
   /**
@@ -561,6 +566,30 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
       }
       await writeState(state, archived ? 'archive project' : 'unarchive project');
       return textResult(archived ? 'Project archived.' : 'Project unarchived.');
+    });
+
+    server.registerTool('freeter_get_app_info', {
+      description: 'Returns app info in one call: Freeter version, data directory, current UI theme (plus the valid theme ids for freeter_set_theme), and the current project and workflow.',
+      inputSchema: {}
+    }, async () => textResult(getAppInfo(await readState(), { version: appVersion, dataDir })));
+
+    server.registerTool('freeter_set_theme', {
+      description: `Switches the UI theme. Valid ids: ${validThemeIds.join(', ')} ("auto" follows the OS light/dark setting). Undoable via freeter_undo.`,
+      inputSchema: { themeId: z.string().describe(`Theme id: ${validThemeIds.join(', ')}`) }
+    }, async ({ themeId }) => {
+      const state = await readState();
+      if (!state) {
+        return errorResult('Freeter has no saved state yet.');
+      }
+      const res = setThemeInState(state, themeId);
+      if (res === 'unknown-theme') {
+        return errorResult(`Unknown theme "${themeId}". Valid theme ids: ${validThemeIds.join(', ')}.`);
+      }
+      if (res === 'no-config') {
+        return errorResult('Freeter has no saved app settings yet; open Application Settings once, then retry.');
+      }
+      await writeState(state, 'set theme');
+      return textResult(`Theme set to "${themeId}".`);
     });
 
     server.registerTool('freeter_undo', {

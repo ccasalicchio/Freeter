@@ -3,7 +3,7 @@
 What the Freeter MCP server can do today, what's missing, and the order to
 build the rest. Date: 2026-08-12.
 
-## Current surface (37 tools + 2 resource templates)
+## Current surface (39 tools + 2 resource templates)
 
 **Read**: `list_projects`, `list_workflows` (incl. isArchived), `list_widgets`,
 `get_widget` (full settings of any widget), `read_note`, `read_todo`,
@@ -66,8 +66,8 @@ Settings → AI ("Allow AI to trigger actions", default OFF), checked per call:
 | `freeter_backup_now()` | Trigger the auto-backup routine on demand. |
 
 ### Phase 4 — quality of life
-- `freeter_get_app_info()` — version, theme, data dir, current project/workflow in one call.
-- `freeter_set_theme(themeId)` — switch theme.
+- ✅ `freeter_get_app_info()` — version, theme, data dir, current project/workflow in one call. Shipped 2026-11-28; also lists valid theme ids, never returns the MCP token or widget settings.
+- ✅ `freeter_set_theme(themeId)` — switch theme (`ui.appConfig.uiTheme`: `auto` or one of 8 themes; unknown ids rejected with the valid list; undo-covered). Shipped 2026-11-28.
 - Batch variant of `update_widget` (array input) if tool-call round-trips prove slow in practice.
 - Undo hardening: persist the stack to disk (survive restarts); conflict guard that warns when the state changed since the undone op (hash compare) instead of silently clobbering manual edits.
 

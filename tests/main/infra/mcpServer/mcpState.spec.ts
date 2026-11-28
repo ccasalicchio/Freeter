@@ -3,7 +3,9 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { parseAppState, listProjects, listWorkflows, listWidgets, createWidgetInState, switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState, updateWidgetInState, moveWidgetInState, resizeWidgetInState, searchNames, createWorkflowInState, renameWorkflowInState, duplicateWorkflowInState, deleteWidgetFromState, createProjectInState, renameProjectInState, setProjectArchivedInState, listContentWidgets, parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard, addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData, parseCalendarData, addCalendarEventToData, AppStateDoc, KanbanData, secretSettingsByWidgetType, encryptSecretSettingsForType } from '@/infra/mcpServer/mcpState';
+import { parseAppState, listProjects, listWorkflows, listWidgets, createWidgetInState, switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState, updateWidgetInState, moveWidgetInState, resizeWidgetInState, searchNames, createWorkflowInState, renameWorkflowInState, duplicateWorkflowInState, deleteWidgetFromState, createProjectInState, renameProjectInState, setProjectArchivedInState, listContentWidgets, parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard, addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData, parseCalendarData, addCalendarEventToData, AppStateDoc, KanbanData, secretSettingsByWidgetType, encryptSecretSettingsForType, setThemeInState, getAppInfo, validThemeIds, uiThemeNames } from '@/infra/mcpServer/mcpState';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function fixtureState(): AppStateDoc {
   return {
@@ -430,3 +432,60 @@ describe('secret widget settings', () => {
     expect(settings).toEqual({ token: 'tok' });
   })
 })
+
+describe('app info and theme', () => {
+  function themed(): AppStateDoc {
+    const s = JSON.parse(JSON.stringify(fixtureState())) as AppStateDoc;
+    s.obj.ui.appConfig = { uiTheme: 'nord', mcp: { token: 'SECRET-TOKEN' } };
+    return s;
+  }
+
+  it('validThemeIds should match the renderer themes plus auto', () => {
+    // read as text: the renderer module needs DOM typings the main test project lacks
+    const src = readFileSync(resolve(__dirname, '../../../../src/renderer/base/uiTheme.ts'), 'utf8');
+    const rendererIds = [...src.matchAll(/\['([\w-]+)'\]: \{ name: '([^']+)' \}/g)];
+    const autoId = /autoThemeId = '([\w-]+)'/.exec(src)?.[1];
+    expect(rendererIds.length).toBe(8);
+    expect([...validThemeIds].sort()).toEqual([autoId, ...rendererIds.map(m => m[1])].sort());
+    for (const [, id, name] of rendererIds) {
+      expect(uiThemeNames[id]).toBe(name);
+    }
+  });
+
+  it('setThemeInState should set a valid theme id', () => {
+    const s = themed();
+    expect(setThemeInState(s, 'dracula')).toBe('ok');
+    expect(s.obj.ui.appConfig?.uiTheme).toBe('dracula');
+    expect(setThemeInState(s, 'auto')).toBe('ok');
+    expect(s.obj.ui.appConfig?.uiTheme).toBe('auto');
+  });
+
+  it('setThemeInState should reject unknown ids without changing state', () => {
+    const s = themed();
+    expect(setThemeInState(s, 'neon')).toBe('unknown-theme');
+    expect(setThemeInState(s, '')).toBe('unknown-theme');
+    expect(s.obj.ui.appConfig?.uiTheme).toBe('nord');
+  });
+
+  it('setThemeInState should report a missing appConfig', () => {
+    expect(setThemeInState(fixtureState(), 'dark')).toBe('no-config');
+  });
+
+  it('getAppInfo should report theme, current project/workflow and no secrets', () => {
+    const info = getAppInfo(themed(), { version: '1.2.3', dataDir: '/d' });
+    expect(info).toMatchObject({
+      version: '1.2.3', dataDir: '/d',
+      theme: { id: 'nord', name: 'Nord' },
+      currentProject: { id: 'P1', name: 'Alpha' },
+      currentWorkflow: { id: 'W1', name: 'Main' },
+    });
+    expect(JSON.stringify(info)).not.toContain('SECRET-TOKEN');
+  });
+
+  it('getAppInfo should default to auto and tolerate missing state', () => {
+    expect(getAppInfo(fixtureState(), { version: 'v', dataDir: 'd' }).theme.id).toBe('auto');
+    const none = getAppInfo(null, { version: 'v', dataDir: 'd' });
+    expect(none.currentProject).toBeNull();
+    expect(none.currentWorkflow).toBeNull();
+  });
+});
