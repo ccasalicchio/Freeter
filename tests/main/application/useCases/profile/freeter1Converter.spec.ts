@@ -108,6 +108,29 @@ describe('convertFreeter1Data', () => {
     expect(workflow?.layout[0].rect).toEqual({ x: 0, y: 0, w: 6, h: 8 });
   })
 
+  it('imports v1 text widgets as plain-text notes (markdown off) with the text unchanged', () => {
+    const tricky = 'pw: a*b_c\\d<e>~f`g\n# not a heading\nline2';
+    const data: Freeter1Data = {
+      freeterVer: '1.2.1',
+      projects: [{
+        id: 1, settings: { name: 'P' },
+        layout: { tabs: [{ id: 1, name: 'T', widgets: [
+          { id: 1, type: 'text', title: 'Secrets', text: tricky, col: 0, row: 0, sizeX: 2, sizeY: 2 },
+          { id: 2, type: 'weird', name: 'W', col: 2, row: 0, sizeX: 2, sizeY: 2 }
+        ] }] }
+      }]
+    };
+    const res = convertFreeter1Data(data, undefined, makeIdGen());
+    const widgets = Object.values(JSON.parse(res.appJson).obj.entities.widgets) as { id: string, type: string, settings: Record<string, unknown> }[];
+    const notes = widgets.filter(w => w.type === 'note');
+    expect(notes).toHaveLength(2);
+    for (const n of notes) {
+      expect(n.settings.markdown).toBe(false);
+    }
+    const first = notes[0];
+    expect(res.widgetsData.find(d => d.id === first.id)?.data.note).toBe(tricky);
+  })
+
   it('merges into existing persistent state without losing projects', () => {
     const existing = JSON.stringify({
       ver: 2,

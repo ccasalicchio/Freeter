@@ -5,6 +5,7 @@ import { ObjectManager } from '@common/base/objectManager';
 import { exportProfile, importProfile } from '@/application/useCases/profile/profile';
 import { BrowserWindow } from 'electron';
 import * as fs from 'node:fs/promises';
+import { logToFile } from '@/infra/logger/fileLog';
 
 type Deps = {
   appDataStorage: DataStorage;
@@ -82,7 +83,13 @@ export function createProfileControllers({
           appDataStorage,
           widgetDataStorageManager,
           async (path) => fs.readFile(path, 'utf-8'),
-          createShowOpenDialog(getBrowserWindow)
+          createShowOpenDialog(getBrowserWindow),
+          report => {
+            logToFile('info', `freeter1 import (${report.mode}): ${JSON.stringify(report.stats)}`);
+            for (const w of report.warnings) {
+              logToFile('warn', `freeter1 import: ${w}`);
+            }
+          }
         );
       } catch {
         return undefined;

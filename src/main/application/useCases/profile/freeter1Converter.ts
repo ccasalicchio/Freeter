@@ -66,6 +66,37 @@ const v1EngineIds: Record<string, string> = {
   wolframalpha: 'wfal', youtube: 'yt', github: 'gh', stackoverflow: 'so'
 };
 
+const defaultV3EngineId = 'ddgo'; // what the v3 web-query widget falls back to
+
+type Freeter1Search = NonNullable<Freeter1AppPools['searches']>[number];
+
+/**
+ * Converts a Freeter 1 search-pool entry into v3 web-query settings, in the
+ * normalized shape of the widget's createSettingsState (Browser mode):
+ * a known engine id with empty descr/url, or engine '' + descr + url for a
+ * custom URL. Never emits an engine id v3 doesn't know.
+ */
+export function convertSearchSettings(s: Freeter1Search): {
+  mode: number; engine: string; descr: string; url: string; query: string
+} {
+  const site = typeof s.site === 'string' ? s.site.trim() : '';
+  const query = [
+    site ? `site:${site}` : '',
+    typeof s.qryTemplate === 'string' ? s.qryTemplate.replace(/%QUERY%/g, 'QUERY') : ''
+  ].filter(Boolean).join(' ');
+  const mode = 1; // web-query SettingsMode.Browser
+  const engineName = typeof s.engine === 'string' ? s.engine.toLowerCase() : '';
+  const knownId = Object.prototype.hasOwnProperty.call(v1EngineIds, engineName) ? v1EngineIds[engineName] : undefined;
+  if (knownId) {
+    return { mode, engine: knownId, descr: '', url: '', query };
+  }
+  const urlTemplate = typeof s.urlTemplate === 'string' ? s.urlTemplate.replace(/%QUERY%/g, 'QUERY') : '';
+  if (urlTemplate) {
+    return { mode, engine: '', descr: s.name || 'Search', url: urlTemplate, query };
+  }
+  return { mode, engine: defaultV3EngineId, descr: '', url: '', query };
+}
+
 // Freeter 1 color names -> icon palette hex values
 const v1IconColors: Record<string, string> = {
   red: '#E5484D', orange: '#F76B15', yellow: '#FFC53D', green: '#46A758',
@@ -75,7 +106,7 @@ const v1IconColors: Record<string, string> = {
 interface Freeter1AppPools {
   links?: { name?: string; urls?: string[] }[];
   commands?: { name?: string; cmdLines?: string[] }[];
-  searches?: { name?: string; engine?: string; qryTemplate?: string; urlTemplate?: string }[];
+  searches?: { name?: string; engine?: string; qryTemplate?: string; urlTemplate?: string; site?: string }[];
   timers?: { name?: string; mins?: number; endSound?: string; endSoundVolume?: number; endDesktop?: boolean }[];
   tools?: { name?: string }[];
   [key: string]: unknown;
@@ -113,6 +144,10 @@ export function isFreeter1Data(parsed: unknown): parsed is Freeter1Data {
   return verIs1 && hasProjects;
 }
 
+// Freeter 1 notes were plain text; v3 notes default to Markdown, which hides or
+// alters characters common in passwords (* _ \ < > ~ ` leading # and single newlines)
+const noteSettings = { markdown: false };
+
 function widgetName(w: Freeter1Widget): string {
   return (typeof w.name === 'string' && w.name) || (typeof w.title === 'string' && w.title) || w.type;
 }
@@ -122,7 +157,7 @@ function convertWidget(w: Freeter1Widget, id: string): { widget: object; data: R
   switch (w.type) {
     case 'text':
       return {
-        widget: { ...core, type: 'note', settings: {} },
+        widget: { ...core, type: 'note', settings: { ...noteSettings } },
         data: { note: typeof w.text === 'string' ? w.text : '' }
       };
     case 'link-opener': {
@@ -203,7 +238,7 @@ function convertWidget(w: Freeter1Widget, id: string): { widget: object; data: R
     default:
       // unknown type: preserve the tile as a note describing what was there
       return {
-        widget: { ...core, type: 'note', settings: {} },
+        widget: { ...core, type: 'note', settings: { ...noteSettings } },
         data: { note: `Imported from Freeter 1: unsupported widget type "${w.type}" ("${widgetName(w)}")` }
       };
   }
@@ -338,16 +373,7 @@ export function convertFreeter1Data(
           widget: {
             id: '', coreSettings: { name: s.name || `Search ${i + 1}` },
             type: 'web-query',
-            settings: {
-              engine: v1EngineIds[String(s.engine ?? '').toLowerCase()] ?? String(s.engine ?? ''),
-              descr: s.name || '',
-              // v1 site-scoped searches become a site: query template
-              query: [
-                (typeof (s as { site?: string }).site === 'string' && (s as { site?: string }).site) ? `site:${(s as { site?: string }).site}` : '',
-                typeof s.qryTemplate === 'string' ? s.qryTemplate.replace(/%QUERY%/g, 'QUERY') : ''
-              ].filter(Boolean).join(' '),
-              url: typeof s.urlTemplate === 'string' ? s.urlTemplate.replace(/%QUERY%/g, 'QUERY') : ''
-            }
+            settings: convertSearchSettings(s)
           },
           data: null
         }))

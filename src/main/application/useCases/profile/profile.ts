@@ -2,6 +2,7 @@ import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { ObjectManager } from '@common/base/objectManager';
 import { randomUUID } from 'node:crypto';
 import { convertFreeter1Data, isFreeter1Data } from '@/application/useCases/profile/freeter1Converter';
+import { isFreeter1Resync, resyncFreeter1Data, Freeter1ResyncStats } from '@/application/useCases/profile/freeter1Resync';
 import { sanitizeAppStateForExport } from '@/base/secretSettings';
 
 interface WidgetDataBackup {
@@ -126,11 +127,20 @@ export async function exportProfile(
   return true;
 }
 
+/** what a Freeter 1 import did, for logging/diagnostics */
+export interface Freeter1ImportReport {
+  mode: 'first-import' | 'resync';
+  /** counts of what was converted (first import) or merged (re-sync) */
+  stats: Freeter1ResyncStats | { projects: number; workflows: number; widgets: number };
+  warnings: string[];
+}
+
 export async function importProfile(
   appDataStorage: DataStorage,
   widgetDataStorageManager: ObjectManager<DataStorage>,
   readFile: (path: string) => Promise<string>,
-  showOpenDialog: () => Promise<string | undefined>
+  showOpenDialog: () => Promise<string | undefined>,
+  reportFreeter1Import?: (report: Freeter1ImportReport) => void
 ): Promise<string | undefined> {
   const filePath = await showOpenDialog();
   if (!filePath) {
@@ -149,7 +159,17 @@ export async function importProfile(
   // the current profile, then let the renderer reload with the result
   if (isFreeter1Data(parsed)) {
     const existingAppJson = await appDataStorage.getText('app');
-    const converted = convertFreeter1Data(parsed, existingAppJson, randomUUID);
+    // the existing profile already has projects with the incoming names: the
+    // user is re-syncing newer v1 data, so update in place instead of appending
+    const resync = existingAppJson !== undefined && isFreeter1Resync(parsed, existingAppJson);
+    const converted = resync
+      ? resyncFreeter1Data(parsed, existingAppJson, randomUUID)
+      : convertFreeter1Data(parsed, existingAppJson, randomUUID);
+    reportFreeter1Import?.({
+      mode: resync ? 'resync' : 'first-import',
+      stats: converted.stats,
+      warnings: 'warnings' in converted ? converted.warnings : []
+    });
     for (const wd of converted.widgetsData) {
       try {
         const storage = await widgetDataStorageManager.getObject(wd.id);
