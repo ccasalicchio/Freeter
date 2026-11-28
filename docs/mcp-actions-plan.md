@@ -3,7 +3,7 @@
 What the Freeter MCP server can do today, what's missing, and the order to
 build the rest. Date: 2026-08-12.
 
-## Current surface (39 tools + 2 resource templates)
+## Current surface (44 tools + 2 resource templates)
 
 **Read**: `list_projects`, `list_workflows` (incl. isArchived), `list_widgets`,
 `get_widget` (full settings of any widget), `read_note`, `read_todo`,
@@ -25,14 +25,19 @@ content), `create_project`, `rename_project`, `set_project_archived`.
 handlers enumerate every note / to-do widget across projects (named
 "Project / Workflow / Widget").
 **Navigation**: `switch_project`, `switch_workflow`.
-**Safety**: `undo` (20-deep, covers all MCP mutations, undo-of-undo = redo).
+**Safety**: `undo` (20-deep, covers all MCP mutations, undo-of-undo = redo;
+undo never restores the MCP config, so it can't re-enable actions or a revoked token).
+**Monitoring (read)**: `read_monitors` (configuration-level summary, see T012 below).
+**Actions (opt-in, Phase 3)**: `trigger_webhook`, `open_link`,
+`show_notification`, `backup_now` — refused unless Settings → AI "Allow AI to
+trigger actions" is on.
 
 Non-tool surface on the same listener (added 2026-08-13): `POST
 /ingest/{token}` — webhook alert ingest for the `alert-inbox` widget (path
 token auth, no bearer; rate-limited, 64 KB cap; writes widget data outside
 the undo stack) — and the `freeter:show-notification` IPC channel + main-side
-`showDesktopNotification()` used by ingest for OS toasts. The
-`freeter_show_notification` MCP *tool* itself is still Phase 3 (not shipped).
+`showDesktopNotification()` used by ingest for OS toasts (and, since Phase 3,
+by the `freeter_show_notification` tool).
 
 ## Gaps → proposed tools
 
@@ -54,19 +59,44 @@ the undo stack) — and the `freeter:show-notification` IPC channel + main-side
 | `freeter_read_calendar / add_calendar_event(widgetId, date, title, description?)` | ✅ Shipped 2026-08-13. Data model: `{events: [{id, title, date: 'YYYY-MM-DD', description}], nextEventId}` under key `events`; all-day events only (no time-of-day field), date validated as a real calendar day. |
 | MCP **resources** | ✅ Shipped 2026-08-13. `freeter://note/{widgetId}` (text/markdown) + `freeter://todo/{widgetId}` (application/json) via `registerResource` + `ResourceTemplate`; list callbacks enumerate all note/to-do widgets across projects as "Project / Workflow / Widget". |
 
-### Phase 3 — action execution (OPT-IN; separate setting)
-These make external things happen, so they ship behind a new toggle in
-Settings → AI ("Allow AI to trigger actions", default OFF), checked per call:
+### Phase 3 — action execution (OPT-IN; separate setting) — SHIPPED 2026-11-28 (except run_commander)
+These make external things happen, so they ship behind a toggle in
+Settings → AI ("Allow AI to trigger actions", default OFF), stored as
+`ui.appConfig.mcp.allowActions`. Every action tool reads it from the SAVED
+state on each call (only `=== true` counts), so a change applies without a
+restart — after the renderer's state save, which is debounced by up to 5 s.
+No state version bump: `mergeAppStateWithPersistentAppState` merges `mcp` one
+level deep, so saved configs without the field default to off. Profile
+exports/backups store it off; `freeter_undo` keeps the current MCP config.
+No tool takes a URL, command or header from MCP input: they act only on what a
+widget already has saved. Each call is logged (tool, JSON-quoted widget id,
+outcome; never URLs, bodies, toast texts or secrets). No undo (no state change).
 | Tool | Notes |
 |---|---|
-| `freeter_trigger_webhook(widgetId)` | Fire a webhook-button exactly as configured. |
-| `freeter_open_link(widgetId, urlIndex?)` | Open a link-opener's URL(s) in the configured browser. |
-| `freeter_run_commander(widgetId)` | Run a commander's command lines in a terminal. Highest risk — consider a per-widget "AI may run this" checkbox instead of one global toggle. |
-| `freeter_show_notification(title, body)` | Desktop toast (shared IPC with the monitoring plan's alert ingest). |
-| `freeter_backup_now()` | Trigger the auto-backup routine on demand. |
+| `freeter_trigger_webhook(widgetId)` | ✅ Shipped. Sends the saved request exactly like the widget (GET/PUT else POST; body + JSON Content-Type only for non-GET with a body) through the same main-process HTTP function as the widget `http` API (`infra/httpRequest`). `enc:v1:` values are decrypted with safeStorage, failure sends nothing. http(s) only. Returns the status only — never the URL (often bearer-equivalent) or response body. |
+| `freeter_open_link(widgetId, urlIndex?)` | ✅ Shipped. Opens the saved non-empty URLs (or the `urlIndex`-th) after the same https:// normalization as the shell use case; anything not http(s) (`file:`, `javascript:`, `ms-*:`) is refused. **Deviation:** always the default browser — the widget's custom `browserPath` is NOT honoured over MCP, because the widget spawns it with the URL as an argument and `update_widget` can write both (`powershell.exe` + `https://x;calc` = command execution). |
+| `freeter_run_commander(widgetId)` | **Not built** (T010, out of scope). Highest risk — needs a per-widget "AI may run this" checkbox, not just the global toggle. |
+| `freeter_show_notification(title, body)` | ✅ Shipped. Control characters stripped; title ≤ 100, body ≤ 500 chars (truncated). |
+| `freeter_backup_now()` | ✅ Shipped. `AutoBackup.runNow()` writes the same sanitized backup file into the configured folder, even when scheduled backups are off; errors when no folder is set. |
+
+#### T012 — `freeter_read_monitors()` — SHIPPED 2026-11-28 (decision: option a)
+None of the monitor widgets (http-monitor, port-watcher, prometheus-stat,
+json-stat, grafana-alerts, github-ci, github-prs) persists its last result; it
+lives in renderer memory only. Options were (a) a configuration-level summary
+or (b) re-running the checks from main. **Chose (a)**: (b) would duplicate
+every widget's check logic (PromQL, JSON paths, Grafana and GitHub APIs) in
+main, decrypt their tokens, and make a read tool issue network requests —
+turning it into an action needing the toggle and an SSRF probe. (a) makes no
+network calls, so it stays a read tool and needs **no** actions toggle. Per
+widget: id, type, name, project/workflow, target (URLs without user info,
+secret-looking query values masked), refresh interval, `usesAuth` (never the
+credentials). alert-inbox is the exception with real persisted status: its
+stored alerts give count, unread and the latest 5 entries. Live status for the
+others would need the widgets to save a last result (future work).
 
 ### Phase 4 — quality of life
 - ✅ `freeter_get_app_info()` — version, theme, data dir, current project/workflow in one call. Shipped 2026-11-28; also lists valid theme ids, never returns the MCP token or widget settings.
+- ✅ `freeter_read_monitors()` — shipped 2026-11-28 as T012 (see Phase 3 section).
 - ✅ `freeter_set_theme(themeId)` — switch theme (`ui.appConfig.uiTheme`: `auto` or one of 8 themes; unknown ids rejected with the valid list; undo-covered). Shipped 2026-11-28.
 - Batch variant of `update_widget` (array input) if tool-call round-trips prove slow in practice.
 - Undo hardening: persist the stack to disk (survive restarts); conflict guard that warns when the state changed since the undone op (hash compare) instead of silently clobbering manual edits.
@@ -75,6 +105,8 @@ Settings → AI ("Allow AI to trigger actions", default OFF), checked per call:
 - Read/structure/content tools: token-auth only, as today. All mutations undo-covered.
 - Action-execution tools: additional opt-in setting; commander execution additionally per-widget opt-in. Rationale: an exfiltrated token must not become arbitrary command execution.
 - Secrets in widget settings (github tokens, vault entries): `get_widget` REDACTS keys named token/password/secret (mask to `***`), and `update_widget` accepts writes to them. Password-vault widgets are excluded from get/update entirely. **(Phase 1 hardening, do first.)**
+- B006 (2026-11-28): `get_widget` masking also covers every key declared secret for the widget type (`src/main/base/secretSettings.ts`, so legacy plaintext such as a pre-#33 json-stat `headersJson` is masked) and any `enc:v1:` ciphertext under any key at any depth.
+- Action tools never take a URL/command/header from MCP input and never run a program path from widget settings (link-opener `browserPath` ignored). Known residual: `update_widget` (not gated) can change a webhook-button's URL/body or a link-opener's URLs, which a later action call then uses; with the toggle on, a token holder can therefore make HTTP requests to arbitrary http(s) targets and open arbitrary http(s) pages.
 
 ## Open questions (defaults chosen)
 1. Delete tools for workflows/projects — **not planned**; archive covers the need, delete stays UI-only.

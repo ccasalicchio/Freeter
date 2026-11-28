@@ -51,7 +51,8 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Settings → Shortcuts tab (customizable project/workflow/edit-mode bindings)
 - Settings → AI tab: **Freeter MCP server** (streamable-HTTP, bearer-token)
   with optional WSL/network access (binds 0.0.0.0; loopback-only by
-  default) — verified end-to-end from Claude Code in WSL. **39 tools**:
+  default) — verified end-to-end from Claude Code in WSL. **39 tools** (44 once
+  branch `feat/mcp-actions-phase3` merges, see Pending):
   navigation/search, project + workflow lifecycle (create, rename,
   duplicate, reorder, archive), widget create/update/resize/delete, content
   tools for notes, to-dos, snippets, kanban and calendar, plus a 20-entry
@@ -87,10 +88,15 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   Stat Extra Headers as a secret (T007, branch `feat/export-secrets`, see
   Security notes); Alert Inbox ingest tokens stay plaintext at rest by design
   (matched by the main process)
-- **MCP actions remainder** — phase 3 opt-in action execution (webhook, open
-  link, notification, backup, commander with per-widget opt-in) and phase 4
-  quality of life (app info, theme, read monitors, persistent undo with a
-  conflict guard) (see docs/mcp-actions-plan.md)
+- **MCP actions phase 3** (branch `feat/mcp-actions-phase3`, 44 tools) —
+  opt-in action tools behind Settings → AI "Allow AI to trigger actions"
+  (default off, T008): `freeter_trigger_webhook`, `freeter_open_link` (default
+  browser only), `freeter_show_notification`, `freeter_backup_now` (T009);
+  `freeter_read_monitors`, a config-level monitor summary (T012);
+  `get_widget` masks declared secrets and any ciphertext (B006)
+- **MCP actions remainder** — `freeter_run_commander` with a per-widget opt-in
+  (T010) and phase 4 persistent undo with a conflict guard (see
+  docs/mcp-actions-plan.md)
 - **Monitoring long tail** — Loki, Uptime Kuma / Healthchecks.io, InfluxDB
   (phase D, by demand)
 - **Code Snippet "Run"** via a configured interpreter
@@ -129,7 +135,8 @@ For the complete v2.7.1 feature inventory see **[README.md → Current Features]
     URL in Grafana/Alertmanager;
   - the MCP server bearer token is exported blank and the server as
     disabled: re-enable it in Settings → AI to generate a new token, then
-    update your MCP clients.
+    update your MCP clients ("Allow AI to trigger actions" is exported off
+    too, on branch `feat/mcp-actions-phase3`).
 - Widget content (notes, to-dos, kanban, snippets…) is included in exports
   and backups as stored — note text is plain text, so treat backup files as
   sensitive. (Before 2026-11-28 a bug left all widget content out of exports
