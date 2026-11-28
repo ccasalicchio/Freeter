@@ -134,8 +134,8 @@ For the complete v2.7.1 feature inventory see **[README.md → Current Features]
     URL in Grafana/Alertmanager;
   - the MCP server bearer token is exported blank and the server as
     disabled: re-enable it in Settings → AI to generate a new token, then
-    update your MCP clients ("Allow AI to trigger actions" is exported off
-    too);
+    update your MCP clients ("Allow AI to trigger actions" and every
+    Commander's "Allow AI to run these command-lines" are exported off too);
   - the MCP undo history and the record of MCP-written action targets
     (data-dir keys `mcp-undo`, `mcp-action-targets`) are not exported; the
     undo history holds widget content as stored but never the MCP token.

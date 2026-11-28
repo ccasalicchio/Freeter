@@ -155,7 +155,7 @@ others would need the widgets to save a last result (future work).
   - `duplicate_workflow` copies each source widget's record to its clone (an MCP-written webhook stays refused in the copy; a copy of a user widget stays usable) and turns off cloned commander opt-ins.
   - Allowed again once the user edits the value in Freeter (the hash no longer matches). Re-saving unchanged stays refused (indistinguishable from not reviewing); the refusal says to edit.
   - Fail closed: an unreadable record taints every current target (the user re-edits what AI should fire; clicking widgets in Freeter is unaffected). A missing record (first run) trusts the targets already in the state.
-  - Residuals: copying an MCP-written widget by hand in the UI, or importing a profile/backup holding an MCP-written target whose record was pruned, yields an untracked copy (both need the user's action).
+  - Residuals: copying an MCP-written widget by hand in the UI, or importing a profile/backup holding an MCP-written target into an install whose record doesn't cover it (another machine, a fresh install, or a record pruned since), yields an untracked target (all need the user's action). Exports and backups turn every commander opt-in off, so a restore never brings back runnable command lines.
 
 ## Open questions (defaults chosen)
 1. Delete tools for workflows/projects — **not planned**; archive covers the need, delete stays UI-only.
