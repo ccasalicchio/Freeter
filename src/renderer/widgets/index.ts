@@ -11,8 +11,10 @@ import fileOpener from './file-opener';
 import grafanaAlerts from './grafana-alerts';
 import grafanaPanel from './grafana-panel';
 import httpMonitor from './http-monitor';
+import influxdbStat from './influxdb-stat';
 import jsonStat from './json-stat';
 import linkOpener from './link-opener';
+import lokiLogs from './loki-logs';
 import prometheusStat from './prometheus-stat';
 import note from './note';
 import timer from './timer';
@@ -45,8 +47,10 @@ const builtinWidgetTypes = [
   grafanaAlerts,
   grafanaPanel,
   httpMonitor,
+  influxdbStat,
   jsonStat,
   linkOpener,
+  lokiLogs,
   prometheusStat,
   note,
   timer,

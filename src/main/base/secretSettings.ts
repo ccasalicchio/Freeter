@@ -21,6 +21,8 @@ export const secretSettingsByWidgetType: Readonly<Record<string, readonly string
   'prometheus-stat': ['password', 'token'],
   'json-stat': ['password', 'token', 'headersJson'],
   'uptime-status': ['apiKey'],
+  'loki-logs': ['password', 'token'],
+  'influxdb-stat': ['token'],
 };
 
 /**

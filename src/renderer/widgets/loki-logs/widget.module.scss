@@ -1,0 +1,117 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+.logs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--freeter-componentColor);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.badge {
+  font-size: 0.8em;
+  font-weight: bold;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+  background-color: #5b9bd5;
+}
+
+.badge-paused {
+  background-color: #e8a33d;
+}
+
+.as-of {
+  font-size: 0.75em;
+  opacity: 0.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 1em;
+  padding: 2px 4px;
+  opacity: 0.7;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+.btn-first {
+  margin-left: auto;
+}
+
+.list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.8em;
+}
+
+.line {
+  display: flex;
+  gap: 8px;
+  padding: 1px 4px;
+  border-radius: 3px;
+
+  &:hover {
+    background-color: rgba(128, 128, 128, 0.15);
+  }
+}
+
+.ts {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.error {
+  color: #e05252;
+  font-size: 0.85em;
+  overflow: hidden;
+}
+
+.note {
+  opacity: 0.6;
+  padding: 4px;
+  font-size: 0.85em;
+}
+
+.not-configured {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  opacity: 0.6;
+  padding: 8px;
+  text-align: center;
+  box-sizing: border-box;
+}

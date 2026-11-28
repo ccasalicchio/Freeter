@@ -71,11 +71,13 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   **GitHub PRs**, **File Explorer**, **HTTP Monitor**, **Port Watcher**,
   **Reminders** (plus earlier API Client, Code Snippet, System Monitor);
   desktop-notification widget API
-- **Monitoring** (docs/monitoring-integrations-plan.md, phases A-C):
+- **Monitoring** (docs/monitoring-integrations-plan.md, phases A-D):
   **Prometheus Stat**, **JSON Stat**, **Grafana Alerts** (incl.
   Alertmanager mode), **Grafana Panel**, **Uptime Status** (Uptime Kuma
   public status page or Healthchecks.io checks; API key is a secret
-  setting; shows in `freeter_read_monitors`); alert webhook ingest
+  setting; shows in `freeter_read_monitors`), **Loki Logs** (LogQL tail with
+  pause/resume and optional new-line notifications), **InfluxDB Stat** (Flux
+  query, thresholds, sparkline; token is a secret setting); alert webhook ingest
   (`POST /ingest/<token>` on the MCP listener) feeding the **Alert Inbox**
   widget with desktop notifications
 - Project archiving and workflow-tab archiving (hide without deleting);
@@ -85,7 +87,8 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Top-bar quick-actions toolbar (palette, apps, import/export, settings)
 - Click-hold-and-drag scrolling on all scrollable areas (tabs, shelf, lists)
 - **Secrets at rest** (#31): token/password settings of GitHub CI/PRs,
-  Grafana Alerts/Panel, Prometheus Stat and JSON Stat are stored as
+  Grafana Alerts/Panel, Prometheus Stat, JSON Stat, Uptime Status, Loki Logs and
+  InfluxDB Stat are stored as
   OS-keychain (`safeStorage`) ciphertext, encrypted on save (settings and MCP)
   and decrypted on use
 
@@ -98,7 +101,6 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   Stat Extra Headers as a secret (T007, branch `feat/export-secrets`, see
   Security notes); Alert Inbox ingest tokens stay plaintext at rest by design
   (matched by the main process)
-- **Monitoring long tail** — Loki, InfluxDB (phase D, by demand)
 - **Code Snippet "Run"** via a configured interpreter
 - Auto-update / release channel wiring (electron-builder publish is configured
   but unused); code signing for the MSI (blocked: requires a purchased

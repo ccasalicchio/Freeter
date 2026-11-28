@@ -29,7 +29,7 @@ import {
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
   getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig,
   actionsAllowed, buildWebhookRequest, selectLinkOpenerUrls, cleanNotificationText,
-  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings, AppStateDoc
+  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings, mcpCreatableWidgetTypes, AppStateDoc
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload, parseAlertInboxData
@@ -577,14 +577,7 @@ export function createFreeterMcpServer({
       description: 'Creates a widget in a workflow. Common types and settings: note (content via freeter_write_note afterwards), to-do-list, link-opener {"urls": [...]}, webhook-button {"url"}, http-monitor {"url","method","intervalSecs","expectStatus"}, file-explorer {"folderPath","showHidden","sortBy","refreshSecs"}, git-status {"repoPath","refreshSecs"}, github-ci/github-prs {"repo","token","refreshSecs"}, app-launcher {"appPath","args"}, webpage {"url"}, timer, commander {"cmds": [...], "cwd"}.',
       inputSchema: {
         workflowId: z.string().describe('Workflow id to add the widget to'),
-        type: z.enum([
-          'note', 'to-do-list', 'link-opener', 'webhook-button',
-          'file-explorer', 'http-monitor', 'app-launcher', 'git-status',
-          'github-ci', 'github-prs', 'webpage', 'web-query', 'commander',
-          'timer', 'image-media', 'api-request', 'code-snippet', 'calendar',
-          'kanban-board', 'rss-feed-reader', 'system-monitor', 'clipboard-history',
-          'file-opener', 'uptime-status'
-        ]).describe('Widget type'),
+        type: z.enum(mcpCreatableWidgetTypes).describe('Widget type'),
         name: z.string().describe('Widget display name'),
         settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)')
       }

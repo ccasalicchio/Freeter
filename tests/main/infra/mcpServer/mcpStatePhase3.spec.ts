@@ -196,4 +196,33 @@ describe('summarizeMonitorSettings', () => {
     expect(summarizeMonitorSettings('uptime-status', { provider: 'healthchecks', apiKey: '' })?.usesAuth).toBe(false);
     expect(monitorWidgetTypes).toContain('uptime-status');
   });
+
+  it('should summarize loki-logs with the credentials scrubbed and auth reported', () => {
+    const res = summarizeMonitorSettings('loki-logs', {
+      baseUrl: 'https://u:pw@loki.example:3100/?token=abc', query: '{app="web"} |= "error"', lookbackMins: 15, refreshSecs: 10,
+      tenantId: 'team-a', notifyOnMatch: true, authType: 'basic', username: '12345', password: 'enc:v1:SECRET',
+    });
+    expect(res).toEqual({
+      target: { baseUrl: 'https://loki.example:3100/?token=***', query: '{app="web"} |= "error"', lookbackMins: 15, tenantId: 'team-a', notifyOnMatch: true },
+      refreshSecs: 10, usesAuth: true,
+    });
+    expect(JSON.stringify(res)).not.toMatch(/SECRET|12345|pw@|abc/);
+    expect(summarizeMonitorSettings('loki-logs', { baseUrl: 'http://l', authType: 'none' })?.usesAuth).toBe(false);
+    expect(summarizeMonitorSettings('loki-logs', { baseUrl: 'http://l', authType: 'bearer', token: 'x' })?.usesAuth).toBe(true);
+    expect(monitorWidgetTypes).toContain('loki-logs');
+  });
+
+  it('should summarize influxdb-stat with the URL scrubbed and the token never shown', () => {
+    const res = summarizeMonitorSettings('influxdb-stat', {
+      baseUrl: 'https://u:pw@influx.example:8086', org: 'acme', token: 'enc:v1:SECRET',
+      query: 'from(bucket: "b") |> last()', warn: 70, crit: 90, refreshSecs: 30, unit: '%',
+    });
+    expect(res).toEqual({
+      target: { baseUrl: 'https://influx.example:8086/', org: 'acme', query: 'from(bucket: "b") |> last()', warn: 70, crit: 90 },
+      refreshSecs: 30, usesAuth: true,
+    });
+    expect(JSON.stringify(res)).not.toMatch(/SECRET|pw@/);
+    expect(summarizeMonitorSettings('influxdb-stat', { baseUrl: 'http://i', token: '' })?.usesAuth).toBe(false);
+    expect(monitorWidgetTypes).toContain('influxdb-stat');
+  });
 });
