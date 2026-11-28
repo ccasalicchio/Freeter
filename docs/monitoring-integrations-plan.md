@@ -145,7 +145,19 @@ Grafana logo).
   `X-Api-Key` (read-only key is enough; self-hosted base URL supported); `apiKey`
   is a secret setting. Optional desktop notification on up→down (not on first
   load). Listed by `freeter_read_monitors`.
-- **InfluxDB v2** (Flux query) stat widget
+- **InfluxDB v2** (Flux query) stat widget — ✅ shipped (2026-11-28) as
+  `influxdb-stat`: `POST {base}/api/v2/query?org=…` with
+  `Authorization: Token <token>`, `Content-Type: application/vnd.flux`,
+  `Accept: application/csv` and the Flux text as the body (checked against the
+  InfluxDB OSS v2 docs "Query with the InfluxDB API" and the "Annotated CSV"
+  reference). The response is annotated CSV: `#group`/`#datatype`/`#default`
+  annotation rows, a header row, data rows, tables separated by an empty line;
+  parsed with a quote-aware RFC 4180 splitter. Shows `_value` of the last row of
+  the last table (empty cells take the `#default`), optional unit, fixed
+  decimals, warn/crit thresholds (with invert) and a sparkline of the numeric
+  `_value`s of that table. A `,error,reference` table (an error sent with HTTP
+  200) and JSON `{code,message}` errors are shown. `token` is a secret setting.
+  Listed by `freeter_read_monitors`.
 - **MCP tools**: `freeter_read_monitors` (statuses of all monitor-type widgets)
   so AI assistants can answer "is anything down?" from the dashboard state
 - Vendor adapters only if the generic JSON widget proves insufficient

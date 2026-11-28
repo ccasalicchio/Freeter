@@ -405,6 +405,7 @@ describe('secret widget settings', () => {
       'json-stat': ['password', 'token', 'headersJson'],
       'uptime-status': ['apiKey'],
       'loki-logs': ['password', 'token'],
+      'influxdb-stat': ['token'],
     });
     expect(secretSettingsByWidgetType['alert-inbox']).toBeUndefined();
   })
