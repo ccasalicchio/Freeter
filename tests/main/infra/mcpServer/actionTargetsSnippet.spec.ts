@@ -6,7 +6,7 @@
 import {
   addLiveTargetHashes, createEmptyActionTargetStore, isMcpWrittenSnippetCode, keepSnippetInterpreterUserOnly, maxActionTargetWidgets,
   maxSnippetCodeHashesPerWidget, parseActionTargetStore, pruneActionTargetStore, recordMcpSnippetCodeWrite, recordMcpTargetWrites,
-  recordSnippetCodesAsMcp
+  recordSnippetCodesAsMcp, snippetsWithChangedLanguage
 } from '@/infra/mcpServer/actionTargets';
 import { AppStateDoc } from '@/infra/mcpServer/mcpState';
 
@@ -153,5 +153,15 @@ describe('actionTargets: keepSnippetInterpreterUserOnly (T017)', () => {
     expect(keepSnippetInterpreterUserOnly(next, current)).toEqual([]);
     expect(settingsOf(next, 'S2').interpreter).toBeUndefined();
     expect(settingsOf(next, 'C1').interpreter).toBe('y');
+  });
+});
+
+describe('actionTargets: snippetsWithChangedLanguage (T017)', () => {
+  it('should list the existing snippets whose language a write changes', () => {
+    const prev = state({ S1: snippet({ language: 'python' }), S2: snippet({ language: 'python' }) });
+    const next = state({ S1: snippet({ language: 'bash' }), S2: snippet({ language: 'python' }), NEW: snippet({ language: 'bash' }) });
+
+    expect(snippetsWithChangedLanguage(prev, next)).toEqual(['S1']);
+    expect(snippetsWithChangedLanguage(null, next)).toEqual([]);
   });
 });

@@ -97,7 +97,7 @@ describe('Code Snippet Widget: Run', () => {
   it('should show an indicator for code last written over MCP', async () => {
     setup(fixtureSettings({}), { mcpWritten: true });
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/written by an AI client/i);
+    expect(await screen.findByRole('status')).toHaveTextContent(/changed by an AI client/i);
   });
 
   it('should not show the indicator for the user\'s own code', async () => {

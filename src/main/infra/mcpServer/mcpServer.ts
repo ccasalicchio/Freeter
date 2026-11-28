@@ -41,7 +41,7 @@ import {
   ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes, commanderAllowAiRunKey, commanderCmdLines,
   createEmptyActionTargetStore, isMcpWrittenSnippetCode, keepCommanderOptInUserOnly, keepSnippetInterpreterUserOnly, mcpWrittenTargets,
   parseActionTargetStore, pruneActionTargetStore, recordAllCurrentTargetsAsMcp, recordMcpSnippetCodeWrite, recordMcpTargetWrites,
-  recordSnippetCodesAsMcp, snippetInterpreterSettingKey, snippetWidgetType
+  recordSnippetCodesAsMcp, snippetInterpreterSettingKey, snippetWidgetType, snippetsWithChangedLanguage
 } from '@/infra/mcpServer/actionTargets';
 import { snippetLanguages } from '@common/base/snippetRunner';
 import {
@@ -366,7 +366,13 @@ export function createFreeterMcpServer({
       if (ops) {
         pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
       }
-      if (recordMcpTargetWrites(actionTargets, prevState, stateObj, clonedFrom)) {
+      const targetsChanged = recordMcpTargetWrites(actionTargets, prevState, stateObj, clonedFrom);
+      // T017: a snippet whose language MCP changes runs its code with another
+      // interpreter, so its current code counts as MCP-written from now on
+      const relabeled = snippetsWithChangedLanguage(prevState, stateObj);
+      const relabeledCodes = relabeled.length > 0 ? (await currentSnippetCodes(stateObj)).filter(([id]) => relabeled.includes(id)) : [];
+      recordSnippetCodesAsMcp(actionTargets, relabeledCodes);
+      if (targetsChanged || relabeledCodes.length > 0) {
         pruneActionTargetStore(actionTargets, liveTargetHashes(stateObj));
         try {
           await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));

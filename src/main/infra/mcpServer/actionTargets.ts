@@ -378,6 +378,19 @@ export function recordMcpSnippetCodeWrite(store: ActionTargetStore, widgetId: st
   return addSnippetCodeHash(store, widgetId, hash);
 }
 
+/**
+ * The code-snippets of `next` that were in `prev` with another language: a
+ * changed language runs the same code with another default interpreter
+ * (e.g. a python/bash polyglot), so that code counts as MCP-written.
+ */
+export function snippetsWithChangedLanguage(prev: AppStateDoc | null, next: AppStateDoc): string[] {
+  const prevWidgets = widgetsOf(prev);
+  return Object.entries(widgetsOf(next))
+    .filter(([id, w]) => w?.type === snippetWidgetType && prevWidgets[id]?.type === snippetWidgetType
+      && str(w.settings?.language) !== str(prevWidgets[id]?.settings?.language))
+    .map(([id]) => id);
+}
+
 /** fail closed for an unreadable record: every current snippet text counts as MCP-written */
 export function recordSnippetCodesAsMcp(store: ActionTargetStore, codes: Iterable<[widgetId: string, code: string]>): void {
   for (const [id, code] of codes) {

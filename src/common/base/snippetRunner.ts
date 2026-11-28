@@ -40,10 +40,13 @@ const languageInfo: Record<SnippetLanguage, SnippetLanguageInfo> = {
   go: { ext: 'go', interpreter: everywhere('go run') },
   sql: { ext: 'sql' },
   bash: { ext: 'sh', interpreter: everywhere('bash') },
-  // -File alone fails on Windows client editions (execution policy "Restricted")
+  // -File alone fails on Windows client editions (execution policy "Restricted");
+  // RemoteSigned (process scope) runs the local temp file (no Mark-of-the-Web)
+  // and still blocks unsigned downloaded scripts it dot-sources. A Group
+  // Policy execution policy still wins over the flag.
   powershell: {
     ext: 'ps1',
-    interpreter: posixAndWin('powershell -NoProfile -ExecutionPolicy Bypass -File', 'pwsh -NoProfile -File')
+    interpreter: posixAndWin('powershell -NoProfile -ExecutionPolicy RemoteSigned -File', 'pwsh -NoProfile -File')
   },
   json: { ext: 'json' },
   yaml: { ext: 'yaml' },

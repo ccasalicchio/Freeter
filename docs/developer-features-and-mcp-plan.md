@@ -26,7 +26,7 @@ Ranked by usefulness-per-effort given Freeter's existing widget architecture:
    command line; on Windows/Linux only the bare file name does, the dir goes
    as the spawn cwd; on macOS the path is single-quoted). New `interpreter`
    setting (empty = per-language default: node, python/python3, bash,
-   `powershell -NoProfile -ExecutionPolicy Bypass -File`, `go run`, java; no
+   `powershell -NoProfile -ExecutionPolicy RemoteSigned -File`, `go run`, java; no
    default for typescript/rust/csharp/sql/data languages, so Run is disabled
    with a hint). Temp files are swept at app start and on each run (older
    than 1 h). MCP can't run snippets or set the interpreter, and MCP-written

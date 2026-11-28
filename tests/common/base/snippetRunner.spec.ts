@@ -12,7 +12,7 @@ describe('snippetRunner language table', () => {
     ['javascript', 'node', 'node', 'node'],
     ['python', 'python', 'python3', 'python3'],
     ['bash', 'bash', 'bash', 'bash'],
-    ['powershell', 'powershell -NoProfile -ExecutionPolicy Bypass -File', 'pwsh -NoProfile -File', 'pwsh -NoProfile -File'],
+    ['powershell', 'powershell -NoProfile -ExecutionPolicy RemoteSigned -File', 'pwsh -NoProfile -File', 'pwsh -NoProfile -File'],
     ['go', 'go run', 'go run', 'go run'],
     ['java', 'java', 'java', 'java'],
   ])('should default %s to win "%s", mac "%s", linux "%s"', (language, win, mac, linux) => {

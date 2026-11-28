@@ -236,6 +236,30 @@ describe('MCP server: code-snippet Run (T017)', () => {
     }
   });
 
+  it.each([
+    ['update_widget', { tool: 'freeter_update_widget', args: { widgetId: 'SN1', settings: { language: 'bash' } } }],
+    ['write_snippet language', { tool: 'freeter_write_snippet', args: { widgetId: 'SN1', code: userCode, language: 'bash' } }],
+  ])('changing the language with %s should flag the current (user-reviewed) code', async (_name, { tool, args }) => {
+    const { call, isFlagged, teardown } = await setup();
+    try {
+      expect(await isFlagged('SN1', userCode)).toBe(false);
+      expect((await call(tool, args)).isError).toBe(false);
+      expect(await isFlagged('SN1', userCode)).toBe(true);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('other settings changes should not flag the code', async () => {
+    const { call, isFlagged, teardown } = await setup();
+    try {
+      expect((await call('freeter_update_widget', { widgetId: 'SN1', name: 'Renamed', settings: { wrapLines: true } })).isError).toBe(false);
+      expect(await isFlagged('SN1', userCode)).toBe(false);
+    } finally {
+      await teardown();
+    }
+  });
+
   it('write_snippet should accept the powershell language', async () => {
     const { call, savedWidgets, teardown } = await setup();
     try {

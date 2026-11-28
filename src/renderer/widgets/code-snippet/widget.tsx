@@ -166,13 +166,16 @@ function WidgetComp(props: WidgetReactComponentProps<Settings>) {
     <div className={styles['viewport']}>
       {isConfirmingRun ? (
         <div className={clsx(styles['run-banner'], styles['run-banner-warn'])} role="alertdialog" aria-label="Run AI-written code?">
-          <span>This code was written by an AI client (over MCP) and not edited in Freeter since. Run it with {interpreter}?</span>
+          <span>
+            This code, or its language, was last changed by an AI client (over MCP) and the code was not
+            edited in Freeter since. Run it with {interpreter}?
+          </span>
           <button type="button" onClick={() => void runNow()}>Run anyway</button>
           <button type="button" onClick={() => setIsConfirmingRun(false)}>Cancel</button>
         </div>
       ) : isMcpWritten && code !== '' ? (
         <div className={styles['run-banner']} role="status">
-          Written by an AI client (over MCP), not edited in Freeter since. Review it before running.
+          Code or language last changed by an AI client (over MCP), code not edited in Freeter since. Review it before running.
         </div>
       ) : null}
       {runError !== null && (
