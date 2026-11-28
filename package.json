@@ -13,7 +13,7 @@
     "prod": "electron-vite build && node -e \"require('fs').cpSync('src/assets', 'dist/main/assets', {recursive: true})\"",
     "prod:run": "NODE_ENV=production electron dist/main/main.js",
     "preview": "electron-vite preview",
-    "package": "electron-builder --config electron-builder.config.js",
+    "package": "electron-builder --config electron-builder.config.js --publish never",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "test:watch": "vitest --watch",
@@ -36,7 +36,7 @@
     "lint:tests:renderer:fix": "cd tests && cd renderer && eslint \"**/*.{ts,tsx}\" --fix",
     "lint:tests:utils": "cd tests && cd utils && eslint \"**/*.{ts,tsx}\"",
     "lint:tests:utils:fix": "cd tests && cd utils && eslint \"**/*.{ts,tsx}\" --fix",
-    "cd:package-draft": "yarn run package",
+    "cd:package-draft": "electron-builder --config electron-builder.config.js --publish always",
     "draft-release": "yarn version && git push && git push --tags"
   },
   "devDependencies": {

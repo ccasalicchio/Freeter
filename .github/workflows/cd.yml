@@ -10,9 +10,46 @@ permissions:
   contents: write
   packages: read
 
+# Release flow (see CLAUDE.md "Releases and update checks"):
+#   1. bump package.json "version", commit, push a matching tag vX.Y.Z[-pre]
+#   2. `draft` checks tag == version and creates ONE draft release
+#      (flagged pre-release for X.Y.Z-pre versions)
+#   3. each platform job builds and uploads its installers to that draft
+#      (electron-builder, owner/repo set explicitly in electron-builder.config.js)
+#   4. a maintainer reviews the draft and publishes it by hand; only then does
+#      the in-app update check (notify-only) see it
 jobs:
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches package.json and create the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::tag $TAG does not match package.json version $VERSION"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; reusing it"
+            exit 0
+          fi
+          PRE=""
+          case "$TAG" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft $PRE --verify-tag \
+            --title "Freeter ${TAG#v}" \
+            --notes "Unsigned build. Windows SmartScreen and macOS Gatekeeper will warn before the first run."
+
   linux:
     name: Linux
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,18 +59,21 @@ jobs:
           node-version: 20
 
       - name: Install Deps
-        run: yarn install
+        run: yarn install --frozen-lockfile
 
       - name: Compile
         run: yarn run prod
 
       - name: Package App and Draft New Release
-        run: yarn run cd:package-draft
+        # upload to the draft only for tag builds; a manual run just packages
+        run: yarn run ${{ startsWith(github.ref, 'refs/tags/v') && 'cd:package-draft' || 'package' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   windows:
     name: Windows
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,18 +83,21 @@ jobs:
           node-version: 20
 
       - name: Install Deps
-        run: yarn install
+        run: yarn install --frozen-lockfile
 
       - name: Compile
         run: yarn run prod
 
       - name: Package App and Draft New Release
-        run: yarn run cd:package-draft
+        # upload to the draft only for tag builds; a manual run just packages
+        run: yarn run ${{ startsWith(github.ref, 'refs/tags/v') && 'cd:package-draft' || 'package' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   darwin:
     name: macOS
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,12 +107,13 @@ jobs:
           node-version: 20
 
       - name: Install Deps
-        run: yarn install
+        run: yarn install --frozen-lockfile
 
       - name: Compile
         run: yarn run prod
 
       - name: Package App and Draft New Release
-        run: yarn run cd:package-draft
+        # upload to the draft only for tag builds; a manual run just packages
+        run: yarn run ${{ startsWith(github.ref, 'refs/tags/v') && 'cd:package-draft' || 'package' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
