@@ -10,7 +10,7 @@ import { initFileLog, logToFile } from '@/infra/logger/fileLog';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
-import { app, BrowserWindow as ElectronBrowserWindow, net } from 'electron';
+import { app, BrowserWindow as ElectronBrowserWindow, session } from 'electron';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
@@ -308,9 +308,12 @@ if (!app.requestSingleInstanceLock()) {
 
     // notify-only update check (GitHub Releases API, unauthenticated; no
     // download/install code). Results go to the app log and the renderer.
+    // own in-memory session: no cookies from app/webview sessions (e.g. a
+    // github.com login) can ride along, and no app request handlers apply
+    const updateCheckSession = session.fromPartition('freeter-update-check', { cache: false });
     const checkForUpdatesUseCase = createCheckForUpdatesUseCase({
       releasesProvider: createGithubReleasesProvider({
-        fetch: (url, init) => net.fetch(url, init),
+        fetch: (url, init) => updateCheckSession.fetch(url, init),
         url: updateReleasesApiUrl,
         userAgent: `Freeter/${app.getVersion()}`,
       }),

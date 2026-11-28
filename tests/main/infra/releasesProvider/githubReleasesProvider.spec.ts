@@ -38,6 +38,7 @@ describe('githubReleasesProvider', () => {
     const [calledUrl, init] = fetch.mock.calls[0];
     expect(calledUrl).toBe(url);
     expect(init.method).toBe('GET');
+    expect((init as { credentials?: string }).credentials).toBe('omit');
     expect(init.headers['User-Agent']).toBe('Freeter/3.0.0-alpha.1');
     expect(init.headers['Accept']).toBe('application/vnd.github+json');
     expect(Object.keys(init.headers).map(k => k.toLowerCase())).not.toContain('authorization');

@@ -5,14 +5,17 @@
 
 import { ReleasesFetchOutcome, ReleasesProvider } from '@/application/interfaces/releasesProvider';
 
-type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; signal: AbortSignal; redirect: 'follow' | 'error' }) => Promise<{
+type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; signal: AbortSignal; redirect: 'follow' | 'error'; credentials: 'omit' }) => Promise<{
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
 }>;
 
 type Deps = {
-  /** electron `net.fetch` in the app (honours the system proxy); a mock in tests */
+  /**
+   * in the app: `fetch` of a dedicated in-memory session (system proxy, but
+   * no cookies or handlers of the app sessions); a mock in tests
+   */
   fetch: FetchFn;
   url: string;
   /** `Freeter/<version>`: no user or machine identifiers */
@@ -70,6 +73,8 @@ export function createGithubReleasesProvider({
           },
           signal: controller.signal,
           redirect: 'follow',
+          // never send cookies/auth, even if a session had any
+          credentials: 'omit',
         });
         const { status, headers } = res;
         if (status === 429 || (status === 403 && (headers.get('x-ratelimit-remaining') === '0' || headers.get('retry-after') !== null))) {
