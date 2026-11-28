@@ -46,6 +46,10 @@ async function collectWidgetData(widgetIds: string[], widgetDataStorageManager: 
   return result;
 }
 
+// FIXME: the persisted app state is `{ver, obj}`, so `parsed.data` is always
+// undefined and no widget data is exported today. Whoever fixes this must also
+// decide how to sanitize widget data that can hold secrets (API Client saved
+// request headers, clipboard history; vault entries are non-portable ciphertext).
 function extractWidgetIds(appSettingsJson: string): string[] {
   try {
     const parsed = JSON.parse(appSettingsJson);
