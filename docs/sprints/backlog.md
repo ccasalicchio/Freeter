@@ -28,7 +28,7 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 
 ## Monitoring long tail (Phase D)
 - [ ] Loki logs tail widget (LogQL query_range, tail-follow)
-- [ ] Uptime Kuma + Healthchecks.io status tiles
+- [x] Uptime Kuma + Healthchecks.io status tiles (branch `feat/uptime-tiles`)
 - [ ] InfluxDB v2 (Flux) stat widget
 
 ## Developer widgets

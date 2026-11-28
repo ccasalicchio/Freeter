@@ -122,7 +122,15 @@ Grafana logo).
 ### Phase D — long tail (pick by demand)
 
 - **Loki logs tail** widget (LogQL `query_range`, tail-follow UI)
-- **Uptime Kuma** (status page API) and **Healthchecks.io** (checks API) tiles
+- **Uptime Kuma** (status page API) and **Healthchecks.io** (checks API) tiles — ✅ shipped
+  (2026-11-28) as one `uptime-status` widget with a provider select (same
+  list-of-checks UI, one summary/notification path). Kuma: public
+  `GET /api/status-page/{slug}` + `/api/status-page/heartbeat/{slug}` (no auth;
+  checked against 2.0.2 and master 3.0.0-beta.3; heartbeat status 0 down /
+  1 up / 2 pending / 3 maintenance). Healthchecks: `GET /api/v3/checks/` with
+  `X-Api-Key` (read-only key is enough; self-hosted base URL supported); `apiKey`
+  is a secret setting. Optional desktop notification on up→down (not on first
+  load). Listed by `freeter_read_monitors`.
 - **InfluxDB v2** (Flux query) stat widget
 - **MCP tools**: `freeter_read_monitors` (statuses of all monitor-type widgets)
   so AI assistants can answer "is anything down?" from the dashboard state

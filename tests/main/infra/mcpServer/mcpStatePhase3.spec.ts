@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { actionsAllowed, AppStateDoc, buildWebhookRequest, cleanNotificationText, maskWidgetSettings, selectLinkOpenerUrls, withCurrentMcpConfig, redactUrlForDisplay, summarizeMonitorSettings } from '@/infra/mcpServer/mcpState';
+import { actionsAllowed, AppStateDoc, buildWebhookRequest, cleanNotificationText, maskWidgetSettings, selectLinkOpenerUrls, withCurrentMcpConfig, redactUrlForDisplay, summarizeMonitorSettings, monitorWidgetTypes } from '@/infra/mcpServer/mcpState';
 
 describe('maskWidgetSettings', () => {
   it('should mask legacy plaintext of a declared secret key that has no secret-looking name (json-stat headersJson)', () => {
@@ -184,5 +184,16 @@ describe('summarizeMonitorSettings', () => {
     expect(summarizeMonitorSettings('port-watcher', { host: 'localhost', ports: '80,443', refreshSecs: 5 })).toEqual({ target: { host: 'localhost', ports: '80,443' }, refreshSecs: 5 });
     expect(summarizeMonitorSettings('grafana-alerts', { baseUrl: 'https://g.example', token: '', refreshSecs: 60 })?.usesAuth).toBe(false);
     expect(summarizeMonitorSettings('github-prs', { repo: 'o/r', token: 'enc:v1:X' })).toEqual({ target: { repo: 'o/r' }, refreshSecs: null, usesAuth: true });
+  });
+
+  it('should summarize uptime-status for Uptime Kuma (public page, no auth) and Healthchecks (API key never shown)', () => {
+    expect(summarizeMonitorSettings('uptime-status', { provider: 'uptime-kuma', baseUrl: 'https://u:p@kuma.example:3001', slug: 'main', apiKey: 'leftover', refreshSecs: 60 })).toEqual({
+      target: { provider: 'uptime-kuma', baseUrl: 'https://kuma.example:3001/', slug: 'main' }, refreshSecs: 60, usesAuth: false,
+    });
+    const hc = summarizeMonitorSettings('uptime-status', { provider: 'healthchecks', baseUrl: '', apiKey: 'enc:v1:SECRET', refreshSecs: 30 });
+    expect(hc).toEqual({ target: { provider: 'healthchecks', baseUrl: 'https://healthchecks.io/' }, refreshSecs: 30, usesAuth: true });
+    expect(JSON.stringify(hc)).not.toMatch(/SECRET/);
+    expect(summarizeMonitorSettings('uptime-status', { provider: 'healthchecks', apiKey: '' })?.usesAuth).toBe(false);
+    expect(monitorWidgetTypes).toContain('uptime-status');
   });
 });
