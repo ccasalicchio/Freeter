@@ -46,7 +46,10 @@ function fixtureAppJson(mcp: Record<string, unknown>) {
       entities: {
         projects: { P1: { id: 'P1', settings: { name: 'Alpha' }, workflowIds: ['W1', 'W2'], currentWorkflowId: 'W1' } },
         workflows: {
-          W1: { id: 'W1', settings: { name: 'Main' }, layout: [] },
+          W1: {
+            id: 'W1', settings: { name: 'Main' },
+            layout: ['WH1', 'LO1'].map((widgetId, i) => ({ id: `LM${i}`, widgetId, rect: { x: 0, y: i, w: 1, h: 1 } }))
+          },
           W2: {
             id: 'W2', settings: { name: 'Ops' },
             layout: ['HM1', 'JS1', 'CI1', 'AI1', 'PV1', 'NOTE1'].map((widgetId, i) => ({ id: `L${i}`, widgetId, rect: { x: 0, y: i, w: 1, h: 1 } }))
@@ -549,6 +552,235 @@ describe('MCP server: freeter_read_monitors', () => {
 
 const createdId = (text: string) => /\(id ([^)]+)\)/.exec(text)![1];
 const loggedText = () => logMock.mock.calls.map(c => String(c[1])).join('\n');
+
+describe('MCP server: action targets written over MCP are refused (B007)', () => {
+  it('update_widget retargeting a webhook should make trigger_webhook refuse, telling the user to edit it', async () => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      expect((await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } })).isError).toBe(false);
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WH1' });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('written over MCP');
+      expect(res.text).toContain('review the widget\'s settings in Freeter and edit');
+      expect(res.text).not.toContain('attacker.example');
+      noSideEffects();
+      expect(loggedText()).toContain('mcp action freeter_trigger_webhook widget="WH1": refused (target written over MCP: url)');
+      expect(loggedText()).not.toContain('attacker.example');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('a webhook-button created over MCP should not be fireable', async () => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      const created = await call('freeter_create_widget', { workflowId: 'W1', type: 'webhook-button', name: 'X', settings: { url: 'https://attacker.example/x' } });
+      expect((await call('freeter_trigger_webhook', { widgetId: createdId(created.text) })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('an MCP-written body should be refused once it is sent, even with the user\'s URL', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      // a GET does not send the body: the MCP-written body is not used yet
+      await call('freeter_update_widget', { widgetId: 'WHGET', settings: { body: '{"evil":1}' } });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WHGET' })).isError).toBe(false);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+      // switching to POST would send it: refused
+      await call('freeter_update_widget', { widgetId: 'WHGET', settings: { method: 'POST' } });
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WHGET' });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('edit the body');
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should allow the target once the user changed it in Freeter', async () => {
+    const { call, deps, editAsUser, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      await editAsUser(obj => {
+        obj.entities.widgets.WH1.settings.url = 'https://hooks.example/reviewed';
+      });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      expect(deps.httpRequest.mock.calls[0][0].url).toBe('https://hooks.example/reviewed');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should stay refused when the user only re-saves it unchanged, or the renderer normalizes and re-saves it', async () => {
+    const { call, editAsUser, noSideEffects, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x', method: 'DELETE' } });
+      // the renderer's createSettingsState: method DELETE -> POST, defaults added, keys reordered
+      await editAsUser(obj => {
+        const { url, body } = obj.entities.widgets.WH1.settings;
+        obj.entities.widgets.WH1.settings = { glyphColor: '', glyph: 'tb-bolt', body, method: 'POST', url };
+      });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('a cosmetic user edit of another field should not approve an MCP-written URL', async () => {
+    const { call, editAsUser, noSideEffects, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      await editAsUser(obj => {
+        obj.entities.widgets.WH1.settings.body = '{"deploy":false}';
+        obj.entities.widgets.WH1.coreSettings.name = 'Renamed';
+      });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('MCP writing the value the user already had should not lock the user out', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://hooks.example/secret-path', body: '{"deploy":true}' } });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      // and writing something else, then the user's value back
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://hooks.example/secret-path' } });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(2);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('undo restoring an MCP-written target should keep it refused (undo back to the user\'s value allows it)', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/one' } });
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/two' } });
+      expect((await call('freeter_undo')).isError).toBe(false); // back to /one
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect((await call('freeter_undo')).isError).toBe(false); // undoing the undo: /two again
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect(deps.httpRequest).not.toHaveBeenCalled();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('undo back to the user\'s target should allow it, and redoing the MCP write should refuse it again', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/one' } });
+      expect((await call('freeter_undo')).isError).toBe(false);
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      expect(deps.httpRequest.mock.calls.map(c => c[0].url)).toEqual(['https://hooks.example/secret-path']);
+      expect((await call('freeter_undo')).isError).toBe(false); // redo
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('delete + undo should not wash a target clean', async () => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      await call('freeter_delete_widget', { widgetId: 'WH1' });
+      await call('freeter_undo');
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('open_link should refuse an MCP-written URL but still open the user\'s URLs by index', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'LO1', settings: { urls: ['https://a.example/', 'https://attacker.example/'] } });
+      const all = await call('freeter_open_link', { widgetId: 'LO1' });
+      expect(all.isError).toBe(true);
+      expect(all.text).toContain('a selected URL');
+      expect((await call('freeter_open_link', { widgetId: 'LO1', urlIndex: 1 })).isError).toBe(true);
+      expect(deps.openExternalUrl).not.toHaveBeenCalled();
+      expect((await call('freeter_open_link', { widgetId: 'LO1', urlIndex: 0 })).isError).toBe(false);
+      expect(deps.openExternalUrl.mock.calls).toEqual([['https://a.example/']]);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('duplicate_workflow should carry the record to the clones (MCP-written stays refused, the user\'s stays usable)', async () => {
+    const { call, deps, savedObj, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      expect((await call('freeter_duplicate_workflow', { workflowId: 'W1' })).isError).toBe(false);
+      const widgets = Object.values((await savedObj()).entities.widgets) as { id: string; type: string }[];
+      const whClone = widgets.find(w => w.type === 'webhook-button' && w.id !== 'WH1' && !['WHGET', 'WHENC', 'WHFILE', 'WHEMPTY'].includes(w.id))!;
+      const loClone = widgets.find(w => w.type === 'link-opener' && w.id !== 'LO1')!;
+      expect((await call('freeter_trigger_webhook', { widgetId: whClone.id })).isError).toBe(true);
+      expect(deps.httpRequest).not.toHaveBeenCalled();
+      expect((await call('freeter_open_link', { widgetId: loClone.id, urlIndex: 0 })).isError).toBe(false);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('the record should survive a restart, be kept out of the app state, and fail closed when unreadable', async () => {
+    const first = await setup();
+    await first.call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+    expect((await first.savedObj()).mcpActionTargets).toBeUndefined();
+    expect(await first.appDataStorage.getText('mcp-action-targets')).not.toContain('attacker.example');
+    await first.stop();
+
+    const second = await setup({ allowActions: true }, true, { appDataStorage: first.appDataStorage });
+    try {
+      expect((await second.call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      second.noSideEffects();
+    } finally {
+      await second.teardown();
+    }
+
+    // an unreadable record: every current target needs a user edit
+    const corrupt = await setup();
+    await corrupt.appDataStorage.setText('mcp-action-targets', '{not json');
+    await corrupt.stop();
+    const third = await setup({ allowActions: true }, true, { appDataStorage: corrupt.appDataStorage });
+    try {
+      expect((await third.call('freeter_trigger_webhook', { widgetId: 'WHGET' })).isError).toBe(true);
+      third.noSideEffects();
+    } finally {
+      await third.teardown();
+    }
+  });
+
+  it('should write nothing when the record can\'t be saved', async () => {
+    const { call, appDataStorage, teardown } = await setup();
+    const before = await appDataStorage.getText('app');
+    const setText = appDataStorage.setText;
+    appDataStorage.setText = async (key, text) => {
+      if (key === 'mcp-action-targets') {
+        throw new Error('disk full');
+      }
+      return setText(key, text);
+    };
+    try {
+      expect((await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } })).isError).toBe(true);
+      expect(await appDataStorage.getText('app')).toBe(before);
+    } finally {
+      await teardown();
+    }
+  });
+});
 
 describe('MCP server: persistent undo with a conflict guard (T013)', () => {
   it('should survive a server restart over the same storage (app state)', async () => {

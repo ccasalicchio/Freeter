@@ -38,8 +38,13 @@ import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
 import {
+  ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes,
+  createEmptyActionTargetStore, mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore,
+  recordAllCurrentTargetsAsMcp, recordMcpTargetWrites
+} from '@/infra/mcpServer/actionTargets';
+import {
   UndoEntry, applyUndoOps, boundUndoEntries, conflictingOps, defaultUndoMaxBytes, describePath, diffState, hashValue,
-  parseUndoHistory, serializeUndoHistory, undoEntryBytes
+  parseUndoHistory, serializeUndoHistory, undoEntryBytes, undoWidgetEntities
 } from '@/infra/mcpServer/undoHistory';
 
 export interface McpServerConfig {
@@ -250,18 +255,32 @@ export function createFreeterMcpServer({
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, stored: entries.length }));
   }
 
-  // ---- persisted bookkeeping (main-process DataStorage key, not app state):
-  // the MCP undo history (T013). Loaded once and then kept in memory as the
-  // source of truth; every mutation of it runs under `locked`, so concurrent
-  // MCP requests can't lose entries.
+  // ---- persisted bookkeeping (main-process DataStorage keys, not app state):
+  // the MCP undo history (T013) and the MCP-written action targets (B007).
+  // Both are loaded once and then kept in memory as the source of truth;
+  // every mutation of them runs under `locked`, so concurrent MCP requests
+  // can't lose entries.
   const undoStorageKey = 'mcp-undo';
+  const actionTargetsStorageKey = 'mcp-action-targets';
   let undoStack: UndoEntry[] = [];
+  let actionTargets: ActionTargetStore = createEmptyActionTargetStore();
   let loaded: Promise<void> | null = null;
 
   function ensureLoaded(): Promise<void> {
     loaded ??= (async () => {
       undoStack = parseUndoHistory(await appDataStorage.getText(undoStorageKey));
       boundUndoEntries(undoStack, undoMaxBytes);
+      const parsed = parseActionTargetStore(await appDataStorage.getText(actionTargetsStorageKey));
+      if (parsed === 'corrupt') {
+        // fail closed: treat every target in the state as MCP-written
+        logToFile('warn', 'mcp: the MCP-written action targets record is unreadable; every current action target now needs a user edit before AI can fire it');
+        actionTargets = createEmptyActionTargetStore();
+        recordAllCurrentTargetsAsMcp(actionTargets, await readState());
+        await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
+      } else {
+        // nothing saved yet (first run with B007): targets already in the state are the user's
+        actionTargets = parsed ?? createEmptyActionTargetStore();
+      }
     })();
     return loaded;
   }
@@ -294,16 +313,42 @@ export function createFreeterMcpServer({
     boundUndoEntries(undoStack, undoMaxBytes);
   }
 
+  /** target hashes still in the state or restorable by undo, per widget id (never pruned) */
+  function liveTargetHashes(state: AppStateDoc | null) {
+    const live = new Map<string, Set<string>>();
+    addLiveTargetHashes(live, Object.entries(state?.obj?.entities?.widgets ?? {}));
+    addLiveTargetHashes(live, undoWidgetEntities(undoStack));
+    return live;
+  }
+
   /**
-   * Writes the app state for an MCP tool: pushes the undo diff, then writes
-   * the state and reloads the renderer.
+   * Writes the app state for an MCP tool: records the action targets the
+   * write introduces (persisted BEFORE the state is written: if that fails,
+   * nothing is written), pushes the undo diff, then writes the state and
+   * reloads the renderer.
+   * `clonedFrom` maps widgets cloned by duplicate_workflow to their source.
    */
-  function writeState(stateObj: AppStateDoc, undoLabel?: string) {
+  function writeState(stateObj: AppStateDoc, undoLabel?: string, clonedFrom?: Record<string, string>) {
     return locked(async () => {
       const prevJson = await appDataStorage.getText('app');
+      const prevState = parseAppState(prevJson);
       const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
       if (ops) {
         pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
+      }
+      if (recordMcpTargetWrites(actionTargets, prevState, stateObj, clonedFrom)) {
+        pruneActionTargetStore(actionTargets, liveTargetHashes(stateObj));
+        try {
+          await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
+        } catch (err) {
+          if (ops) {
+            undoStack.pop();
+          }
+          logToFile('error', `mcp: could not save the MCP-written action targets, state not written: ${err instanceof Error ? err.message : String(err)}`);
+          throw err;
+        }
+      }
+      if (ops) {
         await persistUndo();
       }
       await appDataStorage.setText('app', JSON.stringify(stateObj));
@@ -376,6 +421,21 @@ export function createFreeterMcpServer({
       }
       return { ok: true, label: entry.label };
     });
+  }
+
+  /**
+   * B007 gate of the action tools: the given targets of a widget that were
+   * written over MCP. Logs and returns the refusal message, or null.
+   */
+  async function refuseMcpWrittenTargets(tool: string, widgetId: string, type: string, targets: readonly ActionTargetValue[], what: string, extraLog = ''): Promise<string | null> {
+    await locked(async () => undefined);
+    const written = mcpWrittenTargets(actionTargets, widgetId, type, targets);
+    if (written.length === 0) {
+      return null;
+    }
+    const fields = [...new Set(written.map(t => t.field))];
+    logAction(tool, widgetId, `refused (target written over MCP: ${fields.join(', ')}${extraLog})`);
+    return `Refused: ${what} of this widget was written over MCP (by an AI client), not set by the user, so the AI may not use it. Nothing was done. To allow it, the user must review the widget's settings in Freeter and edit the ${fields.join('/')} there; re-saving it unchanged is not enough.`;
   }
 
   function buildMcpServer(): McpServer {
@@ -504,7 +564,7 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_create_widget', {
-      description: 'Creates a widget in a workflow. Common types and settings: note (content via freeter_write_note afterwards), to-do-list, link-opener {"urls": [...]}, webhook-button {"url"}, http-monitor {"url","method","intervalSecs","expectStatus"}, file-explorer {"folderPath","showHidden","sortBy","refreshSecs"}, git-status {"repoPath","refreshSecs"}, github-ci/github-prs {"repo","token","refreshSecs"}, app-launcher {"appPath","args"}, webpage {"url"}, timer, commander {"cmdLines","cwd"}.',
+      description: 'Creates a widget in a workflow. Common types and settings: note (content via freeter_write_note afterwards), to-do-list, link-opener {"urls": [...]}, webhook-button {"url"}, http-monitor {"url","method","intervalSecs","expectStatus"}, file-explorer {"folderPath","showHidden","sortBy","refreshSecs"}, git-status {"repoPath","refreshSecs"}, github-ci/github-prs {"repo","token","refreshSecs"}, app-launcher {"appPath","args"}, webpage {"url"}, timer, commander {"cmds": [...], "cwd"}.',
       inputSchema: {
         workflowId: z.string().describe('Workflow id to add the widget to'),
         type: z.enum([
@@ -665,7 +725,7 @@ export function createFreeterMcpServer({
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
       }
-      await writeState(state, 'duplicate workflow');
+      await writeState(state, 'duplicate workflow', Object.fromEntries(res.clonedWidgetIds.map(({ from, to }) => [to, from])));
       // widget content (stored outside the app state) is copied best-effort;
       // no undo entries — the state undo above restores the structure
       let copied = 0;
@@ -781,7 +841,7 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_get_widget', {
-      description: 'Reads a widget\'s full details: type, name and settings JSON (e.g. a link-opener\'s urls, a commander\'s cmdLines, an http-monitor\'s url). Use before freeter_update_widget.',
+      description: 'Reads a widget\'s full details: type, name and settings JSON (e.g. a link-opener\'s urls, a commander\'s cmds, an http-monitor\'s url). Use before freeter_update_widget.',
       inputSchema: { widgetId: z.string().describe('Widget id (from freeter_list_widgets or freeter_search)') }
     }, async ({ widgetId }) => {
       const state = await readState();
@@ -799,7 +859,7 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_update_widget', {
-      description: 'Renames a widget and/or edits its settings (merge: only the keys you pass change; pass null to delete a key). Works for every widget type — e.g. edit a link-opener\'s {"urls": [...]}, a commander\'s {"cmdLines": [...]}, an app-launcher\'s {"appPath"}. Read current settings with freeter_get_widget first.',
+      description: 'Renames a widget and/or edits its settings (merge: only the keys you pass change; pass null to delete a key). Works for every widget type — e.g. edit a link-opener\'s {"urls": [...]}, a commander\'s {"cmds": [...]}, an app-launcher\'s {"appPath"}. Read current settings with freeter_get_widget first.',
       inputSchema: {
         widgetId: z.string().describe('Widget id'),
         name: z.string().optional().describe('New display name (optional)'),
@@ -1190,6 +1250,12 @@ export function createFreeterMcpServer({
           : 'This webhook has no URL configured; nothing was sent.';
         return errorResult(message);
       }
+      // B007: only a URL/body the user set (the body counts only when it is sent)
+      const targets = actionTargetValues(widget.type, widget.settings).filter(t => t.field === 'url' || built.request.body !== undefined);
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, targets, 'the URL or body');
+      if (refusal) {
+        return errorResult(refusal);
+      }
       const res = await httpRequest(built.request);
       logAction(tool, widgetId, res.ok ? `sent, HTTP ${res.status}` : `failed, HTTP ${res.status}`);
       if (!res.ok) {
@@ -1227,6 +1293,12 @@ export function createFreeterMcpServer({
       if (sel.open.length === 0) {
         logAction(tool, widgetId, `refused (${sel.refused} non-http(s) URL(s))`);
         return errorResult('None of the selected URLs is an http(s) URL; nothing was opened.');
+      }
+      // B007: refuse the call when any selected URL was written over MCP
+      const allUrls = actionTargetValues(widget.type, widget.settings);
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, urlIndex !== undefined ? [allUrls[urlIndex]] : allUrls, 'a selected URL');
+      if (refusal) {
+        return errorResult(refusal);
       }
       // the widget's custom browserPath is deliberately NOT used over MCP: it is
       // spawned with the URL as its argument, and update_widget can write both,

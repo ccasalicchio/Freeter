@@ -30,8 +30,9 @@ undo never restores the MCP config, so it can't re-enable actions or a revoked t
 persisted across restarts and refused when it would overwrite newer manual edits, see T013).
 **Monitoring (read)**: `read_monitors` (configuration-level summary, see T012 below).
 **Actions (opt-in, Phase 3)**: `trigger_webhook`, `open_link`,
-`show_notification`, `backup_now` — refused unless Settings → AI "Allow AI to
-trigger actions" is on.
+`show_notification`, `backup_now` — refused unless Settings →
+AI "Allow AI to trigger actions" is on; webhook, link and commander targets
+written over MCP are refused until the user edits them (B007).
 
 Non-tool surface on the same listener (added 2026-08-13): `POST
 /ingest/{token}` — webhook alert ingest for the `alert-inbox` widget (path
@@ -144,7 +145,16 @@ others would need the widgets to save a last result (future work).
 - Action-execution tools: additional opt-in setting; commander execution additionally per-widget opt-in. Rationale: an exfiltrated token must not become arbitrary command execution.
 - Secrets in widget settings (github tokens, vault entries): `get_widget` REDACTS keys named token/password/secret (mask to `***`), and `update_widget` accepts writes to them. Password-vault widgets are excluded from get/update entirely. **(Phase 1 hardening, do first.)**
 - B006 (2026-11-28): `get_widget` masking also covers every key declared secret for the widget type (`src/main/base/secretSettings.ts`, so legacy plaintext such as a pre-#33 json-stat `headersJson` is masked) and any `enc:v1:` ciphertext under any key at any depth.
-- Action tools never take a URL/command/header from MCP input and never run a program path from widget settings (link-opener `browserPath` ignored). Known residual: `update_widget` (not gated) can change a webhook-button's URL/body or a link-opener's URLs, which a later action call then uses; with the toggle on, a token holder can therefore make HTTP requests to arbitrary http(s) targets and open arbitrary http(s) pages.
+- Action tools never take a URL/command/header from MCP input and never run a program path from widget settings (link-opener `browserPath` ignored).
+- **B007 (decided, closes the retarget-then-trigger residual)**: action tools act only on targets the USER set. `src/main/infra/mcpServer/actionTargets.ts`, record in main DataStorage key `mcp-action-targets` (not app state: the renderer normalizes and rewrites that).
+  - Granularity: per widget, per value — webhook `url` and `body` (the body only when it is sent, i.e. non-GET), each link-opener URL, each commander line and the `cwd`. Per value, so a cosmetic edit of one field (body, cwd, name) doesn't approve an MCP-written value in another, and `open_link` with `urlIndex` still opens the user's own URLs. The webhook method is not a target (GET/PUT/POST changes neither destination nor payload, and tainting a 3-value field would lock the user out of re-selecting it).
+  - Values are hashed (sha256, no plaintext in the record) after the same normalization the renderer's `createSettingsState` and the action apply, so the renderer's normalize-and-resave after an MCP reload can't wash a value clean.
+  - Recording: every MCP state write (`writeState`, so create/update/duplicate and any future tool) compares each webhook/link/commander widget with the saved state before the write; values not present before are recorded as MCP-written; values present before that are not MCP-written are recorded as the user's, so MCP writing the user's own value (directly, or A→B→A) never locks the user out. The record is persisted BEFORE the state is written; if saving it fails nothing is written.
+  - The record is never cleared by undo: MCP-written values stay refused when undo/redo brings them back (a single "last hash" would be bypassable by write X, write Y, undo). Hashes still in the state or restorable by undo are never pruned; only non-live ones go, beyond 64 per widget / 1000 widgets.
+  - `duplicate_workflow` copies each source widget's record to its clone (an MCP-written webhook stays refused in the copy; a copy of a user widget stays usable).
+  - Allowed again once the user edits the value in Freeter (the hash no longer matches). Re-saving unchanged stays refused (indistinguishable from not reviewing); the refusal says to edit.
+  - Fail closed: an unreadable record taints every current target (the user re-edits what AI should fire; clicking widgets in Freeter is unaffected). A missing record (first run) trusts the targets already in the state.
+  - Residuals: copying an MCP-written widget by hand in the UI, or importing a profile/backup holding an MCP-written target whose record was pruned, yields an untracked copy (both need the user's action).
 
 ## Open questions (defaults chosen)
 1. Delete tools for workflows/projects — **not planned**; archive covers the need, delete stays UI-only.
