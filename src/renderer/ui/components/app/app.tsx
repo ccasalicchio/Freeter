@@ -19,6 +19,7 @@ type Deps = {
   WorkflowSwitcher: React.FC;
   Worktable: React.FC;
   FindBar: React.FC;
+  UpdateNotice: React.FC;
   useAppViewModel: AppViewModelHook;
 }
 
@@ -27,6 +28,7 @@ export function createAppComponent({
   WorkflowSwitcher,
   Worktable,
   FindBar,
+  UpdateNotice,
   useAppViewModel
 }: Deps) {
   function App() {
@@ -48,6 +50,7 @@ export function createAppComponent({
                 {'You don\'t have any projects. Use the Manage Projects '} <SvgIcon svg={manage24Svg} className={styles['manage-icon']} /> {' button above (or under the View menu) to create a first one.'}
               </InAppNote>
           }
+          <UpdateNotice />
         </div>
         {
           modalScreens.map(scr => (

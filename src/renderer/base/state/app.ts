@@ -45,7 +45,7 @@ export function initAppStateWidgets(appState: AppState): AppState {
 }
 
 export function createPersistentAppState(appState: AppState) {
-  const { copy, dragDrop, editMode, palette, memSaver, modalScreens, worktable, ...persistentUi } = appState.ui
+  const { copy, dragDrop, editMode, palette, memSaver, modalScreens, updateCheck, worktable, ...persistentUi } = appState.ui
   const { widgetTypes, widgets, ...persistentEntities } = appState.entities;
   return {
     entities: {
@@ -85,6 +85,11 @@ export function mergeAppStateWithPersistentAppState(
         mcp: {
           ...appState.ui.appConfig.mcp,
           ...persistentAppState.ui.appConfig?.mcp,
+        },
+        // same for the update-check settings (absent in pre-T003 profiles)
+        updates: {
+          ...appState.ui.appConfig.updates,
+          ...persistentAppState.ui.appConfig?.updates,
         },
       },
       apps: {

@@ -117,6 +117,13 @@ import { createHttpProvider } from '@/infra/httpProvider/httpProvider';
 import { createFsProvider } from '@/infra/fsProvider/fsProvider';
 import { createNotificationProvider } from '@/infra/notificationProvider/notificationProvider';
 import { createMcpConfigProvider } from '@/infra/mcpConfigProvider/mcpConfigProvider';
+import { createUpdateCheckProvider } from '@/infra/updateCheckProvider/updateCheckProvider';
+import { createInitUpdateCheckUseCase } from '@/application/useCases/updateCheck/initUpdateCheck';
+import { createCheckForUpdatesNowUseCase } from '@/application/useCases/updateCheck/checkForUpdatesNow';
+import { createApplyUpdatesConfigUseCase } from '@/application/useCases/updateCheck/applyUpdatesConfig';
+import { createOpenUpdateReleasePageUseCase } from '@/application/useCases/updateCheck/openUpdateReleasePage';
+import { createDismissUpdateNoticeUseCase } from '@/application/useCases/updateCheck/dismissUpdateNotice';
+import { createUpdateNoticeComponent, createUpdateNoticeViewModelHook } from '@/ui/components/updateNotice';
 import { createFindBarComponent } from '@/ui/components/findBar/findBar';
 import { createAppToolbarComponent } from '@/ui/components/appToolbar/appToolbar';
 import { createCloseCommandPaletteUseCase } from '@/application/useCases/commandPalette/closeCommandPalette';
@@ -366,6 +373,14 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   });
   const openSponsorshipUrlUseCase = createOpenSponsorshipUrlUseCase({ shellProvider });
 
+  // notify-only update check (main queries GitHub Releases; nothing is installed)
+  const updateCheckProvider = createUpdateCheckProvider();
+  const initUpdateCheckUseCase = createInitUpdateCheckUseCase({ appStore, updateCheckProvider });
+  const checkForUpdatesNowUseCase = createCheckForUpdatesNowUseCase({ appStore, updateCheckProvider });
+  const applyUpdatesConfigUseCase = createApplyUpdatesConfigUseCase({ updateCheckProvider });
+  const openUpdateReleasePageUseCase = createOpenUpdateReleasePageUseCase({ appStore, shellProvider });
+  const dismissUpdateNoticeUseCase = createDismissUpdateNoticeUseCase({ appStore });
+
   const getMainHotkeyOptionsUseCase = createGetMainHotkeyOptionsUseCase({
     ...deps,
     process: processProvider
@@ -590,6 +605,12 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     getAboutInfoUseCase,
     openSponsorshipUrlUseCase,
 
+    initUpdateCheckUseCase,
+    checkForUpdatesNowUseCase,
+    applyUpdatesConfigUseCase,
+    openUpdateReleasePageUseCase,
+    dismissUpdateNoticeUseCase,
+
     showContextMenuUseCase,
 
     copyWidgetUseCase,
@@ -740,11 +761,15 @@ function createUI(stateHooks: ReturnType<typeof createUiHooks>, useCases: Awaite
   const findInPageProvider = createFindInPageProvider();
   const FindBar = createFindBarComponent({ findInPageProvider });
 
+  const useUpdateNoticeViewModel = createUpdateNoticeViewModelHook(deps);
+  const UpdateNotice = createUpdateNoticeComponent({ useUpdateNoticeViewModel });
+
   const App = createAppComponent({
     TopBar,
     WorkflowSwitcher,
     Worktable,
     FindBar,
+    UpdateNotice,
     useAppViewModel,
   });
 
@@ -755,12 +780,13 @@ export async function init() {
   const store = createStore();
   const useCases = await createUseCases(store);
 
-  const { initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase } = useCases;
+  const { initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase } = useCases;
   store.appStoreReady.then(_ => {
     initMainShortcutUseCase();
     initAppMenuUseCase();
     initTrayMenuUseCase();
     initMemSaverUseCase();
+    void initUpdateCheckUseCase();
   })
 
   const stateHooks = createUiHooks(store, useCases);

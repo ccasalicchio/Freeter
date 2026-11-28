@@ -4,7 +4,8 @@
  */
 
 import { App } from '@/base/app';
-import { AppConfig, createDefaultAutoBackupConfig, createDefaultMcpConfig, createDefaultShortcutsConfig } from '@/base/appConfig';
+import { AppConfig, createDefaultAutoBackupConfig, createDefaultMcpConfig, createDefaultShortcutsConfig, createDefaultUpdatesConfig } from '@/base/appConfig';
+import { UpdateCheckState, createUpdateCheckState } from '@/base/updateCheck';
 import { Entity, EntityId } from '@/base/entity';
 import { EntityCollection } from '@/base/entityCollection';
 import { EntityIdList } from '@/base/entityList';
@@ -220,6 +221,8 @@ export interface UiState {
   palette: PaletteState;
   projectSwitcher: ProjectSwitcherState;
   shelf: ShelfState;
+  /** not persisted: the last update-check result pushed by main */
+  updateCheck: UpdateCheckState;
   worktable: WorktableState;
 }
 
@@ -242,7 +245,8 @@ export function createUiState(): UiState {
       launchAtStartup: false,
       mcp: createDefaultMcpConfig(),
       shortcuts: createDefaultShortcutsConfig(),
-      themeOverrides: {}
+      themeOverrides: {},
+      updates: createDefaultUpdatesConfig()
     },
     apps: {
       appIds: []
@@ -300,6 +304,7 @@ export function createUiState(): UiState {
     shelf: {
       widgetList: []
     },
+    updateCheck: createUpdateCheckState(),
     worktable: {}
   }
 }

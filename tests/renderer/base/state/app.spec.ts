@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { AppState, initAppStateWidgets, createPersistentAppState, mergeAppStateWithPersistentAppState, PersistentAppState } from '@/base/state/app';
+import { AppState, createAppState, initAppStateWidgets, createPersistentAppState, mergeAppStateWithPersistentAppState, PersistentAppState } from '@/base/state/app';
 import { CreateSettingsState } from '@/widgets/appModules';
 import { fixtureWidgetA } from '@tests/base/fixtures/widget';
 import { fixtureAppConfig } from '@tests/base/fixtures/appConfig';
@@ -210,6 +210,47 @@ describe('AppState', () => {
       const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
 
       expect(gotState.ui.appConfig.mcp).toEqual({ ...savedMcp, allowActions: false });
+    })
+
+    it('gives a profile saved before the update-check settings existed their defaults', () => {
+      const state = createAppState();
+      const { updates: _, ...oldAppConfig } = fixtureAppConfig();
+      const persistentState = {
+        ...createPersistentAppState(state),
+      };
+      persistentState.ui = {
+        ...persistentState.ui,
+        appConfig: oldAppConfig as unknown as PersistentAppState['ui']['appConfig'],
+      };
+
+      const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
+
+      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '' });
+    })
+
+    it('fills fields added to the saved update-check settings later', () => {
+      const state = createAppState();
+      const persistentState = {
+        ...createPersistentAppState(state),
+      };
+      persistentState.ui = {
+        ...persistentState.ui,
+        appConfig: { ...fixtureAppConfig(), updates: { checkAutomatically: false } } as unknown as PersistentAppState['ui']['appConfig'],
+      };
+
+      const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
+
+      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: false, includePrereleases: null, dismissedVersion: '' });
+    })
+  })
+
+  describe('update-check defaults', () => {
+    it('checks automatically on the automatic channel by default, and does not persist check results', () => {
+      const state = createAppState();
+      expect(state.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '' });
+      expect(state.ui.updateCheck).toEqual({ checking: false, lastResult: null, availableUpdate: null });
+      expect(createPersistentAppState(state).ui).not.toHaveProperty('updateCheck');
+      expect(createPersistentAppState(state).ui.appConfig.updates).toEqual(state.ui.appConfig.updates);
     })
   })
 })

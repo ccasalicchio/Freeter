@@ -18,6 +18,7 @@ import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { ExecFileResult } from '@common/base/exec';
 import { RunSnippetResult } from '@common/base/snippetRunner';
+import { UpdateCheckConfig, UpdateCheckResult } from '@common/base/updateCheck';
 import { MessageBoxConfig, MessageBoxResult, OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig, SaveDialogResult, SaveFileDialogConfig } from '@common/base/dialog';
 import { FsListDirResult } from '@common/base/fsEntries';
 
@@ -223,3 +224,26 @@ export type IpcShowNotificationRes = void;
 export const ipcSetLoginItemSettingsChannel = makeIpcChannelName('set-login-item-settings');
 export type IpcSetLoginItemSettingsArgs = [openAtLogin: boolean];
 export type IpcSetLoginItemSettingsRes = void;
+
+/**
+ * Notify-only update check (main process queries the GitHub Releases API;
+ * nothing is downloaded or installed). Check now: throttled, runs a check
+ * with the given channel (null: automatic) and returns the result.
+ */
+export const ipcUpdateCheckNowChannel = makeIpcChannelName('update-check-now');
+export type IpcUpdateCheckNowArgs = [includePrereleases: boolean | null];
+export type IpcUpdateCheckNowRes = UpdateCheckResult;
+
+/** The last update check result kept by main (no network); null before the first check. */
+export const ipcUpdateGetStatusChannel = makeIpcChannelName('update-get-status');
+export type IpcUpdateGetStatusArgs = [];
+export type IpcUpdateGetStatusRes = UpdateCheckResult | null;
+
+/** Apply the update-check settings (automatic checks on/off, channel). */
+export const ipcUpdateSetConfigChannel = makeIpcChannelName('update-set-config');
+export type IpcUpdateSetConfigArgs = [config: UpdateCheckConfig];
+export type IpcUpdateSetConfigRes = void;
+
+/** main → renderer event: a (scheduled or manual) update check finished. */
+export const ipcUpdateStatusChangedChannel = makeIpcChannelName('update-status-changed');
+export type IpcUpdateStatusChangedArgs = [result: UpdateCheckResult];

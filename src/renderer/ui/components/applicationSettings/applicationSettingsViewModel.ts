@@ -13,6 +13,11 @@ import { memSaverConfigAppActivateOnProjectSwitchOptions, memSaverConfigAppInact
 import { uiThemes, autoThemeId } from '@/base/uiTheme';
 import { UseAppState } from '@/ui/hooks/appState';
 import { useCallback } from 'react';
+import { CheckForUpdatesNowUseCase } from '@/application/useCases/updateCheck/checkForUpdatesNow';
+import { ApplyUpdatesConfigUseCase } from '@/application/useCases/updateCheck/applyUpdatesConfig';
+import { GetAboutInfoUseCase } from '@/application/useCases/about/getAboutInfo';
+import { resolveIncludePrereleases } from '@common/base/updateCheck';
+import { describeUpdateCheckResult } from '@/base/updateCheck';
 
 type Deps = {
   useAppState: UseAppState;
@@ -23,6 +28,9 @@ type Deps = {
   showOpenDirDialogUseCase: ShowOpenDirDialogUseCase;
   setLaunchAtStartupUseCase: (enabled: boolean) => Promise<void>;
   applyMcpConfigUseCase: (config: AppConfig['mcp']) => Promise<void>;
+  checkForUpdatesNowUseCase: CheckForUpdatesNowUseCase;
+  applyUpdatesConfigUseCase: ApplyUpdatesConfigUseCase;
+  getAboutInfoUseCase: GetAboutInfoUseCase;
 }
 
 export function createApplicationSettingsViewModelHook({
@@ -34,7 +42,11 @@ export function createApplicationSettingsViewModelHook({
   showOpenDirDialogUseCase,
   setLaunchAtStartupUseCase,
   applyMcpConfigUseCase,
+  checkForUpdatesNowUseCase,
+  applyUpdatesConfigUseCase,
+  getAboutInfoUseCase,
 }: Deps) {
+  const appVersion = getAboutInfoUseCase().productInfo.version;
   const hotkeyOptions = getMainHotkeyOptionsUseCase();
   const uiThemeOptions = [{ id: autoThemeId, name: 'Auto (match OS)' }, ...uiThemes];
   const inactiveAfterOptions = memSaverConfigAppInactiveAfterOptions;
@@ -43,8 +55,12 @@ export function createApplicationSettingsViewModelHook({
   function useViewModel() {
     const {
       appConfig,
+      updateChecking,
+      updateLastResult,
     } = useAppState(state => ({
-      appConfig: state.ui.modalScreens.data.applicationSettings.appConfig
+      appConfig: state.ui.modalScreens.data.applicationSettings.appConfig,
+      updateChecking: state.ui.updateCheck.checking,
+      updateLastResult: state.ui.updateCheck.lastResult,
     }))
 
     const updateSettings = useCallback((newAppConfig: AppConfig) => {
@@ -55,6 +71,7 @@ export function createApplicationSettingsViewModelHook({
       if (appConfig) {
         setLaunchAtStartupUseCase(appConfig.launchAtStartup);
         applyMcpConfigUseCase(appConfig.mcp);
+        applyUpdatesConfigUseCase(appConfig.updates);
       }
       saveApplicationSettingsUseCase();
     }, [appConfig]);
@@ -68,8 +85,20 @@ export function createApplicationSettingsViewModelHook({
       return (!canceled && filePaths[0]) ? filePaths[0] : undefined;
     }, []);
 
+    const onCheckForUpdatesClick = useCallback(() => {
+      if (appConfig) {
+        checkForUpdatesNowUseCase(appConfig.updates.includePrereleases);
+      }
+    }, [appConfig]);
+
     return {
       appConfig,
+      appVersion,
+      // the channel the select shows (automatic resolves by the app version)
+      includePrereleases: appConfig ? resolveIncludePrereleases(appConfig.updates.includePrereleases, appVersion) : false,
+      updateChecking,
+      updateStatusText: describeUpdateCheckResult(updateLastResult, updateChecking),
+      onCheckForUpdatesClick,
       hotkeyOptions,
       updateSettings,
       browseDir,

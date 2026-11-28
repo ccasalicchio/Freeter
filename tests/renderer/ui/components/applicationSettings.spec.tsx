@@ -22,6 +22,7 @@ async function setup(
   appState: AppState,
   opts?: {
     processInfo?: ProcessInfo
+    appVersion?: string
   }
 ) {
   const [appStore, appStoreForUi] = await fixtureAppStore(appState);
@@ -41,6 +42,15 @@ async function setup(
   const showOpenDirDialogUseCase = jest.fn(async () => ({ canceled: true, filePaths: [] }));
   const setLaunchAtStartupUseCase = jest.fn(async () => undefined);
   const applyMcpConfigUseCase = jest.fn(async () => undefined);
+  const checkForUpdatesNowUseCase = jest.fn(async () => undefined);
+  const applyUpdatesConfigUseCase = jest.fn(async () => undefined);
+  const getAboutInfoUseCase = jest.fn(() => ({
+    productInfo: {
+      version: opts?.appVersion ?? '3.0.0-alpha.1', builtAt: '', commitHash: '',
+      backers: { bronzeSponsors: [], backersPlus: [], backers: [] }
+    },
+    browser: { name: 'Chrome' as const, ver: '' }
+  }));
 
   const useApplicationSettingsViewModel = createApplicationSettingsViewModelHook({
     useAppState,
@@ -51,6 +61,9 @@ async function setup(
     showOpenDirDialogUseCase,
     setLaunchAtStartupUseCase,
     applyMcpConfigUseCase,
+    checkForUpdatesNowUseCase,
+    applyUpdatesConfigUseCase,
+    getAboutInfoUseCase,
   })
 
   const ApplicationSettings = createApplicationSettingsComponent({
@@ -67,6 +80,9 @@ async function setup(
     saveApplicationSettingsUseCase,
     closeApplicationSettingsUseCase,
     updateApplicationSettingsUseCase,
+    checkForUpdatesNowUseCase,
+    applyUpdatesConfigUseCase,
+    applyMcpConfigUseCase,
   }
 }
 
@@ -213,6 +229,82 @@ describe('<ApplicationSettings />', () => {
         ...appConfig,
         mainHotkey: hotkeyOptions[1].value
       })
+    })
+  })
+
+  describe('Updates', () => {
+    function stateWithSettings(updates = fixtureAppConfig().updates, updateCheck?: AppState['ui']['updateCheck']) {
+      return fixtureAppState({
+        ui: {
+          ...(updateCheck ? { updateCheck } : {}),
+          modalScreens: fixtureModalScreens({
+            data: fixtureModalScreensData({
+              applicationSettings: fixtureApplicationSettings({
+                appConfig: fixtureAppConfig({ updates }),
+              })
+            })
+          })
+        }
+      });
+    }
+
+    it('shows automatic checks on, and the automatic channel resolved to pre-releases for an alpha build', async () => {
+      await setup(stateWithSettings(), { appVersion: '3.0.0-alpha.1' });
+      expect(screen.getByRole('checkbox', { name: /Check for updates automatically/ })).toBeChecked();
+      expect(screen.getByRole('combobox', { name: /^Update channel$/ })).toHaveValue('prerelease');
+      expect(screen.getByTestId('update-check-status')).toHaveTextContent('Not checked yet.');
+    })
+
+    it('resolves the automatic channel to stable for a release build', async () => {
+      await setup(stateWithSettings(), { appVersion: '3.0.0' });
+      expect(screen.getByRole('combobox', { name: /^Update channel$/ })).toHaveValue('stable');
+    })
+
+    it('shows an explicit channel choice', async () => {
+      await setup(stateWithSettings({ checkAutomatically: false, includePrereleases: false, dismissedVersion: '' }), { appVersion: '3.0.0-alpha.1' });
+      expect(screen.getByRole('checkbox', { name: /Check for updates automatically/ })).not.toBeChecked();
+      expect(screen.getByRole('combobox', { name: /^Update channel$/ })).toHaveValue('stable');
+    })
+
+    it('stores changes of the checkbox and the channel', async () => {
+      const { updateApplicationSettingsUseCase } = await setup(stateWithSettings());
+      fireEvent.click(screen.getByRole('checkbox', { name: /Check for updates automatically/ }));
+      expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({
+        updates: { checkAutomatically: false, includePrereleases: null, dismissedVersion: '' }
+      }));
+      fireEvent.change(screen.getByRole('combobox', { name: /^Update channel$/ }), { target: { value: 'stable' } });
+      expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({
+        updates: { checkAutomatically: true, includePrereleases: false, dismissedVersion: '' }
+      }));
+    })
+
+    it('Check now runs a check with the channel being edited', async () => {
+      const { checkForUpdatesNowUseCase } = await setup(stateWithSettings({ checkAutomatically: true, includePrereleases: true, dismissedVersion: '' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+      expect(checkForUpdatesNowUseCase).toHaveBeenCalledWith(true);
+    })
+
+    it('disables Check now and shows progress while checking, then the result', async () => {
+      const { appStore } = await setup(stateWithSettings(), {});
+      act(() => {
+        const st = appStore.get();
+        appStore.set({ ...st, ui: { ...st.ui, updateCheck: { checking: true, lastResult: null, availableUpdate: null } } });
+      });
+      expect(screen.getByRole('button', { name: 'Check now' })).toBeDisabled();
+      expect(screen.getByTestId('update-check-status')).toHaveTextContent('Checking for updates…');
+      act(() => {
+        const st = appStore.get();
+        appStore.set({ ...st, ui: { ...st.ui, updateCheck: { checking: false, lastResult: { status: 'up-to-date', currentVersion: '3.0.0-alpha.1', checkedAt: 1 }, availableUpdate: null } } });
+      });
+      expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
+      expect(screen.getByTestId('update-check-status')).toHaveTextContent('You have the latest version (3.0.0-alpha.1).');
+    })
+
+    it('OK hands the update settings to main', async () => {
+      const updates = { checkAutomatically: false, includePrereleases: true, dismissedVersion: '' };
+      const { applyUpdatesConfigUseCase } = await setup(stateWithSettings(updates));
+      fireEvent.click(screen.getByRole('button', { name: /ok/i }));
+      expect(applyUpdatesConfigUseCase).toHaveBeenCalledWith(updates);
     })
   })
 })
