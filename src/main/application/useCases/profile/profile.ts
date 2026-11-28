@@ -2,6 +2,7 @@ import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { ObjectManager } from '@common/base/objectManager';
 import { randomUUID } from 'node:crypto';
 import { convertFreeter1Data, isFreeter1Data } from '@/application/useCases/profile/freeter1Converter';
+import { sanitizeAppStateForExport } from '@/base/secretSettings';
 
 interface WidgetDataBackup {
   [key: string]: string;
@@ -60,7 +61,12 @@ function extractWidgetIds(appSettingsJson: string): string[] {
   }
 }
 
-/** Builds a full profile backup object (app state + widget data). */
+/**
+ * Builds a full profile backup object (app state + widget data), used by the
+ * manual export and the daily / on-close auto-backups. Secrets are sanitized
+ * (see sanitizeAppStateForExport); returns null if the app state is missing or
+ * can't be parsed.
+ */
 export async function buildProfileBackup(
   appDataStorage: DataStorage,
   widgetDataStorageManager: ObjectManager<DataStorage>
@@ -73,12 +79,16 @@ export async function buildProfileBackup(
   const widgetIds = extractWidgetIds(appSettingsJson);
   const widgetsData = await collectWidgetData(widgetIds, widgetDataStorageManager);
 
-  let appSettings: unknown;
+  let parsedAppSettings: unknown;
   try {
-    appSettings = JSON.parse(appSettingsJson);
+    parsedAppSettings = JSON.parse(appSettingsJson);
   } catch {
-    appSettings = appSettingsJson;
+    // fail closed: never write unparsed (and so unsanitized) state into a backup
+    return null;
   }
+  // no plaintext secrets in exports/backups; ciphertext is kept but is bound
+  // to this machine's OS keychain (non-portable)
+  const appSettings = sanitizeAppStateForExport(parsedAppSettings);
 
   return {
     version: 1,

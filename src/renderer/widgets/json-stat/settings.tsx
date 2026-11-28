@@ -7,7 +7,7 @@ import { CreateSettingsState, ReactComponent, SettingBlock, SettingsEditorReactC
 import { MonitorAuthSettings, sanitizeMonitorAuth } from '@/widgets/helpers';
 import { SecretInput } from '@/widgets/secretInput';
 
-// NOTE: `password` and `token` are secret settings (see index.ts secretSettings):
+// NOTE: `password`, `token` and `headersJson` are secret settings (see index.ts secretSettings):
 // stored as OS-keychain ciphertext (`enc:v1:…`) and decrypted by the widget on use.
 export interface Settings extends MonitorAuthSettings {
   url: string;
@@ -109,9 +109,9 @@ function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactComponen
             onChange={token => updateSettings({ ...settings, token })} />
         </SettingBlock>
       )}
-      <SettingBlock titleForId='json-stat-headers' title='Extra Headers (JSON)' moreInfo='Optional JSON object of extra request headers, e.g. {"X-Api-Key": "abc"}.'>
-        <textarea id='json-stat-headers' rows={3} value={settings.headersJson} placeholder='{"X-Api-Key": "abc"}'
-          onChange={e => updateSettings({ ...settings, headersJson: e.target.value })} />
+      <SettingBlock titleForId='json-stat-headers' title='Extra Headers (JSON)' moreInfo='Optional JSON object of extra request headers, e.g. {"X-Api-Key": "abc"}. As they often carry API keys, the headers are encrypted with the OS keychain (safeStorage) when the settings are saved; to change them, re-enter the whole JSON object.'>
+        <SecretInput id='json-stat-headers' rows={3} value={settings.headersJson} placeholder='{"X-Api-Key": "abc"}'
+          onChange={headersJson => updateSettings({ ...settings, headersJson })} />
       </SettingBlock>
     </>
   )

@@ -21,7 +21,7 @@ const widgetType: WidgetType<Settings> = {
   settingsEditorComp,
   widgetComp,
   requiresApi: ['http', 'safeStorage'],
-  secretSettings: ['password', 'token']
+  secretSettings: ['password', 'token', 'headersJson']
 }
 
 export default widgetType;

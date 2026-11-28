@@ -136,6 +136,11 @@ Grafana logo).
 - **Secrets**: every token field uses safeStorage encrypt-on-save,
   decrypt-on-use (pattern: password-vault). Exported profiles must **exclude**
   decrypted secrets (they export the encrypted blob, non-portable — document).
+  *Done:* `buildProfileBackup` (export + auto-backups) keeps `enc:v1:`
+  ciphertext, blanks any plaintext value of a declared secret key, the Alert
+  Inbox ingest tokens and the MCP token; ciphertext from another machine shows
+  the widget's "can't be decrypted — re-enter" state (see ROADMAP Security
+  notes). JSON Stat's Extra Headers are a secret setting too.
 - **Polling hygiene**: min interval 5 s; pause when workflow inactive
   (memory-saver already unmounts widgets — verified: intervals die with
   unmount); jitter ±10 % to avoid thundering herd on one server.

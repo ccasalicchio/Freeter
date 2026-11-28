@@ -187,6 +187,31 @@ describe('JSON Stat Widget', () => {
       expect(request).not.toHaveBeenCalled();
     })
 
+    it('should decrypt encrypted Extra Headers before the request, never sending the ciphertext', async () => {
+      const request = jest.fn(async (_cfg: { headers?: Record<string, string> }) => fixtureHttpResponse());
+      const decryptString = jest.fn(async (cipher: string) => (cipher === 'SERSUw==' ? '{"X-Api-Key": "k-plain"}' : 'wrong'));
+      setupSut(fixtureSettings({ headersJson: 'enc:v1:SERSUw==' }), {
+        mockWidgetApi: { http: { request }, safeStorage: { decryptString } }
+      });
+
+      expect(await screen.findByText('42.5')).toBeInTheDocument();
+      expect(request.mock.calls[0][0].headers?.['X-Api-Key']).toBe('k-plain');
+      expect(JSON.stringify(request.mock.calls)).not.toContain('enc:v1:');
+    })
+
+    it('should show a re-enter error and make no request, when the Extra Headers can\'t be decrypted (e.g. another machine\'s profile)', async () => {
+      const request = jest.fn(async () => fixtureHttpResponse());
+      const decryptString = jest.fn(async () => {
+        throw new Error('decrypt failed');
+      });
+      setupSut(fixtureSettings({ headersJson: 'enc:v1:SERSUw==' }), {
+        mockWidgetApi: { http: { request }, safeStorage: { decryptString } }
+      });
+
+      expect(await screen.findByText(/can't be decrypted on this machine/i)).toBeInTheDocument();
+      expect(request).not.toHaveBeenCalled();
+    })
+
     it('should ignore an undecryptable secret of an auth type that is not selected', async () => {
       const request = jest.fn(async () => fixtureHttpResponse());
       const decryptString = jest.fn(async () => {

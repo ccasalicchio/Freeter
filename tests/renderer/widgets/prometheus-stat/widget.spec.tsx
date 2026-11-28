@@ -172,4 +172,17 @@ describe('Prometheus Stat Widget', () => {
 
     expect(request.mock.calls.length).toBe(callsAfterMount + 1);
   })
+
+  it('should show a re-enter error and make no request, when the password (e.g. from another machine\'s profile) can\'t be decrypted', async () => {
+    const request = jest.fn(async () => fixtureHttpResponse());
+    const decryptString = jest.fn(async () => {
+      throw new Error('decrypt failed');
+    });
+    setupSut(fixtureSettings({ authType: 'basic', username: 'bob', password: 'enc:v1:Rk9SRUlHTg==' }), {
+      mockWidgetApi: { http: { request }, safeStorage: { decryptString } }
+    });
+
+    expect(await screen.findByText(/can't be decrypted on this machine/i)).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  })
 })

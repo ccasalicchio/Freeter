@@ -73,16 +73,16 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs
 - Top-bar quick-actions toolbar (palette, apps, import/export, settings)
 - Click-hold-and-drag scrolling on all scrollable areas (tabs, shelf, lists)
+- **Secrets at rest**: token/password settings of GitHub CI/PRs, Grafana
+  Alerts/Panel, Prometheus Stat and JSON Stat (incl. its Extra Headers) are
+  stored as OS-keychain (`safeStorage`) ciphertext; profile exports and
+  auto-backups never contain them in plain text (see Security notes below)
 
 ### 🔜 Pending (specced, not yet built)
 
 Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
-- **Secrets at rest** — token settings in GitHub CI/PRs, Grafana, Prometheus,
-  JSON Stat and Alert Inbox are stored in plain text and included in profile
-  exports; move them to `safeStorage` (OS keychain) per the monitoring plan's
-  cross-cutting rule
 - **MCP actions remainder** — phase 3 opt-in action execution (webhook, open
   link, notification, backup, commander with per-widget opt-in) and phase 4
   quality of life (app info, theme, read monitors, persistent undo with a
@@ -106,6 +106,30 @@ For the full per-phase technical breakdown — IPC contracts, widget designs, se
 For the complete v2.7.1 feature inventory see **[README.md → Current Features](README.md#current-features-v271)**.
 
 ---
+
+### 🔒 Security notes
+
+- **Profile export and auto-backups** (File → Export Profile, daily and
+  on-close backups) never contain a plaintext secret:
+  - encrypted secret settings (`enc:v1:…`) are exported as-is. The
+    ciphertext is bound to the OS keychain of the machine and user that
+    saved it (DPAPI on Windows, Keychain on macOS, libsecret on Linux), so
+    it is **not portable**. On another machine, or after a Windows profile
+    reset, the widget shows "Saved token can't be decrypted on this machine —
+    re-enter it in settings" and makes no request until the token is
+    re-entered;
+  - a secret setting still in plain text (saved before encryption existed,
+    or saved while the keychain was unavailable) is exported **blank**;
+  - Alert Inbox ingest tokens are exported blank: open the widget settings
+    on the restored profile to generate a new one, then update the webhook
+    URL in Grafana/Alertmanager;
+  - the MCP server bearer token is exported blank and the server as
+    disabled: re-enable it in Settings → AI to generate a new token, then
+    update your MCP clients.
+- Known gaps: credentials embedded in URLs (e.g. a Webhook Button's Slack
+  URL, an HTTP Monitor URL with `user:pass@`) and the headers of API Client
+  saved requests are not treated as secrets. Password-vault entries are
+  keychain ciphertext and, like secret settings, are not portable.
 
 ## Release Milestones
 

@@ -4,7 +4,7 @@
  */
 
 import { ReactComponent, WidgetReactComponentProps } from '@/widgets/appModules';
-import { Thresholds, formatStatValue, getJsonPath, monitorAuthHeaders, secretDecryptErrorText, thresholdColor, useMonitorAuth, usePolling } from '@/widgets/helpers';
+import { Thresholds, formatStatValue, getJsonPath, monitorAuthHeaders, secretDecryptErrorText, thresholdColor, useMonitorAuth, usePolling, useSecretSetting } from '@/widgets/helpers';
 import { Settings } from './settings';
 import styles from './widget.module.scss';
 import clsx from 'clsx';
@@ -36,11 +36,13 @@ function WidgetComp({settings, widgetApi}: WidgetReactComponentProps<Settings>) 
   const [error, setError] = useState('');
   const [asOf, setAsOf] = useState<number | null>(null);
 
-  const { url, jsonPath, label, unit, refreshSecs, warn, crit, invert, headersJson } = settings;
+  const { url, jsonPath, label, unit, refreshSecs, warn, crit, invert } = settings;
   const authState = useMonitorAuth(settings, safeStorage);
-  // never request with undecrypted (enc:v1:) credentials
+  const headersState = useSecretSetting(settings.headersJson, safeStorage);
+  // never request with undecrypted (enc:v1:) credentials or headers
   const { authType, username, password, token } = authState.status === 'ready' ? authState.auth : { authType: 'none', username: '', password: '', token: '' } as const;
-  const authReady = authState.status === 'ready';
+  const headersJson = headersState.status === 'ready' ? headersState.value : '';
+  const authReady = authState.status === 'ready' && headersState.status === 'ready';
 
   const refresh = useCallback(async () => {
     if (url === '' || !authReady) {
@@ -90,7 +92,7 @@ function WidgetComp({settings, widgetApi}: WidgetReactComponentProps<Settings>) 
   if (url === '') {
     return <div className={styles['not-configured']}>{'URL not specified'}</div>;
   }
-  if (authState.status === 'error') {
+  if (authState.status === 'error' || headersState.status === 'error') {
     return <div className={styles['error']}>{secretDecryptErrorText}</div>;
   }
 
