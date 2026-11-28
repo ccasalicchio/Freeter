@@ -114,6 +114,14 @@ function appStateOf(backup: Backup) {
 }
 
 describe('buildProfileBackup', () => {
+  it('should include widget data (note text) read from the persisted {ver, obj} state', async () => {
+    const { appDataStorage, widgetDataStorageManager } = setup();
+
+    const backup = await buildProfileBackup(appDataStorage, widgetDataStorageManager);
+
+    expect(backup!.widgetsData).toEqual([{ id: 'NOTE', data: { note: 'my note text' } }]);
+  });
+
   it('should not contain any plaintext secret anywhere in the serialized backup', async () => {
     const { appDataStorage, widgetDataStorageManager } = setup();
 

@@ -130,6 +130,10 @@ For the complete v2.7.1 feature inventory see **[README.md → Current Features]
   - the MCP server bearer token is exported blank and the server as
     disabled: re-enable it in Settings → AI to generate a new token, then
     update your MCP clients.
+- Widget content (notes, to-dos, kanban, snippets…) is included in exports
+  and backups as stored — note text is plain text, so treat backup files as
+  sensitive. (Before 2026-11-28 a bug left all widget content out of exports
+  and auto-backups.)
 - Known gaps: credentials embedded in URLs (e.g. a Webhook Button's Slack
   URL, an HTTP Monitor URL with `user:pass@`), secrets typed into Commander
   command lines or App Launcher arguments, and the headers of API Client

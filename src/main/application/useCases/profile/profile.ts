@@ -46,18 +46,19 @@ async function collectWidgetData(widgetIds: string[], widgetDataStorageManager: 
   return result;
 }
 
-// FIXME: the persisted app state is `{ver, obj}`, so `parsed.data` is always
-// undefined and no widget data is exported today. Whoever fixes this must also
-// decide how to sanitize widget data that can hold secrets (API Client saved
-// request headers, clipboard history; vault entries are non-portable ciphertext).
+// The persisted app state is `{ver, obj}` (stateStorage); older exports used
+// `{data}`. Widget data is exported as stored: it is the user's own content
+// (notes, to-dos, kanban...), already plaintext on disk, and a backup that
+// omits it can't restore anything. Vault entries are safeStorage ciphertext
+// and therefore only restorable on the same machine/user.
 function extractWidgetIds(appSettingsJson: string): string[] {
   try {
     const parsed = JSON.parse(appSettingsJson);
-    const data = parsed?.data;
-    if (!data) {
+    const root = parsed?.obj ?? parsed?.data;
+    if (!root || typeof root !== 'object') {
       return [];
     }
-    const entities = data.entities || data;
+    const entities = root.entities || root;
     const widgets = entities.widgets || {};
     return Object.keys(widgets);
   } catch {
