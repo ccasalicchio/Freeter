@@ -984,3 +984,117 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
   data.nextEventId = eventId + 1;
   return { eventId };
 }
+
+/* ---- T012: monitor widgets (freeter_read_monitors) ----
+ * None of the monitor widgets persists its last check result: http-monitor,
+ * port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci and
+ * github-prs keep it in renderer memory only. So the summary is
+ * configuration-level (what is watched, how often), built from saved
+ * settings without any network call. alert-inbox is the exception: its
+ * received alerts are widget data, summarized by the tool.
+ */
+
+/** widget types reported by freeter_read_monitors */
+export const monitorWidgetTypes: readonly string[] = [
+  'http-monitor', 'port-watcher', 'prometheus-stat', 'json-stat',
+  'grafana-alerts', 'github-ci', 'github-prs', 'alert-inbox',
+];
+
+/**
+ * A URL that is safe to show: user info (user:password@) is removed and the
+ * value of every query parameter whose name looks secret is masked. A value
+ * that doesn't parse as a URL is returned as-is unless it is ciphertext.
+ */
+export function redactUrlForDisplay(value: unknown): string {
+  if (typeof value !== 'string' || value === '') {
+    return '';
+  }
+  if (isEncryptedSecret(value)) {
+    return maskedSecretValue;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  url.username = '';
+  url.password = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (secretLookingKeyRe.test(key) || /^(key|auth|sig|signature|access_?key|code)$/i.test(key)) {
+      url.searchParams.set(key, maskedSecretValue);
+    }
+  }
+  return url.toString();
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? (isEncryptedSecret(value) ? maskedSecretValue : value) : '';
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export interface MonitorSummary {
+  /** what the widget watches (URLs redacted) */
+  target: Record<string, unknown>;
+  /** refresh / check interval in seconds, null when the widget has none */
+  refreshSecs: number | null;
+  /** true when the widget is configured to authenticate (credentials never shown) */
+  usesAuth?: boolean;
+}
+
+/**
+ * Configuration-level summary of a monitor widget from its saved settings.
+ * Only whitelisted, non-secret fields are read; returns null for types that
+ * are not monitors.
+ */
+export function summarizeMonitorSettings(type: string, settings: Record<string, unknown>): MonitorSummary | null {
+  const s = settings ?? {};
+  const hasAuth = () => (s.authType === 'basic' || s.authType === 'bearer');
+  switch (type) {
+    case 'http-monitor':
+      return {
+        target: { url: redactUrlForDisplay(s.url), method: str(s.method) || 'GET', expectStatus: num(s.expectStatus) },
+        refreshSecs: num(s.intervalSecs),
+      };
+    case 'port-watcher':
+      return { target: { host: str(s.host), ports: str(s.ports) }, refreshSecs: num(s.refreshSecs) };
+    case 'prometheus-stat':
+      return {
+        target: { baseUrl: redactUrlForDisplay(s.baseUrl), query: str(s.query), mode: str(s.mode), warn: num(s.warn), crit: num(s.crit) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: hasAuth(),
+      };
+    case 'json-stat':
+      return {
+        target: { url: redactUrlForDisplay(s.url), jsonPath: str(s.jsonPath), label: str(s.label), warn: num(s.warn), crit: num(s.crit) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: hasAuth() || (typeof s.headersJson === 'string' && s.headersJson !== ''),
+      };
+    case 'grafana-alerts':
+      return {
+        target: { baseUrl: redactUrlForDisplay(s.baseUrl), source: str(s.source), stateFilter: str(s.stateFilter) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'github-ci':
+      return {
+        target: { repo: str(s.repo), branch: str(s.branch) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'github-prs':
+      return {
+        target: { repo: str(s.repo) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'alert-inbox':
+      // fed by POST /ingest/<token>; the token itself is never reported
+      return { target: { feed: 'webhook ingest', configured: typeof s.ingestToken === 'string' && s.ingestToken !== '' }, refreshSecs: null };
+    default:
+      return null;
+  }
+}

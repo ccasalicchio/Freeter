@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { actionsAllowed, AppStateDoc, buildWebhookRequest, cleanNotificationText, maskWidgetSettings, selectLinkOpenerUrls, withCurrentMcpConfig } from '@/infra/mcpServer/mcpState';
+import { actionsAllowed, AppStateDoc, buildWebhookRequest, cleanNotificationText, maskWidgetSettings, selectLinkOpenerUrls, withCurrentMcpConfig, redactUrlForDisplay, summarizeMonitorSettings } from '@/infra/mcpServer/mcpState';
 
 describe('maskWidgetSettings', () => {
   it('should mask legacy plaintext of a declared secret key that has no secret-looking name (json-stat headersJson)', () => {
@@ -153,5 +153,36 @@ describe('cleanNotificationText', () => {
   it('should strip control characters and truncate', () => {
     expect(cleanNotificationText(' a\u0000b\u001Bc ', 10)).toBe('abc');
     expect(cleanNotificationText('abcdef', 4)).toBe('abc…');
+  });
+});
+
+describe('redactUrlForDisplay', () => {
+  it('should strip user info and mask secret-looking query values', () => {
+    expect(redactUrlForDisplay('https://u:p@h.example/x?token=t&access_key=a&page=2')).toBe('https://h.example/x?token=***&access_key=***&page=2');
+  });
+
+  it('should mask ciphertext and pass non-URLs through', () => {
+    expect(redactUrlForDisplay('enc:v1:ABC')).toBe('***');
+    expect(redactUrlForDisplay('localhost:9090')).toBe('localhost:9090');
+    expect(redactUrlForDisplay(undefined)).toBe('');
+  });
+});
+
+describe('summarizeMonitorSettings', () => {
+  it('should return null for non-monitor types', () => {
+    expect(summarizeMonitorSettings('note', {})).toBeNull();
+    expect(summarizeMonitorSettings('password-vault', { url: 'x' })).toBeNull();
+  });
+
+  it('should report prometheus targets and auth without credentials', () => {
+    const res = summarizeMonitorSettings('prometheus-stat', { baseUrl: 'https://prom.example', query: 'up', mode: 'instant', refreshSecs: 15, authType: 'basic', username: 'bob', password: 'pw' });
+    expect(res).toEqual({ target: { baseUrl: 'https://prom.example/', query: 'up', mode: 'instant', warn: null, crit: null }, refreshSecs: 15, usesAuth: true });
+    expect(JSON.stringify(res)).not.toMatch(/bob|pw/);
+  });
+
+  it('should cover port-watcher, grafana-alerts and github-prs', () => {
+    expect(summarizeMonitorSettings('port-watcher', { host: 'localhost', ports: '80,443', refreshSecs: 5 })).toEqual({ target: { host: 'localhost', ports: '80,443' }, refreshSecs: 5 });
+    expect(summarizeMonitorSettings('grafana-alerts', { baseUrl: 'https://g.example', token: '', refreshSecs: 60 })?.usesAuth).toBe(false);
+    expect(summarizeMonitorSettings('github-prs', { repo: 'o/r', token: 'enc:v1:X' })).toEqual({ target: { repo: 'o/r' }, refreshSecs: null, usesAuth: true });
   });
 });

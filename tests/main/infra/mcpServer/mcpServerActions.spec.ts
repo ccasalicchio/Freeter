@@ -44,8 +44,14 @@ function fixtureAppJson(mcp: Record<string, unknown>) {
     ver: 2,
     obj: {
       entities: {
-        projects: { P1: { id: 'P1', settings: { name: 'Alpha' }, workflowIds: ['W1'], currentWorkflowId: 'W1' } },
-        workflows: { W1: { id: 'W1', settings: { name: 'Main' }, layout: [] } },
+        projects: { P1: { id: 'P1', settings: { name: 'Alpha' }, workflowIds: ['W1', 'W2'], currentWorkflowId: 'W1' } },
+        workflows: {
+          W1: { id: 'W1', settings: { name: 'Main' }, layout: [] },
+          W2: {
+            id: 'W2', settings: { name: 'Ops' },
+            layout: ['HM1', 'JS1', 'CI1', 'AI1', 'PV1', 'NOTE1'].map((widgetId, i) => ({ id: `L${i}`, widgetId, rect: { x: 0, y: i, w: 1, h: 1 } }))
+          },
+        },
         widgets: {
           WH1: { id: 'WH1', type: 'webhook-button', coreSettings: { name: 'Deploy' }, settings: { url: 'https://hooks.example/secret-path', method: 'POST', body: '{"deploy":true}' } },
           WHGET: { id: 'WHGET', type: 'webhook-button', coreSettings: { name: 'Ping' }, settings: { url: 'https://hooks.example/ping', method: 'GET', body: 'ignored' } },
@@ -58,6 +64,10 @@ function fixtureAppJson(mcp: Record<string, unknown>) {
           },
           PV1: { id: 'PV1', type: 'password-vault', coreSettings: { name: 'Vault' }, settings: { url: 'https://vault.example' } },
           NOTE1: { id: 'NOTE1', type: 'note', coreSettings: { name: 'Note' }, settings: { url: 'https://note.example' } },
+          HM1: { id: 'HM1', type: 'http-monitor', coreSettings: { name: 'Site' }, settings: { url: 'https://admin:hunter2@site.example/health?api_key=k3y&x=1', method: 'HEAD', intervalSecs: 60, expectStatus: 200, timeoutSecs: 10 } },
+          JS1: { id: 'JS1', type: 'json-stat', coreSettings: { name: 'Queue' }, settings: { url: 'https://api.example/q', jsonPath: 'depth', refreshSecs: 30, authType: 'bearer', token: 'enc:v1:TOKCIPHER', password: 'legacy-pass', headersJson: '{"X-Key":"legacy-header"}' } },
+          CI1: { id: 'CI1', type: 'github-ci', coreSettings: { name: 'CI' }, settings: { repo: 'a/b', branch: 'main', token: 'ghp_plaintextlegacy', refreshSecs: 120 } },
+          AI1: { id: 'AI1', type: 'alert-inbox', coreSettings: { name: 'Alerts' }, settings: { ingestToken: 'ingest-tok-123', notifyDesktop: true } },
         },
       },
       ui: {
@@ -112,7 +122,12 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }) {
   };
   const server = createFreeterMcpServer({
     appDataStorage,
-    widgetDataStorageManager: createObjectManager(async () => createMemoryStorage(), async () => true),
+    widgetDataStorageManager: createObjectManager(async id => createMemoryStorage(id === 'AI1' ? {
+      alerts: JSON.stringify({ unread: 2, entries: [
+        { title: 'Disk full', body: 'b', severity: 'critical', status: 'firing', at: '2026-11-28T10:00:00Z' },
+        { title: 'CPU high', body: 'b', severity: 'warning', status: 'resolved', at: '2026-11-28T09:00:00Z' },
+      ] })
+    } : {}), async () => true),
     reloadRenderer: jest.fn(),
     safeStorageProvider: { encryptString: jest.fn((t: string) => `CIPHER(${t})`), decryptString: deps.decryptString },
     appVersion: '3.0.0-test',
@@ -250,6 +265,7 @@ describe('MCP server: no action tool takes a URL, command or header', () => {
         freeter_open_link: ['widgetId', 'urlIndex'],
         freeter_show_notification: ['title', 'body'],
         freeter_backup_now: [],
+        freeter_read_monitors: [],
       };
       for (const [name, props] of Object.entries(allowed)) {
         const tool = tools.find(t => t.name === name);
@@ -454,6 +470,38 @@ describe('MCP server: freeter_backup_now', () => {
       const res = await call('freeter_backup_now');
       expect(res.isError).toBe(true);
       expect(res.text).toContain('No backup folder is configured');
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: freeter_read_monitors', () => {
+  it('should summarize monitor widgets from saved settings, without secrets, network calls or the actions toggle', async () => {
+    const { call, noSideEffects, teardown } = await setup({ allowActions: false });
+    try {
+      const res = await call('freeter_read_monitors');
+      expect(res.isError).toBe(false);
+      const { monitors } = JSON.parse(res.text);
+      expect(monitors.map((m: { id: string }) => m.id)).toEqual(['HM1', 'JS1', 'CI1', 'AI1']);
+      const byId = Object.fromEntries(monitors.map((m: { id: string }) => [m.id, m]));
+      expect(byId.HM1).toMatchObject({
+        type: 'http-monitor', name: 'Site', projectName: 'Alpha', workflowName: 'Ops', refreshSecs: 60,
+        target: { url: 'https://site.example/health?api_key=***&x=1', method: 'HEAD', expectStatus: 200 }, lastStatus: null,
+      });
+      expect(byId.JS1).toMatchObject({ refreshSecs: 30, usesAuth: true, target: { url: 'https://api.example/q', jsonPath: 'depth' } });
+      expect(byId.CI1).toMatchObject({ target: { repo: 'a/b', branch: 'main' }, usesAuth: true, refreshSecs: 120 });
+      expect(byId.AI1.lastStatus).toEqual({
+        alerts: 2, unread: 2,
+        latest: [
+          { title: 'Disk full', status: 'firing', severity: 'critical', at: '2026-11-28T10:00:00Z' },
+          { title: 'CPU high', status: 'resolved', severity: 'warning', at: '2026-11-28T09:00:00Z' },
+        ],
+      });
+      for (const secret of ['hunter2', 'admin', 'k3y', 'TOKCIPHER', 'enc:v1:', 'legacy-pass', 'legacy-header', 'ghp_plaintextlegacy', 'ingest-tok-123', 'vault.example']) {
+        expect(res.text).not.toContain(secret);
+      }
+      noSideEffects();
     } finally {
       await teardown();
     }

@@ -29,10 +29,10 @@ import {
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
   getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig,
   actionsAllowed, buildWebhookRequest, selectLinkOpenerUrls, cleanNotificationText,
-  maxNotificationTitleChars, maxNotificationBodyChars
+  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings
 } from '@/infra/mcpServer/mcpState';
 import {
-  appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload
+  appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload, parseAlertInboxData
 } from '@/infra/mcpServer/ingest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
@@ -1012,6 +1012,47 @@ export function createFreeterMcpServer({
       }
       await setWidgetTextWithUndo(widgetId, 'events', JSON.stringify(data), 'add calendar event');
       return textResult(`Added event #${res.eventId} "${title}" on ${date}.`);
+    });
+
+    server.registerTool('freeter_read_monitors', {
+      description: 'Lists every monitor widget (http-monitor, port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci, github-prs, alert-inbox) with its location, what it watches and its refresh interval. Live check results are NOT available: those widgets keep their last result only on screen, and this tool makes no network calls. For alert-inbox widgets the received alerts are stored, so their count, unread count and latest entries are included. Credentials are never shown.',
+      inputSchema: {}
+    }, async () => {
+      const state = await readState();
+      if (!state) {
+        return errorResult('Freeter has no saved state yet.');
+      }
+      const monitors: object[] = [];
+      for (const w of listContentWidgets(state, monitorWidgetTypes)) {
+        const widget = getWidget(state, w.id);
+        const summary = widget && summarizeMonitorSettings(widget.type, widget.settings);
+        if (!summary) {
+          continue;
+        }
+        let lastStatus: object | null = null;
+        if (widget.type === 'alert-inbox') {
+          try {
+            const storage = await widgetDataStorageManager.getObject(widget.id);
+            const data = parseAlertInboxData(await storage.getText('alerts'));
+            lastStatus = {
+              alerts: data.entries.length,
+              unread: data.unread,
+              latest: data.entries.slice(0, 5).map(e => ({ title: e.title, status: e.status, severity: e.severity, at: e.at })),
+            };
+          } catch {
+            // unreadable widget data: no status
+          }
+        }
+        monitors.push({
+          id: w.id, type: w.type, name: w.name, projectName: w.projectName, workflowName: w.workflowName,
+          ...summary,
+          lastStatus,
+        });
+      }
+      return textResult({
+        note: 'Configuration only: monitor widgets do not save their last check result, so lastStatus is null except for alert-inbox widgets (stored alerts).',
+        monitors,
+      });
     });
 
     // ---- Action tools (Phase 3): opt-in via Settings > AI "Allow AI to trigger
