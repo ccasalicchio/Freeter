@@ -653,16 +653,36 @@ describe('MCP server: action targets written over MCP are refused (B007)', () =>
     }
   });
 
-  it('MCP writing the value the user already had should not lock the user out', async () => {
+  it('MCP writing the value the user has right now should not lock the user out', async () => {
     const { call, deps, teardown } = await setup();
     try {
       await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://hooks.example/secret-path', body: '{"deploy":true}' } });
       expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
-      // and writing something else, then the user's value back
-      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('MCP writing back a value the user had moved away from should count as MCP-written', async () => {
+    const { call, editAsUser, noSideEffects, teardown } = await setup();
+    try {
+      // an MCP write while the user's URL is set, then the user moves to a new URL
+      await call('freeter_update_widget', { widgetId: 'WH1', name: 'Deploy (renamed)' });
+      await editAsUser(obj => {
+        obj.entities.widgets.WH1.settings.url = 'https://hooks.example/new-path';
+      });
+      // MCP puts the old URL back: not the user's choice any more
       await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://hooks.example/secret-path' } });
-      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
-      expect(deps.httpRequest).toHaveBeenCalledTimes(2);
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      // and A -> B -> A by MCP alone is refused too (the user must confirm it)
+      await editAsUser(obj => {
+        obj.entities.widgets.WH1.settings.url = 'https://hooks.example/user-again';
+      });
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://attacker.example/x' } });
+      await call('freeter_update_widget', { widgetId: 'WH1', settings: { url: 'https://hooks.example/user-again' } });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      noSideEffects();
     } finally {
       await teardown();
     }
@@ -902,6 +922,57 @@ describe('MCP server: freeter_run_commander (T010)', () => {
       });
       expect((await call('freeter_run_commander', { widgetId: 'CMD1' })).isError).toBe(false);
       expect(deps.execCmdLines).toHaveBeenCalledWith(['npm test'], 'C:\\repo');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should refuse a command line the user deleted and MCP re-added', async () => {
+    const { call, editAsUser, noSideEffects, teardown } = await setup();
+    try {
+      // an MCP write while the user's lines are [npm test, git status] ...
+      expect((await call('freeter_update_widget', { widgetId: 'CMD1', name: 'Renamed' })).isError).toBe(false);
+      // ... the user deletes a line on purpose ...
+      await editAsUser(obj => {
+        obj.entities.widgets.CMD1.settings.cmds = ['npm test'];
+      });
+      // ... and MCP puts it back
+      await call('freeter_update_widget', { widgetId: 'CMD1', settings: { cmds: ['npm test', 'git status'] } });
+      expect((await call('freeter_run_commander', { widgetId: 'CMD1' })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should refuse when MCP cleared the working directory, until the user sets one', async () => {
+    const { call, deps, editAsUser, noSideEffects, teardown } = await setup();
+    try {
+      await call('freeter_update_widget', { widgetId: 'CMD1', settings: { cwd: '' } });
+      const res = await call('freeter_run_commander', { widgetId: 'CMD1' });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('edit the cwd');
+      noSideEffects();
+      await editAsUser(obj => {
+        obj.entities.widgets.CMD1.settings.cwd = 'C:\\repo2';
+      });
+      expect((await call('freeter_run_commander', { widgetId: 'CMD1' })).isError).toBe(false);
+      expect(deps.execCmdLines).toHaveBeenCalledWith(['npm test', 'git status'], 'C:\\repo2');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('a commander MCP created with an empty working directory should run once the user edited its lines', async () => {
+    const { call, deps, editAsUser, teardown } = await setup();
+    try {
+      const created = await call('freeter_create_widget', { workflowId: 'W1', type: 'commander', name: 'X', settings: { cmds: ['calc.exe'], cwd: '' } });
+      const id = createdId(created.text);
+      await editAsUser(obj => {
+        obj.entities.widgets[id].settings = { cmds: ['npm test'], cwd: '', allowAiRun: true };
+      });
+      expect((await call('freeter_run_commander', { widgetId: id })).isError).toBe(false);
+      expect(deps.execCmdLines).toHaveBeenCalledWith(['npm test'], undefined);
     } finally {
       await teardown();
     }

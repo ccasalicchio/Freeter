@@ -12,14 +12,13 @@
  * then fire it.
  *
  * The record is kept in its own main-process DataStorage key (not in the app
- * state, which the renderer normalizes and rewrites). Per widget it holds two
- * sets of hashes of normalized target values:
- * - `mcp`: values an MCP write introduced (they were not in that widget's
- *   field before the write). Never removed while the value can still be in the
- *   app state or come back through freeter_undo.
- * - `user`: values seen in the widget BEFORE an MCP write that were not
- *   MCP-written, i.e. the user's own values. MCP writing one of them back (e.g.
- *   update to B, then back to the user's A) does not lock the user out.
+ * state, which the renderer normalizes and rewrites). Per widget it holds the
+ * hashes of the normalized target values an MCP write introduced, i.e. that
+ * were not in that widget before the write (so MCP writing the value the user
+ * has right now locks nothing). Never removed while the value can still be in
+ * the app state or come back through freeter_undo. There is deliberately no
+ * "known user value" exemption: a value the user had earlier but removed, if
+ * written back by MCP, is MCP-written (e.g. a deleted command line).
  * A value is checked per element (each link-opener URL, each commander line)
  * and per field (webhook url and body, commander cwd), so a cosmetic edit of
  * one field does not "approve" an MCP-written value in another.
@@ -63,7 +62,9 @@ export function commanderCmdLines(settings: Record<string, unknown>): string[] {
  * The normalized target values of a widget's settings, as the action tools use
  * them (and as the renderer's createSettingsState leaves them, so its
  * normalize-and-resave after a reload can't wash a value clean). Empty values
- * are not targets. The webhook method is deliberately not a target: it is
+ * are not targets, except the commander cwd: an empty cwd runs the lines in
+ * Freeter's own working directory, so MCP clearing it counts as a write
+ * (recorded only when it replaced a non-empty cwd). The webhook method is deliberately not a target: it is
  * one of three values (GET/PUT/POST) and changes neither destination nor
  * payload, while tainting it would lock the user out of re-selecting it.
  */
@@ -83,11 +84,7 @@ export function actionTargetValues(type: string, settings: Record<string, unknow
     case 'link-opener':
       return nonEmptyStrings(s.urls).map(value => ({ field: 'url', value }));
     case 'commander': {
-      const values = commanderCmdLines(s).map(value => ({ field: 'cmd', value }));
-      if (str(s.cwd)) {
-        values.push({ field: 'cwd', value: str(s.cwd) });
-      }
-      return values;
+      return [...commanderCmdLines(s).map(value => ({ field: 'cmd', value })), { field: 'cwd', value: str(s.cwd) }];
     }
     default:
       return [];
@@ -99,8 +96,8 @@ export function hashActionTarget(type: string, target: ActionTargetValue): strin
 }
 
 export interface ActionTargetRecord {
+  /** hashes of the target values MCP writes introduced */
   mcp: string[];
-  user: string[];
 }
 
 export interface ActionTargetStore {
@@ -125,8 +122,7 @@ export function parseActionTargetStore(json: string | undefined): ActionTargetSt
     const widgets: Record<string, ActionTargetRecord> = {};
     for (const [id, rec] of Object.entries(doc.widgets as Record<string, Partial<ActionTargetRecord>>)) {
       const mcp = Array.isArray(rec?.mcp) ? rec.mcp.filter((h): h is string => typeof h === 'string') : [];
-      const user = Array.isArray(rec?.user) ? rec.user.filter((h): h is string => typeof h === 'string') : [];
-      widgets[id] = { mcp, user };
+      widgets[id] = { mcp };
     }
     return { v: 1, widgets };
   } catch {
@@ -148,8 +144,19 @@ function targetHashes(widget: WidgetLike, type: string): string[] {
   return actionTargetValues(type, widget.settings).map(t => hashActionTarget(type, t));
 }
 
+/** the target hashes of a widget that a write could introduce (an empty cwd only when it replaces a set one) */
+function writableTargetHashes(widget: WidgetLike, type: string, prev: WidgetLike): string[] {
+  if (!widget || widget.type !== type) {
+    return [];
+  }
+  const prevHadCwd = prev?.type === type && str(prev.settings?.cwd) !== '';
+  return actionTargetValues(type, widget.settings)
+    .filter(t => !(t.field === 'cwd' && t.value === '' && !prevHadCwd))
+    .map(t => hashActionTarget(type, t));
+}
+
 function recordOf(store: ActionTargetStore, widgetId: string): ActionTargetRecord {
-  return store.widgets[widgetId] ??= { mcp: [], user: [] };
+  return store.widgets[widgetId] ??= { mcp: [] };
 }
 
 function addUnique(list: string[], hash: string): boolean {
@@ -165,8 +172,8 @@ function addUnique(list: string[], hash: string): boolean {
  * widget of `next` with the same widget in `prev` (for a clone made by
  * duplicate_workflow, with its SOURCE widget, whose record is copied, so a
  * clone of an MCP-written widget stays refused and a clone of a user widget
- * stays usable). Must run BEFORE `next` is written. Returns true when the
- * store changed.
+ * stays usable). Values not in the widget before the write are recorded.
+ * Must run BEFORE `next` is written. Returns true when the store changed.
  */
 export function recordMcpTargetWrites(
   store: ActionTargetStore,
@@ -183,27 +190,14 @@ export function recordMcpTargetWrites(
     }
     const sourceId = clonedFrom[id];
     if (sourceId !== undefined && store.widgets[sourceId]) {
-      const src = store.widgets[sourceId];
       const rec = recordOf(store, id);
-      src.mcp.forEach(h => { changed = addUnique(rec.mcp, h) || changed; });
-      src.user.forEach(h => { changed = addUnique(rec.user, h) || changed; });
+      store.widgets[sourceId].mcp.forEach(h => { changed = addUnique(rec.mcp, h) || changed; });
     }
-    const before = targetHashes(prevWidgets[sourceId ?? id], type);
-    const after = targetHashes(widget, type);
-    const introduced = after.filter(h => !before.includes(h));
-    if (introduced.length === 0) {
-      continue;
-    }
-    const rec = recordOf(store, id);
-    for (const h of before) {
-      // a pre-write value nobody recorded as MCP-written is the user's own
-      if (!rec.mcp.includes(h)) {
-        changed = addUnique(rec.user, h) || changed;
-      }
-    }
-    for (const h of introduced) {
-      if (!rec.user.includes(h)) {
-        changed = addUnique(rec.mcp, h) || changed;
+    const prevWidget = prevWidgets[sourceId ?? id];
+    const before = targetHashes(prevWidget, type);
+    for (const h of writableTargetHashes(widget, type, prevWidget)) {
+      if (!before.includes(h)) {
+        changed = addUnique(recordOf(store, id).mcp, h) || changed;
       }
     }
   }
@@ -251,10 +245,9 @@ export const maxActionTargetWidgets = 1000;
  */
 export function pruneActionTargetStore(store: ActionTargetStore, liveHashes: ReadonlyMap<string, ReadonlySet<string>>): void {
   for (const [id, rec] of Object.entries(store.widgets)) {
-    if (rec.mcp.length + rec.user.length > maxActionTargetHashesPerWidget) {
+    if (rec.mcp.length > maxActionTargetHashesPerWidget) {
       const live = liveHashes.get(id) ?? new Set<string>();
       rec.mcp = rec.mcp.filter(h => live.has(h));
-      rec.user = rec.user.filter(h => live.has(h));
     }
   }
   const ids = Object.keys(store.widgets);

@@ -30,20 +30,23 @@ describe('actionTargets', () => {
     expect(actionTargetValues('link-opener', { urls: ['https://a', '', 5, 'b'] })).toEqual([{ field: 'url', value: 'https://a' }, { field: 'url', value: 'b' }]);
     expect(actionTargetValues('commander', { cmds: ['ls', '', null], cwd: '/x', allowAiRun: true }))
       .toEqual([{ field: 'cmd', value: 'ls' }, { field: 'cwd', value: '/x' }]);
-    expect(actionTargetValues('commander', { cmds: 'ls' })).toEqual([]);
+    // the cwd is a target even when empty (MCP clearing it is a write)
+    expect(actionTargetValues('commander', { cmds: 'ls' })).toEqual([{ field: 'cwd', value: '' }]);
     expect(actionTargetValues('note', { url: 'https://a' })).toEqual([]);
   });
 
-  it('should record only values the write introduced, and never a value the user had', () => {
+  it('should record only values the write introduced (not the value the widget has before the write)', () => {
     const store = createEmptyActionTargetStore();
     const user = state({ W: webhook('https://user', '{"a":1}') });
     const mcp1 = state({ W: webhook('https://evil', '{"a":1}') });
     expect(recordMcpTargetWrites(store, user, mcp1)).toBe(true);
     expect(mcpWrittenTargets(store, 'W', 'webhook-button', actionTargetValues('webhook-button', mcp1.obj.entities.widgets.W.settings)))
       .toEqual([{ field: 'url', value: 'https://evil' }]);
-    // MCP writing the user's URL back: still the user's
+    // the unchanged body was not recorded
+    expect(mcpWrittenTargets(store, 'W', 'webhook-button', [{ field: 'body', value: '{"a":1}' }])).toEqual([]);
+    // MCP writing back a value the widget no longer has is an MCP write
     recordMcpTargetWrites(store, mcp1, user);
-    expect(mcpWrittenTargets(store, 'W', 'webhook-button', [{ field: 'url', value: 'https://user' }])).toEqual([]);
+    expect(mcpWrittenTargets(store, 'W', 'webhook-button', [{ field: 'url', value: 'https://user' }])).toHaveLength(1);
     // the MCP value stays recorded (undo could restore it)
     expect(mcpWrittenTargets(store, 'W', 'webhook-button', [{ field: 'url', value: 'https://evil' }])).toHaveLength(1);
   });
@@ -56,6 +59,16 @@ describe('actionTargets', () => {
     recordMcpTargetWrites(store, state({ A: webhook('https://evil'), B: webhook('https://user2') }), next, { A2: 'A', B2: 'B' });
     expect(mcpWrittenTargets(store, 'A2', 'webhook-button', [{ field: 'url', value: 'https://evil' }])).toHaveLength(1);
     expect(mcpWrittenTargets(store, 'B2', 'webhook-button', [{ field: 'url', value: 'https://user2' }])).toEqual([]);
+  });
+
+  it('an empty commander cwd should be recorded only when it replaced a set one', () => {
+    const cmd = (cwd: string) => ({ type: 'commander', settings: { cmds: ['ls'], cwd } });
+    const store = createEmptyActionTargetStore();
+    recordMcpTargetWrites(store, state({}), state({ NEW: cmd('') }));
+    expect(mcpWrittenTargets(store, 'NEW', 'commander', [{ field: 'cwd', value: '' }])).toEqual([]);
+    expect(mcpWrittenTargets(store, 'NEW', 'commander', [{ field: 'cmd', value: 'ls' }])).toHaveLength(1);
+    recordMcpTargetWrites(store, state({ U: cmd('/repo') }), state({ U: cmd('') }));
+    expect(mcpWrittenTargets(store, 'U', 'commander', [{ field: 'cwd', value: '' }])).toHaveLength(1);
   });
 
   it('pruning should never drop a live hash, even past the cap', () => {
@@ -76,7 +89,7 @@ describe('actionTargets', () => {
     expect(parseActionTargetStore(undefined)).toBeNull();
     expect(parseActionTargetStore('{bad')).toBe('corrupt');
     expect(parseActionTargetStore('{"v":2}')).toBe('corrupt');
-    expect(parseActionTargetStore('{"v":1,"widgets":{"W":{"mcp":["h",3]}}}')).toEqual({ v: 1, widgets: { W: { mcp: ['h'], user: [] } } });
+    expect(parseActionTargetStore('{"v":1,"widgets":{"W":{"mcp":["h",3]}}}')).toEqual({ v: 1, widgets: { W: { mcp: ['h'] } } });
   });
 
   it('keepCommanderOptInUserOnly should turn off an opt-in that is not on right now', () => {
