@@ -404,6 +404,7 @@ describe('secret widget settings', () => {
       'prometheus-stat': ['password', 'token'],
       'json-stat': ['password', 'token', 'headersJson'],
       'uptime-status': ['apiKey'],
+      'loki-logs': ['password', 'token'],
     });
     expect(secretSettingsByWidgetType['alert-inbox']).toBeUndefined();
   })

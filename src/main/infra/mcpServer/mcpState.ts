@@ -988,7 +988,7 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
 /* ---- T012: monitor widgets (freeter_read_monitors) ----
  * None of the monitor widgets persists its last check result: http-monitor,
  * port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci,
- * github-prs and uptime-status keep it in renderer memory only. So the summary is
+ * github-prs, uptime-status and loki-logs keep it in renderer memory only. So the summary is
  * configuration-level (what is watched, how often), built from saved
  * settings without any network call. alert-inbox is the exception: its
  * received alerts are widget data, summarized by the tool.
@@ -998,6 +998,7 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
 export const monitorWidgetTypes: readonly string[] = [
   'http-monitor', 'port-watcher', 'prometheus-stat', 'json-stat',
   'grafana-alerts', 'github-ci', 'github-prs', 'alert-inbox', 'uptime-status',
+  'loki-logs',
 ];
 
 /**
@@ -1090,6 +1091,15 @@ export function summarizeMonitorSettings(type: string, settings: Record<string, 
         usesAuth: provider === 'healthchecks' && typeof s.apiKey === 'string' && s.apiKey !== '',
       };
     }
+    case 'loki-logs':
+      return {
+        target: {
+          baseUrl: redactUrlForDisplay(s.baseUrl), query: str(s.query), lookbackMins: num(s.lookbackMins),
+          tenantId: str(s.tenantId), notifyOnMatch: s.notifyOnMatch === true
+        },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: hasAuth(),
+      };
     case 'github-ci':
       return {
         target: { repo: str(s.repo), branch: str(s.branch) },

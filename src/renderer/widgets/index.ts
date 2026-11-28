@@ -13,6 +13,7 @@ import grafanaPanel from './grafana-panel';
 import httpMonitor from './http-monitor';
 import jsonStat from './json-stat';
 import linkOpener from './link-opener';
+import lokiLogs from './loki-logs';
 import prometheusStat from './prometheus-stat';
 import note from './note';
 import timer from './timer';
@@ -47,6 +48,7 @@ const builtinWidgetTypes = [
   httpMonitor,
   jsonStat,
   linkOpener,
+  lokiLogs,
   prometheusStat,
   note,
   timer,
