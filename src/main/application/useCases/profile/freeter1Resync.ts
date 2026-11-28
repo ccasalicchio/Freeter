@@ -18,7 +18,9 @@
  *     layered merge (v3 values, converter values on top) except the settings
  *     listed in v3KeptSettings; its data is overwritten from v1. Unmatched v1
  *     widgets are added, unmatched old widgets of a type the converter emits
- *     are removed, v3-only widget types are kept as they are.
+ *     are KEPT too (with rect and data) and reported as a warning, because a
+ *     widget's origin (deleted in v1, or created in v3) can't be known; v3-only
+ *     widget types are kept as they are.
  *   - "Freeter 1 Library": same, but matched widgets keep their v3 rects (the
  *     v1 pool grid is synthetic), and a v1 "Tools" tab is skipped when v3 has
  *     none (the user deleted it)
@@ -102,7 +104,8 @@ export interface Freeter1ResyncStats {
   tabsHeldBack: number;
   widgetsMatched: number;
   widgetsAdded: number;
-  widgetsRemoved: number;
+  /** old widgets of a converter type with no v1 match, kept (and warned about) */
+  widgetsKeptUnmatched: number;
   /** v3-only widgets kept in matched tabs */
   widgetsKeptV3: number;
   dataWritten: number;
@@ -211,7 +214,7 @@ export function resyncFreeter1Data(
   const warnings: string[] = [];
   const stats: Freeter1ResyncStats = {
     projectsMatched: 0, projectsAdded: 0, tabsMatched: 0, tabsAdded: 0, tabsSkipped: 0, tabsHeldBack: 0,
-    widgetsMatched: 0, widgetsAdded: 0, widgetsRemoved: 0, widgetsKeptV3: 0, dataWritten: 0
+    widgetsMatched: 0, widgetsAdded: 0, widgetsKeptUnmatched: 0, widgetsKeptV3: 0, dataWritten: 0
   };
 
   const writeData = (widgetId: string, d: Record<string, string> | undefined) => {
@@ -260,10 +263,11 @@ export function resyncFreeter1Data(
     }
 
     const added = matchOf.filter(m => m === undefined).length;
-    const removed = cand.length - used.size;
-    if (incoming.length > 0 && cand.length > 0 && added + removed > Math.max(3, Math.floor(incoming.length / 2))) {
+    const unmatchedOld = cand.filter((_, i) => !used.has(i));
+    // only what actually changes counts: kept widgets are not changes
+    if (incoming.length > 0 && cand.length > 0 && added > Math.max(3, Math.floor(incoming.length / 2))) {
       stats.tabsHeldBack++;
-      warnings.push(`${where}: most widgets did not match (${added} new, ${removed} gone of ${incoming.length}); tab left unchanged`);
+      warnings.push(`${where}: most widgets did not match (${added} new of ${incoming.length}); tab left unchanged`);
       return;
     }
 
@@ -287,14 +291,14 @@ export function resyncFreeter1Data(
       writeData(oldW.id, cData.get(inc.w.id));
       stats.widgetsMatched++;
     });
-    cand.forEach((c, i) => {
-      if (!used.has(i)) {
-        delete E.widgets[c.w.id];
-        stats.widgetsRemoved++;
+    for (const o of unmatchedOld) {
+      stats.widgetsKeptUnmatched++;
+      warnings.push(`${where}: kept ${o.w.type} "${widgetNameOf(o.w)}": not in Freeter 1 (deleted there, or created in v3)`);
+    }
+    for (const o of [...v3Only, ...unmatchedOld]) {
+      if (!unmatchedOld.includes(o)) {
+        stats.widgetsKeptV3++;
       }
-    });
-    for (const o of v3Only) {
-      stats.widgetsKeptV3++;
       const clash = newLayout.find(nl => overlap(o.l.rect, nl.rect));
       if (clash) {
         warnings.push(`${where}: kept v3 ${o.w.type} "${widgetNameOf(o.w)}" overlaps ${E.widgets[clash.widgetId]?.type ?? 'a widget'}`);

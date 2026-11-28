@@ -114,7 +114,7 @@ describe('resyncFreeter1Data', () => {
     expect(out.obj.ui.projectSwitcher.projectIds).toEqual(state.obj.ui.projectSwitcher.projectIds);
     expect(res.stats.projectsAdded).toBe(0);
     expect(res.stats.widgetsAdded).toBe(0);
-    expect(res.stats.widgetsRemoved).toBe(0);
+    expect(res.stats.widgetsKeptUnmatched).toBe(0);
     expect(res.warnings).toEqual([]);
   })
 
@@ -178,7 +178,7 @@ describe('resyncFreeter1Data', () => {
     expect(out.obj.entities.workflows[linksWf.id].layout[0].rect).toEqual({ x: 8, y: 8, w: 3, h: 3 });
   })
 
-  it('adds new v1 projects, tabs (after the preceding matched tab) and widgets, and removes widgets gone from v1', () => {
+  it('adds new v1 projects, tabs (after the preceding matched tab) and widgets', () => {
     const { json, ids } = v3Profile();
     const v1 = v1Data();
     v1.projects[0].layout.tabs.splice(1, 0, { id: 9, name: 'Brand New', widgets: [{ id: 20, type: 'text', title: 'Fresh', text: 'fresh', col: 0, row: 0, sizeX: 2, sizeY: 2 }] });
@@ -193,14 +193,30 @@ describe('resyncFreeter1Data', () => {
     const main = out.obj.entities.workflows[ids.main.id];
     const mainWidgets = widgetsOf(out, main).map(w => w.coreSettings.name);
     expect(mainWidgets).toContain('Cmd');
-    expect(mainWidgets).not.toContain('Todos');
-    expect(res.stats).toMatchObject({ widgetsRemoved: 1, projectsAdded: 1, tabsAdded: 1 });
+    expect(res.stats).toMatchObject({ projectsAdded: 1, tabsAdded: 1 });
     const np = projByName(out, 'Brand New Project');
     expect(np).toBeDefined();
     expect(out.obj.ui.projectSwitcher.projectIds).toContain(np!.id);
     // data of the added widgets is written
     const fresh = Object.values(out.obj.entities.widgets).find(w => w.coreSettings.name === 'Fresh')!;
     expect(res.widgetsData.find(d => d.id === fresh.id)?.data.note).toBe('fresh');
+  })
+
+  it('keeps an old widget with no v1 match (with rect and data) and warns about it', () => {
+    const { json, ids } = v3Profile();
+    const v1 = v1Data();
+    v1.projects[0].layout.tabs[0].widgets.splice(0, 1); // Note A gone from v1 (or never there)
+    const noteA = Object.values(parse(json).obj.entities.widgets).find(w => w.coreSettings.name === 'Note A')!;
+    const noteItem = ids.main.layout.find(l => l.widgetId === noteA.id)!;
+    const res = resyncFreeter1Data(v1, json, makeIdGen('NEW'));
+    const out = parse(res.appJson);
+
+    expect(out.obj.entities.widgets[noteA.id]).toEqual(noteA);
+    expect(out.obj.entities.workflows[ids.main.id].layout).toContainEqual(noteItem);
+    // its data is not touched (nothing is written for it)
+    expect(res.widgetsData.find(d => d.id === noteA.id)).toBeUndefined();
+    expect(res.stats.widgetsKeptUnmatched).toBe(1);
+    expect(res.warnings).toContain('Work / Main: kept note "Note A": not in Freeter 1 (deleted there, or created in v3)');
   })
 
   it('matches by name when a widget moved, and takes the new v1 rect', () => {
