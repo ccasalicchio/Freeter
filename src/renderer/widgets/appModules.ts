@@ -32,3 +32,5 @@ export { Button } from '@/ui/components/basic/button';
 export { SettingActions, SettingBlock, SettingRow } from '@/ui/components/basic/settingsScreen/setting';
 export { snippetLanguages, getDefaultSnippetInterpreter } from '@common/base/snippetRunner';
 export type { RunSnippetResult } from '@common/base/snippetRunner';
+export { downloadSavePolicies, isDownloadSavePolicy } from '@common/base/download';
+export type { DownloadInfo, DownloadSavePolicy, DownloadState } from '@common/base/download';

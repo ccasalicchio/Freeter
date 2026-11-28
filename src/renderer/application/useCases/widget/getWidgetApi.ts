@@ -11,6 +11,7 @@ import { EntityId } from '@/base/entity';
 import { WidgetApiExposeApiHandler, WidgetApiModuleName, WidgetApiSetContextMenuFactoryHandler, WidgetApiUpdateActionBarHandler, createWidgetApiFactory } from '@/base/widgetApi';
 import { ObjectManager } from '@common/base/objectManager';
 import { TerminalProvider } from '@/application/interfaces/terminalProvider';
+import { DownloadsProvider } from '@/application/interfaces/downloadsProvider';
 import { SnippetRunnerProvider } from '@/application/interfaces/snippetRunnerProvider';
 import { getDefaultSnippetInterpreter } from '@common/base/snippetRunner';
 import { GetWidgetsInCurrentWorkflowUseCase } from '@/application/useCases/widget/widgetApiWidgets/getWidgetsInCurrentWorkflow';
@@ -27,6 +28,7 @@ interface Deps {
   shellProvider: ShellProvider;
   terminalProvider: TerminalProvider;
   snippetRunnerProvider: SnippetRunnerProvider;
+  downloadsProvider: DownloadsProvider;
   getWidgetsInCurrentWorkflowUseCase: GetWidgetsInCurrentWorkflowUseCase;
   safeStorageProvider: SafeStorageRenderer;
   httpProvider: HttpProvider;
@@ -43,6 +45,7 @@ function _createWidgetApiFactory({
   widgetDataStorageManager,
   terminalProvider,
   snippetRunnerProvider,
+  downloadsProvider,
   getWidgetsInCurrentWorkflowUseCase,
   safeStorageProvider,
 }: Deps, forPreview: boolean) {
@@ -106,6 +109,21 @@ function _createWidgetApiFactory({
           ? Promise.resolve({ ok: false, error: 'Not available in the preview.' })
           : snippetRunnerProvider.runSnippet(code, language, interpreter),
         isCodeWrittenByMcp: (code) => snippetRunnerProvider.isCodeWrittenByMcp(widgetId, code)
+      }),
+      downloads: (widgetId) => ({
+        registerWebview: (webContentsId, savePolicy) => forPreview
+          ? Promise.resolve()
+          : downloadsProvider.registerWebview(widgetId, webContentsId, savePolicy),
+        list: () => downloadsProvider.list(widgetId),
+        cancel: (downloadId) => downloadsProvider.cancel(downloadId),
+        open: (downloadId) => downloadsProvider.open(downloadId),
+        showInFolder: (downloadId) => downloadsProvider.showInFolder(downloadId),
+        clearFinished: () => downloadsProvider.clearFinished(widgetId),
+        onChanged: (listener) => downloadsProvider.onChanged(download => {
+          if (download.widgetId === widgetId) {
+            listener(download);
+          }
+        })
       }),
       widgets: () => ({
         getWidgetsInCurrentWorkflow: (widgetTypeId) => getWidgetsInCurrentWorkflowUseCase(widgetTypeId)

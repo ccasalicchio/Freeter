@@ -11,6 +11,8 @@ import zoomOutSvg from './zoom-out.svg';
 import muteSvg from './mute.svg';
 import unmuteSvg from './unmute.svg';
 import findSvg from './find.svg';
+import downloadSvg from './download.svg';
+import readerSvg from './reader.svg';
 
 export {
   widgetSvg,
@@ -26,4 +28,6 @@ export {
   muteSvg,
   unmuteSvg,
   findSvg,
+  downloadSvg,
+  readerSvg,
 }

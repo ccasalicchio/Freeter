@@ -39,6 +39,7 @@ export const ActionBar = memo(function ActionBar(props: ActionBarProps) {
           onClick={e => onActionBarItemClick(e, item.id)}
           pressed={item.pressed}
         ></Button>
+        {!!item.badge && item.badge > 0 && <span className={styles['action-bar-item-badge']} aria-hidden='true'>{item.badge > 99 ? '99+' : item.badge}</span>}
       </li>
     ))}
     </ul>

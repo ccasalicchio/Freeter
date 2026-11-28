@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { CreateSettingsState, SettingsEditorReactComponentProps, ReactComponent, SettingBlock } from '@/widgets/appModules';
+import { CreateSettingsState, SettingsEditorReactComponentProps, ReactComponent, SettingBlock, DownloadSavePolicy, isDownloadSavePolicy } from '@/widgets/appModules';
 import { debounce } from '@common/helpers/debounce';
 import { useCallback, useState } from 'react';
 
@@ -43,6 +43,7 @@ export interface Settings {
   injectedCSS: string;
   injectedJS: string;
   userAgent: string;
+  downloadSave: DownloadSavePolicy;
 }
 
 export const createSettingsState: CreateSettingsState<Settings> = (settings) => ({
@@ -53,6 +54,7 @@ export const createSettingsState: CreateSettingsState<Settings> = (settings) => 
   injectedCSS: typeof settings.injectedCSS === 'string' ? settings.injectedCSS : '',
   injectedJS: typeof settings.injectedJS === 'string' ? settings.injectedJS : '',
   userAgent: typeof settings.userAgent === 'string' ? settings.userAgent : '',
+  downloadSave: isDownloadSavePolicy(settings.downloadSave) ? settings.downloadSave : 'ask',
 })
 
 const debounceUpdate3s = debounce((fn: () => void) => fn(), 3000);
@@ -166,6 +168,20 @@ export function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactC
           <option value="300">5 Minutes</option>
           <option value="600">10 Minutes</option>
           <option value="3600">60 Minutes</option>
+        </select>
+      </SettingBlock>
+
+      <SettingBlock
+        titleForId='webpage-download-save'
+        title='Downloads'
+        moreInfo='Choose what happens when a page starts a download. "Ask where to save each file" shows the system save dialog every time. "Save to Downloads" saves the file to your Downloads folder without asking (an existing file is never overwritten; a number is added to the name). Downloaded files are never opened automatically.'
+      >
+        <select id="webpage-download-save" value={settings.downloadSave} onChange={e => updateSettings({
+          ...settings,
+          downloadSave: isDownloadSavePolicy(e.target.value) ? e.target.value : 'ask'
+        })}>
+          <option value="ask">Ask where to save each file</option>
+          <option value="downloads">Save to Downloads</option>
         </select>
       </SettingBlock>
 

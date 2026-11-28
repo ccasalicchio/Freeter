@@ -72,6 +72,12 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   code passed as a temp file, never on a command line); MCP can't run
   snippets or set the interpreter, and code written over MCP is flagged with
   a confirmation before Run
+- **Webpage downloads panel** (T018): the Webpage widget handles `will-download`
+  in main per webview session; "Ask where to save each file" (default, system
+  save dialog) or "Save to Downloads" (never overwrites); sanitized file names,
+  paths confined to the chosen folder, nothing is opened automatically;
+  action-bar button with a count badge opens a panel with progress, state,
+  Cancel, Open and Show in folder. Session-only list, not persisted
 - Developer widgets: **Webhook Button**, **Git Status**, **GitHub CI**,
   **GitHub PRs**, **File Explorer**, **HTTP Monitor**, **Port Watcher**,
   **Reminders** (plus earlier API Client, Code Snippet, System Monitor);
@@ -105,8 +111,8 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
 - Auto-update / release channel wiring (electron-builder publish is configured
   but unused); code signing for the MSI (blocked: requires a purchased
   code-signing certificate)
-- Remaining roadmap phases that have not shipped: Browser widget downloads
-  and reader mode (address bar and zoom exist), multi-window, plugin
+- Remaining roadmap phases that have not shipped: Browser widget reader mode
+  (address bar, zoom and downloads exist), multi-window, plugin
   discovery (Phase 10), working Playwright E2E for Electron
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and

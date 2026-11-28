@@ -11,6 +11,8 @@ export interface ActionBarItem extends Entity {
   readonly icon: string;
   readonly enabled?: boolean;
   readonly pressed?: boolean;
+  /** a small count shown on the item's button; hidden when 0 or undefined */
+  readonly badge?: number;
   readonly doAction: () => Promise<void>;
 }
 

@@ -8,6 +8,7 @@ import { DataStorageRenderer } from '@/application/interfaces/dataStorage';
 import { ProcessProvider } from '@/application/interfaces/processProvider';
 import { TerminalProvider } from '@/application/interfaces/terminalProvider';
 import { SnippetRunnerProvider } from '@/application/interfaces/snippetRunnerProvider';
+import { DownloadsProvider } from '@/application/interfaces/downloadsProvider';
 import { fixtureProcessInfoWin } from '@testscommon/base/fixtures/process';
 import { createGetWidgetApiUseCase } from '@/application/useCases/widget/getWidgetApi';
 import { ActionBarItems } from '@/base/actionBar';
@@ -15,6 +16,7 @@ import { WidgetContextMenuFactory } from '@/base/widget';
 import { WidgetApi, WidgetApiModuleName } from '@/base/widgetApi';
 import { ObjectManager, createObjectManager } from '@common/base/objectManager';
 import { ProcessInfo } from '@common/base/process';
+import { DownloadInfo } from '@common/base/download';
 import { mockShellProvider } from '@tests/infra/mocks/shellProvider';
 
 const widgetId = 'WIDGET-ID';
@@ -59,6 +61,20 @@ function setup() {
     isCodeWrittenByMcp: jest.fn(async (_widgetId: string, _code: string) => true)
   } satisfies SnippetRunnerProvider
 
+  const downloadListeners: Array<(d: DownloadInfo) => void> = [];
+  const downloadsProvider = {
+    registerWebview: jest.fn(async () => undefined),
+    list: jest.fn(async () => []),
+    cancel: jest.fn(async () => undefined),
+    open: jest.fn(async () => ''),
+    showInFolder: jest.fn(async () => true),
+    clearFinished: jest.fn(async () => undefined),
+    onChanged: jest.fn((listener: (d: DownloadInfo) => void) => {
+      downloadListeners.push(listener);
+      return () => { downloadListeners.splice(downloadListeners.indexOf(listener), 1); };
+    })
+  } satisfies DownloadsProvider;
+
   const getWidgetsInCurrentWorkflowUseCase = jest.fn();
   const safeStorageProvider = {
     encryptString: jest.fn(),
@@ -76,6 +92,7 @@ function setup() {
     widgetDataStorageManager,
     terminalProvider,
     snippetRunnerProvider,
+    downloadsProvider,
     getWidgetsInCurrentWorkflowUseCase,
     safeStorageProvider,
     httpProvider: { request: jest.fn(async () => ({ ok: true, status: 200, statusText: 'OK', body: '' })) },
@@ -90,6 +107,8 @@ function setup() {
     widgetDataStorageManager,
     terminalProvider,
     snippetRunnerProvider,
+    downloadsProvider,
+    downloadListeners,
     getWidgetsInCurrentWorkflowUseCase,
     notificationProvider,
 
@@ -268,6 +287,42 @@ describe('getWidgetApiUseCase()', () => {
     expect(terminalProvider.execCmdLines).toHaveBeenCalledWith(['cmd1', 'cmd2'], 'cwd');
   })
 
+  it('should correctly setup downloads module, scoped to the widget', async () => {
+    const { getWidgetApiUseCase, downloadsProvider, downloadListeners } = setup()
+    const widgetId = 'widget-id';
+
+    const widgetApi = getWidgetApiUseCase(widgetId, false, () => undefined, () => undefined, () => undefined, ['downloads']);
+    await widgetApi.downloads.registerWebview(12, 'downloads');
+    await widgetApi.downloads.list();
+    await widgetApi.downloads.cancel('d1');
+    await widgetApi.downloads.open('d1');
+    await widgetApi.downloads.showInFolder('d1');
+    await widgetApi.downloads.clearFinished();
+
+    expect(downloadsProvider.registerWebview).toHaveBeenCalledWith(widgetId, 12, 'downloads');
+    expect(downloadsProvider.list).toHaveBeenCalledWith(widgetId);
+    expect(downloadsProvider.cancel).toHaveBeenCalledWith('d1');
+    expect(downloadsProvider.open).toHaveBeenCalledWith('d1');
+    expect(downloadsProvider.showInFolder).toHaveBeenCalledWith('d1');
+    expect(downloadsProvider.clearFinished).toHaveBeenCalledWith(widgetId);
+
+    const received: string[] = [];
+    const unsubscribe = widgetApi.downloads.onChanged(d => received.push(d.id));
+    const base = { filename: 'f', totalBytes: 1, receivedBytes: 0, state: 'progressing' as const };
+    downloadListeners.forEach(l => l({ ...base, id: 'mine', widgetId }));
+    downloadListeners.forEach(l => l({ ...base, id: 'other', widgetId: 'another-widget' }));
+    expect(received).toEqual(['mine']);
+    unsubscribe();
+    expect(downloadListeners.length).toBe(0);
+  })
+  it('should not register webviews for the preview widget API', async () => {
+    const { getWidgetApiUseCase, downloadsProvider } = setup()
+
+    const widgetApi = getWidgetApiUseCase('widget-id', true, () => undefined, () => undefined, () => undefined, ['downloads']);
+    await widgetApi.downloads.registerWebview(12, 'ask');
+
+    expect(downloadsProvider.registerWebview).not.toHaveBeenCalled();
+  })
   it('should correctly setup snippetRunner module', async () => {
     const {
       getWidgetApiUseCase,

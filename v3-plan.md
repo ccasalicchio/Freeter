@@ -246,6 +246,9 @@ ipcSafeStorageDecryptChannel   // safeStorage.decryptString(cipher) → plaintex
 
 ## Phase 6 — Enhanced Webpage / Browser Widget
 
+**Status:** address bar, find, zoom, mute and the download manager (T018) are
+done; reader mode (T019) is next.
+
 ### v2 features preserved
 - URL, session scope, persistence
 - Auto-reload (all existing intervals)

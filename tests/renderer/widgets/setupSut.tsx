@@ -141,6 +141,16 @@ export function setupWidgetSut<T>(reactComp: ReactComponent<WidgetReactComponent
       isCodeWrittenByMcp: jest.fn(async () => false),
       ...mockWidgetApi.snippetRunner
     },
+    downloads: {
+      registerWebview: jest.fn(async () => undefined),
+      list: jest.fn(async () => []),
+      cancel: jest.fn(async () => undefined),
+      open: jest.fn(async () => ''),
+      showInFolder: jest.fn(async () => true),
+      clearFinished: jest.fn(async () => undefined),
+      onChanged: jest.fn(() => () => undefined),
+      ...mockWidgetApi.downloads
+    },
     widgets: {
       getWidgetsInCurrentWorkflow: jest.fn(),
       ...mockWidgetApi.widgets
