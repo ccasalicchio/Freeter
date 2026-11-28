@@ -1,6 +1,6 @@
 import { ActionBarItem, ActionBarItems } from '@/base/actionBar';
 import { canGoBack, canGoForward, canGoHome, canReload, goBack, goForward, goHome, labelAutoReloadStart, labelAutoReloadStop, labelGoBack, labelGoForward, labelGoHome, labelOpenInBrowser, labelReload, openCurrentInBrowser, reload } from './actions';
-import { backSvg, forwardSvg, homeSvg, openInBrowserSvg, reloadSvg, reloadStartSvg, reloadStopSvg, zoomInSvg, zoomOutSvg, muteSvg, unmuteSvg, findSvg, downloadSvg } from './icons';
+import { backSvg, forwardSvg, homeSvg, openInBrowserSvg, reloadSvg, reloadStartSvg, reloadStopSvg, zoomInSvg, zoomOutSvg, muteSvg, unmuteSvg, findSvg, downloadSvg, readerSvg } from './icons';
 import { WidgetApi } from '@/base/widgetApi';
 
 export function createActionBarItems(
@@ -18,6 +18,8 @@ export function createActionBarItems(
   downloadsCount: number = 0,
   downloadsOpen: boolean = false,
   toggleDownloads: () => void = () => undefined,
+  readerActive: boolean = false,
+  toggleReader: () => void = () => undefined,
 ): ActionBarItems {
   if (!elWebview || !homeUrl) {
     return []
@@ -120,6 +122,14 @@ export function createActionBarItems(
       pressed: downloadsOpen,
       badge: downloadsCount,
       doAction: async () => toggleDownloads()
+    },
+    {
+      enabled: true,
+      icon: readerSvg,
+      id: 'READER',
+      title: readerActive ? 'Leave reader mode' : 'Reader mode',
+      pressed: readerActive,
+      doAction: async () => toggleReader()
     },
   ];
 }

@@ -11,6 +11,8 @@ import { reload } from '@/widgets/webpage/actions';
 import { WebpageExposedApi } from '@/widgets/interfaces';
 import { muteSvg, unmuteSvg } from './icons';
 import { DownloadsPanel } from '@/widgets/webpage/downloadsPanel';
+import { ReaderState, ReaderView } from '@/widgets/webpage/readerView';
+import { extractReaderArticle } from '@/widgets/webpage/readerMode';
 
 interface WebviewProps extends WidgetReactComponentProps<Settings> {
   onRequireRestart: () => void;
@@ -49,6 +51,8 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
   const [downloads, setDownloads] = useState<DownloadInfo[]>([]);
   const [showDownloads, setShowDownloads] = useState(false);
   const seenDownloadIds = useRef(new Set<string>());
+  const [reader, setReader] = useState<ReaderState | null>(null);
+  const readerRequest = useRef(0);
   const addressInputRef = useRef<HTMLInputElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
 
@@ -77,6 +81,46 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
     }
   }, [addressBarUrl]);
 
+  const closeReader = useCallback(() => {
+    readerRequest.current++;
+    setReader(null);
+  }, []);
+
+  const toggleReader = useCallback(() => {
+    const wv = webviewRef.current;
+    if (!wv) {
+      return;
+    }
+    if (reader !== null) {
+      closeReader();
+      return;
+    }
+    const request = ++readerRequest.current;
+    const isCurrent = () => readerRequest.current === request;
+    setReader({ status: 'loading' });
+    // The snapshot is taken from the guest page, but parsed and sanitized here in
+    // the renderer (see readerMode.ts), so the page cannot tamper with that code.
+    const pageUrl = wv.getURL();
+    wv.executeJavaScript('document.documentElement.outerHTML').then(html => {
+      if (isCurrent()) {
+        const article = extractReaderArticle(html, pageUrl);
+        setReader(article ? { status: 'ready', article } : { status: 'empty' });
+      }
+    }).catch(() => {
+      if (isCurrent()) {
+        setReader({ status: 'error' });
+      }
+    });
+  }, [closeReader, reader]);
+
+  const handleReaderNavigate = useCallback((linkUrl: string) => {
+    closeReader();
+    const sanitized = sanitizeUrl(linkUrl);
+    if (sanitized) {
+      webviewRef.current?.loadURL(sanitized);
+    }
+  }, [closeReader]);
+
   const refreshActions = useCallback(
     () => updateActionBar(
       createActionBarItems(
@@ -93,10 +137,15 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
         () => { setShowFindBar(prev => !prev); if (!showFindBar) { setTimeout(() => findInputRef.current?.focus(), 100); } },
         downloads.length,
         showDownloads,
-        () => setShowDownloads(prev => !prev)
+        () => setShowDownloads(prev => !prev),
+        reader !== null,
+        toggleReader
       )
     ),
-    [autoReload, autoReloadStopped, updateActionBar, url, webviewIsReady, widgetApi, zoomFactor, isMuted, showFindBar, downloads.length, showDownloads]
+    [
+      autoReload, autoReloadStopped, updateActionBar, url, webviewIsReady, widgetApi, zoomFactor, isMuted, showFindBar,
+      downloads.length, showDownloads, reader, toggleReader
+    ]
   );
 
   useEffect(() => {
@@ -308,6 +357,8 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
       refreshActions();
     }
     const handleDidNavigate = () => {
+      // the reader shows a snapshot of the previous page
+      closeReader();
       setAddressBarUrl(webviewEl.getURL());
       refreshActions();
     }
@@ -331,7 +382,7 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
       webviewEl.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
       webviewEl.removeEventListener('did-finish-load', handleDidFinishLoad);
     };
-  }, [injectCSSInDOM, injectedCSS, injectedJS, refreshActions]);
+  }, [closeReader, injectCSSInDOM, injectedCSS, injectedJS, refreshActions]);
 
   useEffect(() => {
     if (autoReload>0 && !autoReloadStopped) {
@@ -394,28 +445,31 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
         <Button onClick={handleZoomIn} caption="+" size="S" />
         <Button onClick={handleToggleMute} iconSvg={isMuted ? unmuteSvg : muteSvg} size="S" title={isMuted ? 'Unmute' : 'Mute'} />
       </div>
-      {showDownloads && (
-        <DownloadsPanel
-          downloads={downloads}
-          onCancel={handleCancelDownload}
-          onOpen={handleOpenDownload}
-          onShowInFolder={handleShowDownload}
-          onClearFinished={handleClearDownloads}
-          onClose={() => setShowDownloads(false)}
-        />
-      )}
-      <webview
-        ref={webviewRef}
-        // eslint-disable-next-line react/no-unknown-property
-        allowpopups={'' as unknown as boolean}
-        // eslint-disable-next-line react/no-unknown-property
-        partition={initPartition.current}
-        className={styles['webview']}
-        tabIndex={0}
-        src={sanitUrl !== '' ? sanitUrl : undefined}
-        // eslint-disable-next-line react/no-unknown-property
-        useragent={sanitUA !== '' ? sanitUA : undefined}
-      ></webview>
+      <div className={styles['webview-area']}>
+        <webview
+          ref={webviewRef}
+          // eslint-disable-next-line react/no-unknown-property
+          allowpopups={'' as unknown as boolean}
+          // eslint-disable-next-line react/no-unknown-property
+          partition={initPartition.current}
+          className={styles['webview']}
+          tabIndex={0}
+          src={sanitUrl !== '' ? sanitUrl : undefined}
+          // eslint-disable-next-line react/no-unknown-property
+          useragent={sanitUA !== '' ? sanitUA : undefined}
+        ></webview>
+        {reader && <ReaderView state={reader} onNavigate={handleReaderNavigate} onClose={closeReader} />}
+        {showDownloads && (
+          <DownloadsPanel
+            downloads={downloads}
+            onCancel={handleCancelDownload}
+            onOpen={handleOpenDownload}
+            onShowInFolder={handleShowDownload}
+            onClearFinished={handleClearDownloads}
+            onClose={() => setShowDownloads(false)}
+          />
+        )}
+      </div>
       {isLoading && <div className={styles['loading']}>Loading...</div>}
     </div>
   )

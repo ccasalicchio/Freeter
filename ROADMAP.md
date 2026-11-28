@@ -78,6 +78,13 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   paths confined to the chosen folder, nothing is opened automatically;
   action-bar button with a count badge opens a panel with progress, state,
   Cancel, Open and Show in folder. Session-only list, not persisted
+- **Webpage reader mode** (T019): action-bar toggle shows the page's main
+  content (title, byline, text, images) in a themed view over the live page.
+  The page HTML snapshot is parsed in the renderer with Mozilla Readability
+  and sanitized with DOMPurify (no scripts, handlers, styles, forms, frames,
+  `javascript:` links); relative URLs resolve against the page URL; links load
+  in the webview; leaving reader mode returns to the live page; a message is
+  shown when no article is found
 - Developer widgets: **Webhook Button**, **Git Status**, **GitHub CI**,
   **GitHub PRs**, **File Explorer**, **HTTP Monitor**, **Port Watcher**,
   **Reminders** (plus earlier API Client, Code Snippet, System Monitor);
@@ -111,8 +118,7 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
 - Auto-update / release channel wiring (electron-builder publish is configured
   but unused); code signing for the MSI (blocked: requires a purchased
   code-signing certificate)
-- Remaining roadmap phases that have not shipped: Browser widget reader mode
-  (address bar, zoom and downloads exist), multi-window, plugin
+- Remaining roadmap phases that have not shipped: multi-window, plugin
   discovery (Phase 10), working Playwright E2E for Electron
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and

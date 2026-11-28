@@ -246,8 +246,9 @@ ipcSafeStorageDecryptChannel   // safeStorage.decryptString(cipher) → plaintex
 
 ## Phase 6 — Enhanced Webpage / Browser Widget
 
-**Status:** address bar, find, zoom, mute and the download manager (T018) are
-done; reader mode (T019) is next.
+**Status:** address bar, find, zoom, mute, the download manager (T018) and
+reader mode (T019) are done. Not yet built from the table below: new-window
+handling, permission prompts, certificate error UI, print, screenshot.
 
 ### v2 features preserved
 - URL, session scope, persistence
@@ -273,7 +274,7 @@ done; reader mode (T019) is next.
 | **Mute audio** | `setAudioMuted` toggle in action bar |
 | **Print** | `webview.print()` action bar button |
 | **Screenshot** | `webview.capturePage()` → PNG via save dialog |
-| **Reader mode** | Inject [Readability.js](https://github.com/mozilla/readability) + minimal CSS |
+| **Reader mode** | `@mozilla/readability` on a DOM snapshot of the page, parsed in the renderer and sanitized with DOMPurify (not injected into the page) |
 | **Keyboard shortcuts** | `Ctrl+R` reload · `Ctrl+L` focus address · `Ctrl+F` find |
 
 Settings additions: `homePage`, `openLinksIn` (same / browser / new widget), `blockAds`
