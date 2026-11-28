@@ -113,6 +113,10 @@ export function isFreeter1Data(parsed: unknown): parsed is Freeter1Data {
   return verIs1 && hasProjects;
 }
 
+// Freeter 1 notes were plain text; v3 notes default to Markdown, which hides or
+// alters characters common in passwords (* _ \ < > ~ ` leading # and single newlines)
+const noteSettings = { markdown: false };
+
 function widgetName(w: Freeter1Widget): string {
   return (typeof w.name === 'string' && w.name) || (typeof w.title === 'string' && w.title) || w.type;
 }
@@ -122,7 +126,7 @@ function convertWidget(w: Freeter1Widget, id: string): { widget: object; data: R
   switch (w.type) {
     case 'text':
       return {
-        widget: { ...core, type: 'note', settings: {} },
+        widget: { ...core, type: 'note', settings: { ...noteSettings } },
         data: { note: typeof w.text === 'string' ? w.text : '' }
       };
     case 'link-opener': {
@@ -203,7 +207,7 @@ function convertWidget(w: Freeter1Widget, id: string): { widget: object; data: R
     default:
       // unknown type: preserve the tile as a note describing what was there
       return {
-        widget: { ...core, type: 'note', settings: {} },
+        widget: { ...core, type: 'note', settings: { ...noteSettings } },
         data: { note: `Imported from Freeter 1: unsupported widget type "${w.type}" ("${widgetName(w)}")` }
       };
   }
