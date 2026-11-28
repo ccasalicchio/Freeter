@@ -96,15 +96,30 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   InfluxDB Stat are stored as
   OS-keychain (`safeStorage`) ciphertext, encrypted on save (settings and MCP)
   and decrypted on use
+- **Update check, notify-only** (T003): the main process checks this fork's
+  GitHub Releases (unauthenticated, `Freeter/<version>` user agent, 15 s
+  timeout, rate-limit back-off, at most one request a minute) about a minute
+  after start and then every 6 hours. When a newer version is out, a notice
+  appears with "What's new" (plain-text notes), "Download" (opens the
+  `github.com/ccasalicchio/Freeter/releases/tag/...` page in the browser;
+  no other URL is ever opened) and dismiss. Settings → General → Updates:
+  automatic checks (default on), channel Stable / Include pre-releases
+  (default: pre-releases while running a pre-release), "Check now".
+  **No download or install code**: the user runs the MSI. electron-updater is
+  not used, because it can't update an MSI and can't verify unsigned builds.
+  The release workflow (`cd.yml`) now creates one draft release on a `v*` tag
+  in this fork (it used to target the upstream repo) and uploads the
+  MSI/zip, dmg and tar.xz; a maintainer publishes it by hand
 
 ### 🔜 Pending (specced, not yet built)
 
 Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
-- Auto-update / release channel wiring (electron-builder publish is configured
-  but unused); code signing for the MSI (blocked: requires a purchased
-  code-signing certificate)
+- Code signing for the MSI (T004, blocked: requires a purchased
+  code-signing certificate). Silent auto-install stays out of scope until
+  then; with signing in place it would also need an NSIS (or msi-wrapped)
+  target and a migration path from the MSI
 - Remaining roadmap phases that have not shipped: Browser widget downloads
   and reader mode (address bar and zoom exist), multi-window, plugin
   discovery (Phase 10), working Playwright E2E for Electron
