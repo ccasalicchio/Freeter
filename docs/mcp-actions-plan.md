@@ -26,7 +26,8 @@ handlers enumerate every note / to-do widget across projects (named
 "Project / Workflow / Widget").
 **Navigation**: `switch_project`, `switch_workflow`.
 **Safety**: `undo` (20-deep, covers all MCP mutations, undo-of-undo = redo;
-undo never restores the MCP config, so it can't re-enable actions or a revoked token).
+undo never restores the MCP config, so it can't re-enable actions or a revoked token;
+persisted across restarts and refused when it would overwrite newer manual edits, see T013).
 **Monitoring (read)**: `read_monitors` (configuration-level summary, see T012 below).
 **Actions (opt-in, Phase 3)**: `trigger_webhook`, `open_link`,
 `show_notification`, `backup_now` — refused unless Settings → AI "Allow AI to
@@ -104,7 +105,39 @@ others would need the widgets to save a last result (future work).
 - ✅ `freeter_read_monitors()` — shipped 2026-11-28 as T012 (see Phase 3 section).
 - ✅ `freeter_set_theme(themeId)` — switch theme (`ui.appConfig.uiTheme`: `auto` or one of 8 themes; unknown ids rejected with the valid list; undo-covered). Shipped 2026-11-28.
 - Batch variant of `update_widget` (array input) if tool-call round-trips prove slow in practice.
-- Undo hardening: persist the stack to disk (survive restarts); conflict guard that warns when the state changed since the undone op (hash compare) instead of silently clobbering manual edits.
+- ✅ Undo hardening (T013, branch `feat/mcp-commander-undo`) — see the T013 section below.
+
+#### T013 — persistent undo with a conflict guard — SHIPPED (decisions)
+- **Persisted** in main-process DataStorage key `mcp-undo` (`{v:1, entries}`),
+  loaded once and kept in memory as the source of truth, rewritten after each
+  change; all bookkeeping runs under one async lock (no lost entries from
+  concurrent requests). Not part of profile exports/backups (only `app` is).
+- **Diffs, not snapshots** (`src/main/infra/mcpServer/undoHistory.ts`): an
+  app-state entry stores only the paths the change touched, down to
+  `obj.entities.<collection>.<id>` and `obj.ui.<section>.<key>`, each with the
+  value before and a signature of the value the change produced. A typical
+  entry is one widget/workflow (hundreds of bytes) instead of the whole state.
+  Widget-content entries store the previous text plus a hash of the written text.
+- **Bound**: at most 20 entries AND at most 4 MiB of serialized JSON (oldest
+  evicted first); a single entry bigger than the cap (e.g. replacing a huge
+  note) is not recorded, so that change is not undoable (logged). The cap is
+  injectable (`undoMaxBytes`) for tests.
+- **Conflict guard**: undo is refused, with nothing changed and the history
+  kept, when any touched path no longer holds what the MCP change produced
+  (canonical sorted-key JSON hashes, so the renderer's key reordering doesn't
+  count). Per path rather than one whole-state hash: the renderer rewrites
+  the state on every save (key order, defaults, tab switches), so a
+  whole-state hash would refuse nearly every undo, and unrelated edits are not
+  at risk because undo only writes the touched paths. Entity paths compare per
+  key and per settings key, ignoring keys the produced value didn't have
+  (renderer defaults added on load). Residual: a user edit that only ADDS a
+  settings key the MCP write didn't set is not detected.
+- **No `force`**: the guard protects exactly the user's newer manual edits;
+  a forced undo would let a token holder revert them.
+- The MCP config (`ui.appConfig.mcp`: token, toggle) is never diffed, stored or
+  restored, so the bearer token never lands in `mcp-undo` and undo keeps the
+  current config.
+- Undo-of-undo still toggles (redo); it does not walk deeper.
 
 ## Security model (decided)
 - Read/structure/content tools: token-auth only, as today. All mutations undo-covered.
@@ -115,5 +148,5 @@ others would need the widgets to save a last result (future work).
 
 ## Open questions (defaults chosen)
 1. Delete tools for workflows/projects — **not planned**; archive covers the need, delete stays UI-only.
-2. Undo depth 20, memory-only — revisit in Phase 4.
+2. Undo depth 20 — persisted across restarts with a 4 MiB cap and a conflict guard since T013.
 3. Resources vs tools for content — tools first (universal client support), resources in Phase 2.

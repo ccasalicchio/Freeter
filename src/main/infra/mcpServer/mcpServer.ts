@@ -29,7 +29,7 @@ import {
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
   getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig,
   actionsAllowed, buildWebhookRequest, selectLinkOpenerUrls, cleanNotificationText,
-  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings
+  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings, AppStateDoc
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload, parseAlertInboxData
@@ -37,6 +37,10 @@ import {
 import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
+import {
+  UndoEntry, applyUndoOps, boundUndoEntries, conflictingOps, defaultUndoMaxBytes, describePath, diffState, hashValue,
+  parseUndoHistory, serializeUndoHistory, undoEntryBytes
+} from '@/infra/mcpServer/undoHistory';
 
 export interface McpServerConfig {
   enabled: boolean;
@@ -66,6 +70,8 @@ type Deps = {
   showNotification: (title: string, body: string) => void;
   /** writes a profile backup into the configured auto-backup folder now */
   backupNow: () => Promise<RunNowResult>;
+  /** byte cap of the persisted undo history (default 4 MiB) */
+  undoMaxBytes?: number;
   /** app version, reported by freeter_get_app_info */
   appVersion: string;
   /** data directory root, reported by freeter_get_app_info */
@@ -114,7 +120,7 @@ function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<s
 
 export function createFreeterMcpServer({
   appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir,
-  httpRequest, openExternalUrl, showNotification, backupNow
+  httpRequest, openExternalUrl, showNotification, backupNow, undoMaxBytes = defaultUndoMaxBytes
 }: Deps) {
   let httpServer: http.Server | null = null;
 
@@ -244,38 +250,132 @@ export function createFreeterMcpServer({
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, stored: entries.length }));
   }
 
-  // undo history for MCP mutations; lives for the app's lifetime (max 20 entries)
-  interface UndoEntry {
-    label: string;
-    at: string;
-    appStateJson?: string;
-    widgetData?: { widgetId: string; key: string; prevText: string | undefined };
+  // ---- persisted bookkeeping (main-process DataStorage key, not app state):
+  // the MCP undo history (T013). Loaded once and then kept in memory as the
+  // source of truth; every mutation of it runs under `locked`, so concurrent
+  // MCP requests can't lose entries.
+  const undoStorageKey = 'mcp-undo';
+  let undoStack: UndoEntry[] = [];
+  let loaded: Promise<void> | null = null;
+
+  function ensureLoaded(): Promise<void> {
+    loaded ??= (async () => {
+      undoStack = parseUndoHistory(await appDataStorage.getText(undoStorageKey));
+      boundUndoEntries(undoStack, undoMaxBytes);
+    })();
+    return loaded;
   }
-  const undoStack: UndoEntry[] = [];
+
+  let lockChain: Promise<unknown> = Promise.resolve();
+  function locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = lockChain.then(async () => {
+      await ensureLoaded();
+      return fn();
+    });
+    lockChain = run.catch(() => undefined);
+    return run;
+  }
+
+  async function persistUndo(): Promise<void> {
+    try {
+      await appDataStorage.setText(undoStorageKey, serializeUndoHistory(undoStack));
+    } catch (err) {
+      // best effort: the history still works in memory
+      logToFile('warn', `mcp: could not save the undo history: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   function pushUndo(entry: UndoEntry): void {
+    if (undoEntryBytes(entry) > undoMaxBytes) {
+      logToFile('warn', `mcp: change "${entry.label}" is too large for the undo history and can't be undone`);
+      return;
+    }
     undoStack.push(entry);
-    if (undoStack.length > 20) {
-      undoStack.shift();
-    }
+    boundUndoEntries(undoStack, undoMaxBytes);
   }
 
-  async function writeState(stateObj: object, undoLabel?: string) {
-    if (undoLabel) {
-      const prev = await appDataStorage.getText('app');
-      if (prev !== undefined) {
-        pushUndo({ label: undoLabel, at: new Date().toISOString(), appStateJson: prev });
+  /**
+   * Writes the app state for an MCP tool: pushes the undo diff, then writes
+   * the state and reloads the renderer.
+   */
+  function writeState(stateObj: AppStateDoc, undoLabel?: string) {
+    return locked(async () => {
+      const prevJson = await appDataStorage.getText('app');
+      const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
+      if (ops) {
+        pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
+        await persistUndo();
       }
-    }
-    await appDataStorage.setText('app', JSON.stringify(stateObj));
-    reloadRenderer();
+      await appDataStorage.setText('app', JSON.stringify(stateObj));
+      reloadRenderer();
+    });
   }
 
-  async function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string) {
-    const storage = await widgetDataStorageManager.getObject(widgetId);
-    const prevText = await storage.getText(key);
-    pushUndo({ label: undoLabel, at: new Date().toISOString(), widgetData: { widgetId, key, prevText } });
-    await storage.setText(key, text);
-    reloadRenderer();
+  function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string) {
+    return locked(async () => {
+      const storage = await widgetDataStorageManager.getObject(widgetId);
+      const prevText = await storage.getText(key);
+      pushUndo({
+        label: undoLabel, at: new Date().toISOString(),
+        widgetData: { widgetId, key, ...(prevText !== undefined ? { prevText } : {}), producedHash: hashValue(text) }
+      });
+      await persistUndo();
+      await storage.setText(key, text);
+      reloadRenderer();
+    });
+  }
+
+  const undoConflictMessage = (label: string, what: string) =>
+    `Undo refused: "${label}" can't be undone because ${what} changed in Freeter since that MCP change. Undoing it now would overwrite those newer manual edits, so nothing was changed and the undo history is kept as it is. Make the change directly instead (in Freeter, or with the other freeter_* tools).`;
+
+  /** freeter_undo: reverts the newest entry unless that would clobber newer edits */
+  function undoLast() {
+    return locked(async (): Promise<{ ok: true; label: string } | { ok: false; message: string }> => {
+      const entry = undoStack[undoStack.length - 1];
+      if (!entry) {
+        return { ok: false, message: 'Nothing to undo.' };
+      }
+      const at = new Date().toISOString();
+      if (entry.state) {
+        const currentJson = await appDataStorage.getText('app');
+        let current: Record<string, unknown>;
+        try {
+          current = JSON.parse(currentJson ?? '');
+        } catch {
+          return { ok: false, message: 'Freeter has no readable saved state; nothing was undone.' };
+        }
+        const conflicts = conflictingOps(entry.state, current);
+        if (conflicts.length > 0) {
+          const names = conflicts.slice(0, 3).map(op => describePath(op.path)).join(', ');
+          return { ok: false, message: undoConflictMessage(entry.label, `${names}${conflicts.length > 3 ? ` and ${conflicts.length - 3} more` : ''}`) };
+        }
+        const { restored, redo } = applyUndoOps(entry.state, current);
+        undoStack.pop();
+        pushUndo({ label: `undo of: ${entry.label}`, at, state: redo });
+        await persistUndo();
+        // the MCP config (token, actions toggle) always stays as currently saved:
+        // undo must not re-enable actions the user turned off since
+        await appDataStorage.setText('app', withCurrentMcpConfig(JSON.stringify(restored), currentJson));
+        reloadRenderer();
+      } else if (entry.widgetData) {
+        const { widgetId, key, prevText, producedHash } = entry.widgetData;
+        const storage = await widgetDataStorageManager.getObject(widgetId);
+        const current = await storage.getText(key);
+        if (hashValue(current ?? '') !== producedHash) {
+          return { ok: false, message: undoConflictMessage(entry.label, `the content (${key}) of widget ${widgetId}`) };
+        }
+        const restoredText = prevText ?? '';
+        undoStack.pop();
+        pushUndo({
+          label: `undo of: ${entry.label}`, at,
+          widgetData: { widgetId, key, ...(current !== undefined ? { prevText: current } : {}), producedHash: hashValue(restoredText) }
+        });
+        await persistUndo();
+        await storage.setText(key, restoredText);
+        reloadRenderer();
+      }
+      return { ok: true, label: entry.label };
+    });
   }
 
   function buildMcpServer(): McpServer {
@@ -665,40 +765,20 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_undo', {
-      description: 'Undoes the most recent MCP change (up to 20 back). Restores the exact state saved before that change, so any MANUAL edits made in the app since then to the same data are lost. Undoing an undo redoes it.',
+      description: 'Undoes the most recent MCP change (up to 20 back; the history survives restarts). Only the items that change touched are reverted. Refused, with nothing changed, when any of them was edited in Freeter since (undoing would overwrite those newer manual edits). Undoing an undo redoes it.',
       inputSchema: {}
     }, async () => {
-      const entry = undoStack.pop();
-      if (!entry) {
-        return errorResult('Nothing to undo.');
-      }
-      const at = new Date().toISOString();
-      if (entry.appStateJson !== undefined) {
-        const current = await appDataStorage.getText('app');
-        if (current !== undefined) {
-          pushUndo({ label: `undo of: ${entry.label}`, at, appStateJson: current });
-        }
-        // the MCP config (token, actions toggle) always stays as currently saved:
-        // undo must not re-enable actions the user turned off since
-        await appDataStorage.setText('app', withCurrentMcpConfig(entry.appStateJson, current));
-        reloadRenderer();
-      } else if (entry.widgetData) {
-        const { widgetId, key, prevText } = entry.widgetData;
-        const storage = await widgetDataStorageManager.getObject(widgetId);
-        const current = await storage.getText(key);
-        pushUndo({ label: `undo of: ${entry.label}`, at, widgetData: { widgetId, key, prevText: current } });
-        await storage.setText(key, prevText ?? '');
-        reloadRenderer();
-      }
-      return textResult(`Undone: ${entry.label}`);
+      const res = await undoLast();
+      return res.ok ? textResult(`Undone: ${res.label}`) : errorResult(res.message);
     });
 
     server.registerTool('freeter_list_undo', {
       description: 'Lists the undo history of MCP changes, newest first (what freeter_undo would revert).',
       inputSchema: {}
-    }, async () => textResult(
-      [...undoStack].reverse().map((e, i) => ({ depth: i + 1, label: e.label, at: e.at }))
-    ));
+    }, async () => {
+      await ensureLoaded();
+      return textResult([...undoStack].reverse().map((e, i) => ({ depth: i + 1, label: e.label, at: e.at })));
+    });
 
     server.registerTool('freeter_get_widget', {
       description: 'Reads a widget\'s full details: type, name and settings JSON (e.g. a link-opener\'s urls, a commander\'s cmdLines, an http-monitor\'s url). Use before freeter_update_widget.',

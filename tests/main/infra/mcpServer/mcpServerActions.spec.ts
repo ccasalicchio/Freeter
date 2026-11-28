@@ -109,11 +109,22 @@ async function waitForListening(port: number): Promise<void> {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AppObj = any;
+
 const okResponse: HttpResponse = { ok: true, status: 204, statusText: 'No Content', body: 'response-body-not-echoed' };
 
+interface SetupOptions {
+  /** reuse the storages of an earlier setup (a restart over the same data) */
+  appDataStorage?: DataStorage;
+  widgetStorages?: Record<string, DataStorage>;
+  undoMaxBytes?: number;
+}
+
 /** `applied`: allowActions as last applied over the set-mcp-config IPC (default: mirrors the saved value) */
-async function setup(mcp: Record<string, unknown> = { allowActions: true }, applied: boolean = mcp.allowActions === true) {
-  const appDataStorage = createMemoryStorage({ app: fixtureAppJson(mcp) });
+async function setup(mcp: Record<string, unknown> = { allowActions: true }, applied: boolean = mcp.allowActions === true, opts: SetupOptions = {}) {
+  const appDataStorage = opts.appDataStorage ?? createMemoryStorage({ app: fixtureAppJson(mcp) });
+  const widgetStorages: Record<string, DataStorage> = opts.widgetStorages ?? {};
   const deps = {
     decryptString: jest.fn((cipherText: string): string => cipherText === 'URLCIPHER' ? 'https://decrypted.example/hook' : 'x'),
     httpRequest: jest.fn(async (_config: HttpRequestConfig): Promise<HttpResponse> => okResponse),
@@ -123,7 +134,7 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }, appl
   };
   const server = createFreeterMcpServer({
     appDataStorage,
-    widgetDataStorageManager: createObjectManager(async id => createMemoryStorage(id === 'AI1' ? {
+    widgetDataStorageManager: createObjectManager(async id => widgetStorages[id] ??= createMemoryStorage(id === 'AI1' ? {
       alerts: JSON.stringify({ unread: 2, entries: [
         { title: 'Disk full', body: 'b', severity: 'critical', status: 'firing', at: '2026-11-28T10:00:00Z' },
         { title: 'CPU high', body: 'b', severity: 'warning', status: 'resolved', at: '2026-11-28T09:00:00Z' },
@@ -137,6 +148,7 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }, appl
     openExternalUrl: deps.openExternalUrl,
     showNotification: deps.showNotification,
     backupNow: deps.backupNow,
+    undoMaxBytes: opts.undoMaxBytes,
   });
   const port = await getFreePort();
   server.start({ enabled: true, port, token: mcpToken, allowActions: applied });
@@ -158,6 +170,13 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }, appl
     await appDataStorage.setText('app', JSON.stringify(doc));
   };
   const savedMcp = async () => JSON.parse((await appDataStorage.getText('app'))!).obj.ui.appConfig.mcp;
+  /** edits the saved state directly, as the user (through the renderer) would */
+  const editAsUser = async (edit: (obj: AppObj) => void) => {
+    const doc = JSON.parse((await appDataStorage.getText('app'))!);
+    edit(doc.obj);
+    await appDataStorage.setText('app', JSON.stringify(doc));
+  };
+  const savedObj = async (): Promise<AppObj> => JSON.parse((await appDataStorage.getText('app'))!).obj;
   const noSideEffects = () => {
     expect(deps.httpRequest).not.toHaveBeenCalled();
     expect(deps.openExternalUrl).not.toHaveBeenCalled();
@@ -165,7 +184,12 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }, appl
     expect(deps.backupNow).not.toHaveBeenCalled();
   };
   return {
-    client, deps, call, outputs, setMcp, savedMcp, noSideEffects, appDataStorage,
+    client, deps, call, outputs, setMcp, savedMcp, noSideEffects, appDataStorage, widgetStorages, editAsUser, savedObj,
+    /** stops the server without the teardown checks (a restart keeps the storages) */
+    stop: async () => {
+      await client.close();
+      server.stop();
+    },
     teardown: async () => {
       // the bearer token must never appear in any tool output
       for (const text of outputs) {
@@ -517,6 +541,145 @@ describe('MCP server: freeter_read_monitors', () => {
         expect(res.text).not.toContain(secret);
       }
       noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+const createdId = (text: string) => /\(id ([^)]+)\)/.exec(text)![1];
+const loggedText = () => logMock.mock.calls.map(c => String(c[1])).join('\n');
+
+describe('MCP server: persistent undo with a conflict guard (T013)', () => {
+  it('should survive a server restart over the same storage (app state)', async () => {
+    const first = await setup();
+    await first.call('freeter_rename_project', { projectId: 'P1', name: 'Beta' });
+    await first.call('freeter_set_theme', { themeId: 'nord' });
+    // the persisted history never holds the MCP bearer token
+    expect(await first.appDataStorage.getText('mcp-undo')).not.toContain(mcpToken);
+    await first.stop();
+
+    const second = await setup({ allowActions: true }, true, { appDataStorage: first.appDataStorage });
+    try {
+      const list = JSON.parse((await second.call('freeter_list_undo')).text);
+      expect(list.map((e: { label: string }) => e.label)).toEqual(['set theme', 'rename project']);
+      expect((await second.call('freeter_undo')).isError).toBe(false);
+      expect((await second.savedObj()).ui.appConfig.uiTheme).toBe('auto');
+      expect((await second.savedObj()).entities.projects.P1.settings.name).toBe('Beta');
+      expect((await second.savedMcp()).token).toBe(mcpToken);
+    } finally {
+      await second.teardown();
+    }
+  });
+
+  it('should survive a server restart over the same storage (widget content)', async () => {
+    const first = await setup();
+    await first.call('freeter_write_note', { widgetId: 'NOTE1', text: 'from mcp', mode: 'replace' });
+    await first.stop();
+
+    const second = await setup({ allowActions: true }, true, { appDataStorage: first.appDataStorage, widgetStorages: first.widgetStorages });
+    try {
+      expect((await second.call('freeter_undo')).isError).toBe(false);
+      expect(await second.widgetStorages.NOTE1.getText('note')).toBe('');
+    } finally {
+      await second.teardown();
+    }
+  });
+
+  it('should refuse, changing nothing, when the user changed what the undo would revert', async () => {
+    const { call, editAsUser, savedObj, teardown } = await setup();
+    try {
+      await call('freeter_set_theme', { themeId: 'nord' });
+      await editAsUser(obj => {
+        obj.ui.appConfig.uiTheme = 'dracula';
+      });
+      const res = await call('freeter_undo');
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('overwrite those newer manual edits');
+      expect(res.text).toContain('set theme');
+      expect((await savedObj()).ui.appConfig.uiTheme).toBe('dracula');
+      // the history is kept
+      expect(JSON.parse((await call('freeter_list_undo')).text)).toHaveLength(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should refuse a widget-content undo when the user edited the content since', async () => {
+    const { call, widgetStorages, teardown } = await setup();
+    try {
+      await call('freeter_write_note', { widgetId: 'NOTE1', text: 'from mcp', mode: 'replace' });
+      await widgetStorages.NOTE1.setText('note', 'from mcp, then edited by the user');
+      expect((await call('freeter_undo')).isError).toBe(true);
+      expect(await widgetStorages.NOTE1.getText('note')).toBe('from mcp, then edited by the user');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should undo when only unrelated parts changed, keeping those changes', async () => {
+    const { call, editAsUser, savedObj, teardown } = await setup();
+    try {
+      await call('freeter_set_theme', { themeId: 'nord' });
+      await editAsUser(obj => {
+        obj.entities.projects.P1.settings.name = 'Renamed by user';
+      });
+      expect((await call('freeter_undo')).isError).toBe(false);
+      const obj = await savedObj();
+      expect(obj.ui.appConfig.uiTheme).toBe('auto');
+      expect(obj.entities.projects.P1.settings.name).toBe('Renamed by user');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should not be blocked by the renderer normalizing a created widget (defaults added, keys reordered)', async () => {
+    const { call, editAsUser, savedObj, teardown } = await setup();
+    try {
+      const created = await call('freeter_create_widget', { workflowId: 'W1', type: 'webhook-button', name: 'X', settings: { url: 'https://hooks.example/new' } });
+      const id = createdId(created.text);
+      await editAsUser(obj => {
+        const w = obj.entities.widgets[id];
+        obj.entities.widgets[id] = { settings: { glyphColor: '', glyph: 'tb-bolt', body: '', method: 'POST', url: w.settings.url }, coreSettings: w.coreSettings, type: w.type, id };
+      });
+      expect((await call('freeter_undo')).isError).toBe(false);
+      expect((await savedObj()).entities.widgets[id]).toBeUndefined();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should bound the persisted history by bytes, evicting the oldest entries', async () => {
+    const maxBytes = 4000;
+    const { call, appDataStorage, teardown } = await setup({ allowActions: true }, true, { undoMaxBytes: maxBytes });
+    try {
+      for (let i = 0; i < 8; i++) {
+        await call('freeter_write_note', { widgetId: 'NOTE1', text: `${i}`.repeat(900), mode: 'replace' });
+      }
+      const persisted = (await appDataStorage.getText('mcp-undo'))!;
+      expect(Buffer.byteLength(persisted, 'utf8')).toBeLessThanOrEqual(maxBytes + 64);
+      const list = JSON.parse((await call('freeter_list_undo')).text);
+      expect(list.length).toBeGreaterThan(0);
+      expect(list.length).toBeLessThan(8);
+      // a change bigger than the whole cap (its entry holds the previous text) is not kept, and logged
+      await call('freeter_write_note', { widgetId: 'NOTE1', text: 'x'.repeat(maxBytes * 2), mode: 'replace' });
+      await call('freeter_write_note', { widgetId: 'NOTE1', text: 'small', mode: 'replace' });
+      expect(JSON.parse((await call('freeter_list_undo')).text)[0].label).toBe('replace note text');
+      expect(loggedText()).toContain('too large for the undo history');
+      expect(Buffer.byteLength((await appDataStorage.getText('mcp-undo'))!, 'utf8')).toBeLessThanOrEqual(maxBytes + 64);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should keep at most 20 entries', async () => {
+    const { call, appDataStorage, teardown } = await setup();
+    try {
+      for (let i = 0; i < 25; i++) {
+        await call('freeter_rename_project', { projectId: 'P1', name: `Name ${i}` });
+      }
+      expect(JSON.parse((await call('freeter_list_undo')).text)).toHaveLength(20);
+      expect(JSON.parse((await appDataStorage.getText('mcp-undo'))!).entries).toHaveLength(20);
     } finally {
       await teardown();
     }
