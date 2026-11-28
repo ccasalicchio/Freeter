@@ -123,6 +123,7 @@ import { createCloseCommandPaletteUseCase } from '@/application/useCases/command
 import { createOpenCommandPaletteUseCase } from '@/application/useCases/commandPalette/openCommandPalette';
 import { createOpenSponsorshipUrlUseCase } from '@/application/useCases/about/openSponsorshipUrl';
 import { createTerminalProvider } from '@/infra/terminalProvider/terminalProvider';
+import { createSnippetRunnerProvider } from '@/infra/snippetRunnerProvider/snippetRunnerProvider';
 import { createShowContextMenuUseCase } from '@/application/useCases/contextMenu/showContextMenu';
 import { createDuplicateProjectInProjectManagerUseCase } from '@/application/useCases/projectManager/duplicateProjectInProjectManager';
 import { createCloneWidgetSubCase } from '@/application/useCases/widget/subs/cloneWidget';
@@ -299,12 +300,14 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     copyWidgetDataStorage
   )
   const terminalProvider = createTerminalProvider();
+  const snippetRunnerProvider = createSnippetRunnerProvider();
   const getWidgetApiUseCase = createGetWidgetApiUseCase({
     clipboardProvider,
     processProvider,
     shellProvider,
     widgetDataStorageManager,
     terminalProvider,
+    snippetRunnerProvider,
     getWidgetsInCurrentWorkflowUseCase,
     safeStorageProvider,
     httpProvider: createHttpProvider(),

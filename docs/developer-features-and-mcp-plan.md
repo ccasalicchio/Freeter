@@ -19,7 +19,19 @@ Ranked by usefulness-per-effort given Freeter's existing widget architecture:
 5. **Port/process watcher** — which dev servers are listening (netstat via main).
    Effort: S.
 6. **Snippet runner** — code-snippet widget gains "run" (pipes to configured
-   interpreter via commander infra). Effort: S.
+   interpreter via commander infra). Effort: S. **Done (T017):** a Run
+   action-bar button writes the code to a random temp file in an app-owned
+   per-user dir and runs `<interpreter> <file>` in a terminal window through
+   the Commander `execCmdLinesInTerminal` infra (the code never enters a
+   command line; on Windows/Linux only the bare file name does, the dir goes
+   as the spawn cwd; on macOS the path is single-quoted). New `interpreter`
+   setting (empty = per-language default: node, python/python3, bash,
+   `powershell -NoProfile -ExecutionPolicy RemoteSigned -File`, `go run`, java; no
+   default for typescript/rust/csharp/sql/data languages, so Run is disabled
+   with a hint). Temp files are swept at app start and on each run (older
+   than 1 h). MCP can't run snippets or set the interpreter, and MCP-written
+   code shows an indicator plus a confirmation before Run (see
+   docs/mcp-actions-plan.md, "Code Snippet Run").
 7. **Cron/reminder widget** — lightweight scheduled reminders with desktop
    notifications. Effort: S.
 8. **Clipboard-history search** — existing widget + the new find-in-page already

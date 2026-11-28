@@ -17,6 +17,7 @@ import { PluginManifest } from '@common/base/plugin';
 import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { ExecFileResult } from '@common/base/exec';
+import { RunSnippetResult } from '@common/base/snippetRunner';
 import { MessageBoxConfig, MessageBoxResult, OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig, SaveDialogResult, SaveFileDialogConfig } from '@common/base/dialog';
 import { FsListDirResult } from '@common/base/fsEntries';
 
@@ -149,6 +150,16 @@ export type IpcShowBrowserWindowRes = void;
 export const ipcExecCmdLinesInTerminalChannel = makeIpcChannelName('exec-cmd-lines-in-terminal');
 export type IpcExecCmdLinesInTerminalArgs = [cmdLines: ReadonlyArray<string>, cwd?: string];
 export type IpcExecCmdLinesInTerminalRes = void;
+
+/** Code Snippet "Run": write the code to a temp file and run it with the interpreter in a terminal window. */
+export const ipcRunSnippetInTerminalChannel = makeIpcChannelName('run-snippet-in-terminal');
+export type IpcRunSnippetInTerminalArgs = [code: string, language: string, interpreter: string];
+export type IpcRunSnippetInTerminalRes = RunSnippetResult;
+
+/** Code Snippet "Run": whether this exact code of the widget was written over MCP (B007 record). */
+export const ipcIsSnippetCodeMcpWrittenChannel = makeIpcChannelName('is-snippet-code-mcp-written');
+export type IpcIsSnippetCodeMcpWrittenArgs = [widgetId: string, code: string];
+export type IpcIsSnippetCodeMcpWrittenRes = boolean;
 
 export const ipcSafeStorageEncryptChannel = makeIpcChannelName('safe-storage-encrypt');
 export type IpcSafeStorageEncryptArgs = [plainText: string];

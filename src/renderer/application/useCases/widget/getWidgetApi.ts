@@ -11,6 +11,8 @@ import { EntityId } from '@/base/entity';
 import { WidgetApiExposeApiHandler, WidgetApiModuleName, WidgetApiSetContextMenuFactoryHandler, WidgetApiUpdateActionBarHandler, createWidgetApiFactory } from '@/base/widgetApi';
 import { ObjectManager } from '@common/base/objectManager';
 import { TerminalProvider } from '@/application/interfaces/terminalProvider';
+import { SnippetRunnerProvider } from '@/application/interfaces/snippetRunnerProvider';
+import { getDefaultSnippetInterpreter } from '@common/base/snippetRunner';
 import { GetWidgetsInCurrentWorkflowUseCase } from '@/application/useCases/widget/widgetApiWidgets/getWidgetsInCurrentWorkflow';
 
 import { SafeStorageRenderer } from '@/infra/safeStorageProvider/safeStorageProvider';
@@ -24,6 +26,7 @@ interface Deps {
   processProvider: ProcessProvider;
   shellProvider: ShellProvider;
   terminalProvider: TerminalProvider;
+  snippetRunnerProvider: SnippetRunnerProvider;
   getWidgetsInCurrentWorkflowUseCase: GetWidgetsInCurrentWorkflowUseCase;
   safeStorageProvider: SafeStorageRenderer;
   httpProvider: HttpProvider;
@@ -39,6 +42,7 @@ function _createWidgetApiFactory({
   shellProvider,
   widgetDataStorageManager,
   terminalProvider,
+  snippetRunnerProvider,
   getWidgetsInCurrentWorkflowUseCase,
   safeStorageProvider,
 }: Deps, forPreview: boolean) {
@@ -95,6 +99,13 @@ function _createWidgetApiFactory({
       }),
       terminal: () => ({
         execCmdLines: (cmdLines, cwd) => terminalProvider.execCmdLines(cmdLines, cwd)
+      }),
+      snippetRunner: (widgetId) => ({
+        getDefaultInterpreter: (language) => getDefaultSnippetInterpreter(language, processProvider.getProcessInfo().os.name),
+        run: (code, language, interpreter) => forPreview
+          ? Promise.resolve({ ok: false, error: 'Not available in the preview.' })
+          : snippetRunnerProvider.runSnippet(code, language, interpreter),
+        isCodeWrittenByMcp: (code) => snippetRunnerProvider.isCodeWrittenByMcp(widgetId, code)
       }),
       widgets: () => ({
         getWidgetsInCurrentWorkflow: (widgetTypeId) => getWidgetsInCurrentWorkflowUseCase(widgetTypeId)

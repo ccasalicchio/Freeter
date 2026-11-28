@@ -82,3 +82,27 @@
   color: var(--freeter-mutedText);
   font-style: italic;
 }
+
+.run-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: #313244;
+  color: #f9e2af;
+
+  button {
+    font-size: 12px;
+  }
+}
+
+.run-banner-warn {
+  background: #45372a;
+}
+
+.run-banner-error {
+  color: #f38ba8;
+}

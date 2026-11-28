@@ -16,6 +16,7 @@ import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { FsListDirResult } from '@common/base/fsEntries';
 import { ExecFileResult } from '@common/base/exec';
 import { OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig } from '@common/base/dialog';
+import { RunSnippetResult } from '@common/base/snippetRunner';
 
 /**
  * Common API methods available to all widgets.
@@ -91,6 +92,18 @@ interface WidgetApiModules {
   };
   readonly terminal: {
     execCmdLines: (cmdLines: ReadonlyArray<string>, cwd?: string) => void;
+  }
+  /** Code Snippet "Run": runs code through an interpreter in an OS terminal window. */
+  readonly snippetRunner: {
+    /** the default interpreter command of a language on this OS, or undefined when there is none */
+    getDefaultInterpreter: (language: string) => string | undefined;
+    /**
+     * Writes `code` to a temp file and runs `<interpreter> <file>` in a
+     * terminal window; `interpreter` '' means the language default.
+     */
+    run: (code: string, language: string, interpreter: string) => Promise<RunSnippetResult>;
+    /** whether this exact code of the widget was last written by an AI client over MCP (true when unsure) */
+    isCodeWrittenByMcp: (code: string) => Promise<boolean>;
   }
   readonly widgets: {
     getWidgetsInCurrentWorkflow<T extends object>(widgetTypeId: string): ReadonlyArray<WidgetApiWidget<T>>;
