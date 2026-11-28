@@ -96,9 +96,13 @@ async function setup(encryptString = jest.fn((plainText: string) => `CIPHER(${pl
     appDataStorage,
     widgetDataStorageManager: createObjectManager(async () => createMemoryStorage(), async () => true),
     reloadRenderer: jest.fn(),
-    safeStorageProvider: { encryptString },
+    safeStorageProvider: { encryptString, decryptString: jest.fn() },
     appVersion: '3.0.0-test',
     dataDir: '/data/freeter-data',
+    httpRequest: jest.fn(),
+    openExternalUrl: jest.fn(),
+    showNotification: jest.fn(),
+    backupNow: jest.fn(),
   });
   const port = await getFreePort();
   server.start({ enabled: true, port, token: mcpToken });

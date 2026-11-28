@@ -1,0 +1,461 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+import net from 'node:net';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { DataStorage } from '@common/application/interfaces/dataStorage';
+import { createObjectManager } from '@common/base/objectManager';
+import { HttpRequestConfig, HttpResponse } from '@common/base/http';
+import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
+import { logToFile } from '@/infra/logger/fileLog';
+import { vi } from 'vitest';
+
+// mcpServer pulls in desktop notifications (electron), not needed here
+vi.mock('electron', () => ({ Notification: { isSupported: () => false } }));
+vi.mock('@/infra/logger/fileLog', () => ({ logToFile: vi.fn() }));
+
+const mcpToken = 'test-mcp-token-5f1c';
+const powershellPath = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+function createMemoryStorage(initial: Record<string, string> = {}): DataStorage {
+  const items: Record<string, string> = { ...initial };
+  return {
+    getText: async key => items[key],
+    setText: async (key, text) => {
+      items[key] = text;
+    },
+    deleteItem: async key => {
+      delete items[key];
+    },
+    clear: async () => {
+      for (const key of Object.keys(items)) {
+        delete items[key];
+      }
+    },
+    getKeys: async () => Object.keys(items),
+  }
+}
+
+function fixtureAppJson(mcp: Record<string, unknown>) {
+  return JSON.stringify({
+    ver: 2,
+    obj: {
+      entities: {
+        projects: { P1: { id: 'P1', settings: { name: 'Alpha' }, workflowIds: ['W1'], currentWorkflowId: 'W1' } },
+        workflows: { W1: { id: 'W1', settings: { name: 'Main' }, layout: [] } },
+        widgets: {
+          WH1: { id: 'WH1', type: 'webhook-button', coreSettings: { name: 'Deploy' }, settings: { url: 'https://hooks.example/secret-path', method: 'POST', body: '{"deploy":true}' } },
+          WHGET: { id: 'WHGET', type: 'webhook-button', coreSettings: { name: 'Ping' }, settings: { url: 'https://hooks.example/ping', method: 'GET', body: 'ignored' } },
+          WHENC: { id: 'WHENC', type: 'webhook-button', coreSettings: { name: 'Enc' }, settings: { url: 'enc:v1:URLCIPHER', method: 'PUT', body: '' } },
+          WHFILE: { id: 'WHFILE', type: 'webhook-button', coreSettings: { name: 'File' }, settings: { url: 'file:///etc/passwd', method: 'POST', body: '' } },
+          WHEMPTY: { id: 'WHEMPTY', type: 'webhook-button', coreSettings: { name: 'Empty' }, settings: { url: '', method: 'POST', body: '' } },
+          LO1: {
+            id: 'LO1', type: 'link-opener', coreSettings: { name: 'Links' },
+            settings: { urls: ['https://a.example/', '', 'b.example', 'file:///C:/Windows/win.ini', 'ms-settings:privacy'], browserPath: powershellPath }
+          },
+          PV1: { id: 'PV1', type: 'password-vault', coreSettings: { name: 'Vault' }, settings: { url: 'https://vault.example' } },
+          NOTE1: { id: 'NOTE1', type: 'note', coreSettings: { name: 'Note' }, settings: { url: 'https://note.example' } },
+        },
+      },
+      ui: {
+        projectSwitcher: { projectIds: ['P1'], currentProjectId: 'P1' },
+        appConfig: { uiTheme: 'auto', mcp: { enabled: true, port: 39587, token: mcpToken, ...mcp } }
+      }
+    }
+  });
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as net.AddressInfo;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForListening(port: number): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const ok = await new Promise<boolean>(resolve => {
+      const sock = net.connect(port, '127.0.0.1');
+      sock.once('connect', () => {
+        sock.destroy();
+        resolve(true);
+      });
+      sock.once('error', () => resolve(false));
+    });
+    if (ok) {
+      return;
+    }
+    if (attempt >= 100) {
+      throw new Error(`MCP test server did not start listening on port ${port}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+
+const okResponse: HttpResponse = { ok: true, status: 204, statusText: 'No Content', body: 'response-body-not-echoed' };
+
+async function setup(mcp: Record<string, unknown> = { allowActions: true }) {
+  const appDataStorage = createMemoryStorage({ app: fixtureAppJson(mcp) });
+  const deps = {
+    decryptString: jest.fn((cipherText: string): string => cipherText === 'URLCIPHER' ? 'https://decrypted.example/hook' : 'x'),
+    httpRequest: jest.fn(async (_config: HttpRequestConfig): Promise<HttpResponse> => okResponse),
+    openExternalUrl: jest.fn(async (_url: string) => undefined),
+    showNotification: jest.fn((_title: string, _body: string) => undefined),
+    backupNow: jest.fn(async () => ({ written: true as const, fileName: 'freeter-backup-2026-11-28.json' })),
+  };
+  const server = createFreeterMcpServer({
+    appDataStorage,
+    widgetDataStorageManager: createObjectManager(async () => createMemoryStorage(), async () => true),
+    reloadRenderer: jest.fn(),
+    safeStorageProvider: { encryptString: jest.fn((t: string) => `CIPHER(${t})`), decryptString: deps.decryptString },
+    appVersion: '3.0.0-test',
+    dataDir: '/data/freeter-data',
+    httpRequest: deps.httpRequest,
+    openExternalUrl: deps.openExternalUrl,
+    showNotification: deps.showNotification,
+    backupNow: deps.backupNow,
+  });
+  const port = await getFreePort();
+  server.start({ enabled: true, port, token: mcpToken });
+  await waitForListening(port);
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${mcpToken}` } }
+  }));
+  const outputs: string[] = [];
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await client.callTool({ name, arguments: args });
+    const text = (res.content as { text: string }[]).map(c => c.text).join('\n');
+    outputs.push(text);
+    return { isError: !!res.isError, text };
+  };
+  const setMcp = async (patch: Record<string, unknown>) => {
+    const doc = JSON.parse((await appDataStorage.getText('app'))!);
+    doc.obj.ui.appConfig.mcp = { ...doc.obj.ui.appConfig.mcp, ...patch };
+    await appDataStorage.setText('app', JSON.stringify(doc));
+  };
+  const savedMcp = async () => JSON.parse((await appDataStorage.getText('app'))!).obj.ui.appConfig.mcp;
+  const noSideEffects = () => {
+    expect(deps.httpRequest).not.toHaveBeenCalled();
+    expect(deps.openExternalUrl).not.toHaveBeenCalled();
+    expect(deps.showNotification).not.toHaveBeenCalled();
+    expect(deps.backupNow).not.toHaveBeenCalled();
+  };
+  return {
+    client, deps, call, outputs, setMcp, savedMcp, noSideEffects,
+    teardown: async () => {
+      // the bearer token must never appear in any tool output
+      for (const text of outputs) {
+        expect(text).not.toContain(mcpToken);
+      }
+      await client.close();
+      server.stop();
+    }
+  };
+}
+
+const actionCalls: [string, Record<string, unknown>][] = [
+  ['freeter_trigger_webhook', { widgetId: 'WH1' }],
+  ['freeter_open_link', { widgetId: 'LO1' }],
+  ['freeter_show_notification', { title: 'Hi', body: 'There' }],
+  ['freeter_backup_now', {}],
+];
+
+const logMock = logToFile as unknown as jest.Mock;
+
+beforeEach(() => {
+  logMock.mockClear();
+});
+
+describe('MCP server: action tools gate (Settings > AI "Allow AI to trigger actions")', () => {
+  it.each([
+    ['missing', {}],
+    ['false', { allowActions: false }],
+    ['the string "true"', { allowActions: 'true' }],
+  ])('every action tool should refuse, and do nothing, when the toggle is %s', async (_name, mcp) => {
+    const { call, noSideEffects, teardown } = await setup(mcp);
+    try {
+      for (const [name, args] of actionCalls) {
+        const res = await call(name, args);
+        expect(res.isError).toBe(true);
+        expect(res.text).toContain('Allow AI to trigger actions');
+        expect(res.text).toContain('Settings > AI');
+      }
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should read the toggle from the saved state on every call (no restart)', async () => {
+    const { call, deps, setMcp, teardown } = await setup({ allowActions: false });
+    try {
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect(deps.httpRequest).not.toHaveBeenCalled();
+
+      await setMcp({ allowActions: true });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+
+      await setMcp({ allowActions: false });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('freeter_undo should not turn the toggle back on', async () => {
+    const { call, deps, setMcp, savedMcp, teardown } = await setup({ allowActions: true });
+    try {
+      // a mutation while actions are on pushes a snapshot holding allowActions: true
+      expect((await call('freeter_set_theme', { themeId: 'nord' })).isError).toBe(false);
+      await setMcp({ allowActions: false });
+
+      expect((await call('freeter_undo')).isError).toBe(false);
+
+      expect((await savedMcp()).allowActions).toBe(false);
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
+      expect(deps.httpRequest).not.toHaveBeenCalled();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should log refused calls with the tool name and widget id', async () => {
+    const { call, teardown } = await setup({ allowActions: false });
+    try {
+      await call('freeter_trigger_webhook', { widgetId: 'WH1' });
+      expect(logMock).toHaveBeenCalledWith('info', 'mcp action freeter_trigger_webhook widget="WH1": refused (actions are off)');
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: no action tool takes a URL, command or header', () => {
+  it('the action and monitor tools should accept only ids, an index and toast texts', async () => {
+    const { client, teardown } = await setup();
+    try {
+      const { tools } = await client.listTools();
+      const allowed: Record<string, string[]> = {
+        freeter_trigger_webhook: ['widgetId'],
+        freeter_open_link: ['widgetId', 'urlIndex'],
+        freeter_show_notification: ['title', 'body'],
+        freeter_backup_now: [],
+      };
+      for (const [name, props] of Object.entries(allowed)) {
+        const tool = tools.find(t => t.name === name);
+        expect(tool).toBeDefined();
+        expect(Object.keys(tool!.inputSchema.properties ?? {}).sort()).toEqual([...props].sort());
+      }
+      // and nothing named like a URL/command/header anywhere in their schemas
+      for (const name of Object.keys(allowed)) {
+        const schema = JSON.stringify(tools.find(t => t.name === name)!.inputSchema.properties ?? {});
+        expect(schema).not.toMatch(/"(url|urls|command|cmd|cmdLines|header|headers|browserPath|method|body_?url)"\s*:/i);
+      }
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: freeter_trigger_webhook', () => {
+  it('should send the saved request exactly as the widget does, ignoring extra input', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WH1', url: 'http://evil.example/', headers: { X: '1' }, method: 'DELETE' });
+      expect(res.isError).toBe(false);
+      expect(res.text).toBe('Webhook fired: HTTP 204 No Content.');
+      expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+      expect(deps.httpRequest).toHaveBeenCalledWith({
+        url: 'https://hooks.example/secret-path',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"deploy":true}',
+      });
+      // neither the (bearer-equivalent) URL nor the response body is echoed or logged
+      expect(res.text).not.toContain('hooks.example');
+      expect(res.text).not.toContain('response-body');
+      const logged = logMock.mock.calls.map(c => String(c[1])).join('\n');
+      expect(logged).toContain('mcp action freeter_trigger_webhook widget="WH1": sent, HTTP 204');
+      expect(logged).not.toContain('hooks.example');
+      expect(logged).not.toContain('deploy');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should send a GET without body or Content-Type', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      await call('freeter_trigger_webhook', { widgetId: 'WHGET' });
+      expect(deps.httpRequest).toHaveBeenCalledWith({ url: 'https://hooks.example/ping', method: 'GET', headers: undefined, body: undefined });
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should decrypt an enc:v1: setting via safeStorage, without echoing or logging it', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WHENC' });
+      expect(res.isError).toBe(false);
+      expect(deps.decryptString).toHaveBeenCalledWith('URLCIPHER');
+      expect(deps.httpRequest).toHaveBeenCalledWith({ url: 'https://decrypted.example/hook', method: 'PUT', headers: undefined, body: undefined });
+      expect(res.text).not.toContain('decrypted.example');
+      expect(logMock.mock.calls.map(c => String(c[1])).join('\n')).not.toContain('decrypted.example');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should fail closed (send nothing) when decryption fails', async () => {
+    const { call, deps, teardown } = await setup();
+    deps.decryptString.mockImplementation(() => {
+      throw new Error('keychain locked');
+    });
+    try {
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WHENC' });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('could not be decrypted');
+      expect(deps.httpRequest).not.toHaveBeenCalled();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it.each([
+    ['a non-http(s) saved URL', 'WHFILE'],
+    ['no saved URL', 'WHEMPTY'],
+    ['an unknown id', 'NOPE'],
+    ['another widget type', 'LO1'],
+    ['a password-vault widget', 'PV1'],
+  ])('should refuse %s and send nothing', async (_name, widgetId) => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      expect((await call('freeter_trigger_webhook', { widgetId })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should report a failed request without the URL', async () => {
+    const { call, deps, teardown } = await setup();
+    deps.httpRequest.mockResolvedValue({ ok: false, status: 0, statusText: '', body: '', error: 'connect ECONNREFUSED hooks.example' });
+    try {
+      const res = await call('freeter_trigger_webhook', { widgetId: 'WH1' });
+      expect(res.isError).toBe(true);
+      expect(res.text).toBe('The webhook request failed (network error or timeout).');
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: freeter_open_link', () => {
+  it('should open only the saved http(s) URLs, in the default browser, never via the widget\'s browserPath', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      const res = await call('freeter_open_link', { widgetId: 'LO1', url: 'https://evil.example/' });
+      expect(res.isError).toBe(false);
+      expect(deps.openExternalUrl.mock.calls).toEqual([['https://a.example/'], ['https://b.example']]);
+      expect(res.text).toContain('skipped 2 non-http(s)');
+      expect(JSON.stringify(deps.openExternalUrl.mock.calls)).not.toContain('powershell');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should open one URL by index over the non-empty URLs', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      expect((await call('freeter_open_link', { widgetId: 'LO1', urlIndex: 1 })).isError).toBe(false);
+      expect(deps.openExternalUrl.mock.calls).toEqual([['https://b.example']]);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it.each([
+    ['a file: URL', { widgetId: 'LO1', urlIndex: 2 }],
+    ['an ms-settings: URL', { widgetId: 'LO1', urlIndex: 3 }],
+    ['an out-of-range index', { widgetId: 'LO1', urlIndex: 99 }],
+    ['an unknown id', { widgetId: 'NOPE' }],
+    ['another widget type', { widgetId: 'NOTE1' }],
+    ['a password-vault widget', { widgetId: 'PV1' }],
+  ])('should refuse %s and open nothing', async (_name, args) => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      expect((await call('freeter_open_link', args)).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: freeter_show_notification', () => {
+  it('should show a toast with capped, control-character-free texts', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      const res = await call('freeter_show_notification', { title: `T\u0007${'x'.repeat(300)}`, body: 'b'.repeat(2000) });
+      expect(res.isError).toBe(false);
+      expect(deps.showNotification).toHaveBeenCalledTimes(1);
+      const [title, body] = deps.showNotification.mock.calls[0];
+      expect(title.length).toBe(100);
+      expect(title.startsWith('Tx')).toBe(true);
+      expect(body.length).toBe(500);
+      // texts are logged by length only
+      const logged = logMock.mock.calls.map(c => String(c[1])).join('\n');
+      expect(logged).toContain('mcp action freeter_show_notification: shown (title 100 chars, body 500 chars)');
+      expect(logged).not.toContain('bbbb');
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should refuse an empty notification', async () => {
+    const { call, noSideEffects, teardown } = await setup();
+    try {
+      expect((await call('freeter_show_notification', { title: ' ', body: '' })).isError).toBe(true);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+});
+
+describe('MCP server: freeter_backup_now', () => {
+  it('should run the backup routine and report the file name', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      const res = await call('freeter_backup_now');
+      expect(res.isError).toBe(false);
+      expect(res.text).toBe('Backup written: freeter-backup-2026-11-28.json');
+      expect(deps.backupNow).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should explain a missing backup folder', async () => {
+    const { call, deps, teardown } = await setup();
+    deps.backupNow.mockResolvedValue({ written: false, reason: 'no-folder' } as never);
+    try {
+      const res = await call('freeter_backup_now');
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('No backup folder is configured');
+    } finally {
+      await teardown();
+    }
+  });
+});

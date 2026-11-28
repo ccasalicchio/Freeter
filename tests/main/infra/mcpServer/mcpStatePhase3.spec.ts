@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { actionsAllowed, AppStateDoc, maskWidgetSettings, withCurrentMcpConfig } from '@/infra/mcpServer/mcpState';
+import { actionsAllowed, AppStateDoc, buildWebhookRequest, cleanNotificationText, maskWidgetSettings, selectLinkOpenerUrls, withCurrentMcpConfig } from '@/infra/mcpServer/mcpState';
 
 describe('maskWidgetSettings', () => {
   it('should mask legacy plaintext of a declared secret key that has no secret-looking name (json-stat headersJson)', () => {
@@ -91,5 +91,67 @@ describe('withCurrentMcpConfig', () => {
 
   it('should return an unparsable snapshot unchanged', () => {
     expect(withCurrentMcpConfig('{bad', doc({}))).toBe('{bad');
+  });
+});
+
+describe('buildWebhookRequest', () => {
+  const noDecrypt = (_c: string): string => {
+    throw new Error('should not decrypt');
+  };
+
+  it('should mirror the widget: POST with JSON body', () => {
+    expect(buildWebhookRequest({ url: 'https://h.example/x', method: 'POST', body: '{}' }, noDecrypt)).toEqual({
+      request: { url: 'https://h.example/x', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+    });
+  });
+
+  it('should default an unknown method to POST and send no body for GET', () => {
+    expect(buildWebhookRequest({ url: 'https://h.example/x', method: 'DELETE' }, noDecrypt)).toEqual({
+      request: { url: 'https://h.example/x', method: 'POST', headers: undefined, body: undefined }
+    });
+    expect(buildWebhookRequest({ url: 'https://h.example/x', method: 'GET', body: 'b' }, noDecrypt)).toEqual({
+      request: { url: 'https://h.example/x', method: 'GET', headers: undefined, body: undefined }
+    });
+  });
+
+  it('should decrypt enc:v1: values and fail closed', () => {
+    expect(buildWebhookRequest({ url: 'enc:v1:C', method: 'PUT', body: 'enc:v1:B' }, c => c === 'C' ? 'https://d.example' : '{"b":1}')).toEqual({
+      request: { url: 'https://d.example', method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"b":1}' }
+    });
+    expect(buildWebhookRequest({ url: 'enc:v1:C' }, noDecrypt)).toEqual({ error: 'decrypt-failed' });
+  });
+
+  it.each(['file:///etc/passwd', 'javascript:alert(1)', 'ftp://h.example', 'not a url'])('should refuse %s', url => {
+    expect(buildWebhookRequest({ url }, noDecrypt)).toEqual({ error: 'invalid-url' });
+  });
+
+  it('should report a missing URL', () => {
+    expect(buildWebhookRequest({}, noDecrypt)).toEqual({ error: 'not-configured' });
+  });
+});
+
+describe('selectLinkOpenerUrls', () => {
+  const settings = { urls: ['https://a.example', '', 'b.example', 'file:///C:/x', 'ms-msdt:/id', 'javascript:alert(1)'] };
+
+  it('should select the non-empty http(s) URLs, adding https:// like the shell use case', () => {
+    expect(selectLinkOpenerUrls(settings)).toEqual({ open: ['https://a.example', 'https://b.example'], refused: 3 });
+  });
+
+  it('should index over the non-empty URLs', () => {
+    expect(selectLinkOpenerUrls(settings, 1)).toEqual({ open: ['https://b.example'], refused: 0 });
+    expect(selectLinkOpenerUrls(settings, 2)).toEqual({ open: [], refused: 1 });
+    expect(selectLinkOpenerUrls(settings, 5)).toEqual({ error: 'bad-index', count: 5 });
+  });
+
+  it('should report no URLs', () => {
+    expect(selectLinkOpenerUrls({ urls: [''] })).toEqual({ error: 'not-configured', count: 0 });
+    expect(selectLinkOpenerUrls({})).toEqual({ error: 'not-configured', count: 0 });
+  });
+});
+
+describe('cleanNotificationText', () => {
+  it('should strip control characters and truncate', () => {
+    expect(cleanNotificationText(' a\u0000b\u001Bc ', 10)).toBe('abc');
+    expect(cleanNotificationText('abcdef', 4)).toBe('abc…');
   });
 });

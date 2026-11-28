@@ -8,7 +8,9 @@
  * MCP server tools. Kept SDK-free so they are unit-testable.
  */
 
-import { isEncryptedSecret, needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
+import { fromEncryptedSecret, isEncryptedSecret, needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
+import { sanitizeUrl } from '@common/helpers/sanitizeUrl';
+import { HttpRequestConfig } from '@common/base/http';
 import { exportOnlyBlankedSettingsByWidgetType, secretSettingsByWidgetType } from '@/base/secretSettings';
 
 interface EntityBase { id: string }
@@ -118,6 +120,111 @@ export function withCurrentMcpConfig(snapshotJson: string, currentJson: string |
     }
   }
   return JSON.stringify(snapshot);
+}
+
+/** true for absolute http: / https: URLs */
+export function isHttpUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Decrypts a stored `enc:v1:` setting value; other values pass through.
+ * Throws when decryption fails (callers fail closed).
+ */
+function decryptIfEncrypted(value: string, decrypt: (cipherText: string) => string): string {
+  return isEncryptedSecret(value) ? decrypt(fromEncryptedSecret(value)) : value;
+}
+
+/**
+ * Builds the request a webhook-button widget sends when clicked, from its
+ * SAVED settings only (mirrors src/renderer/widgets/webhook-button: settings
+ * normalization in settings.tsx createSettingsState, request in widget.tsx):
+ * method GET/PUT, anything else POST; the body and its JSON Content-Type are
+ * sent only for a non-GET method with a non-empty body. `enc:v1:` values (the
+ * widget declares no secret settings today, but a value may be encrypted) are
+ * decrypted; failure -> 'decrypt-failed' (nothing is sent). Only http(s) URLs.
+ */
+export function buildWebhookRequest(
+  settings: Record<string, unknown>,
+  decrypt: (cipherText: string) => string
+): { request: HttpRequestConfig } | { error: 'not-configured' | 'decrypt-failed' | 'invalid-url' } {
+  let url = typeof settings.url === 'string' ? settings.url : '';
+  const method = settings.method === 'GET' || settings.method === 'PUT' ? settings.method : 'POST';
+  let body = typeof settings.body === 'string' ? settings.body : '';
+  try {
+    url = decryptIfEncrypted(url, decrypt);
+    body = decryptIfEncrypted(body, decrypt);
+  } catch {
+    return { error: 'decrypt-failed' };
+  }
+  if (!url) {
+    return { error: 'not-configured' };
+  }
+  if (!isHttpUrl(url)) {
+    return { error: 'invalid-url' };
+  }
+  return {
+    request: {
+      url,
+      method,
+      headers: body && method !== 'GET' ? { 'Content-Type': 'application/json' } : undefined,
+      body: method !== 'GET' && body ? body : undefined,
+    }
+  };
+}
+
+/**
+ * The URLs a link-opener widget opens, from its SAVED settings (mirrors
+ * src/renderer/widgets/link-opener: empty entries are skipped, and each URL is
+ * normalized like the main-process openExternalUrl use case does, adding
+ * https:// when it has no scheme). With `urlIndex` (0-based, over the
+ * non-empty URLs) only that one is selected. URLs that are not http(s) after
+ * normalization (file:, javascript:, ms-settings:, ...) are returned as
+ * `refused` and must not be opened.
+ */
+export function selectLinkOpenerUrls(
+  settings: Record<string, unknown>,
+  urlIndex?: number
+): { open: string[]; refused: number } | { error: 'not-configured' | 'bad-index'; count: number } {
+  const urls = (Array.isArray(settings.urls) ? settings.urls : [])
+    .filter((url): url is string => typeof url === 'string' && url !== '');
+  if (urls.length === 0) {
+    return { error: 'not-configured', count: 0 };
+  }
+  let selected = urls;
+  if (urlIndex !== undefined) {
+    if (!Number.isInteger(urlIndex) || urlIndex < 0 || urlIndex >= urls.length) {
+      return { error: 'bad-index', count: urls.length };
+    }
+    selected = [urls[urlIndex]];
+  }
+  const open: string[] = [];
+  let refused = 0;
+  for (const url of selected) {
+    const sanitized = sanitizeUrl(url);
+    if (sanitized && isHttpUrl(sanitized)) {
+      open.push(sanitized);
+    } else {
+      refused++;
+    }
+  }
+  return { open, refused };
+}
+
+/** caps for freeter_show_notification (title / body characters) */
+export const maxNotificationTitleChars = 100;
+export const maxNotificationBodyChars = 500;
+
+/** strips control characters and truncates a toast text to max characters */
+export function cleanNotificationText(text: string, max: number): string {
+  // eslint-disable-next-line no-control-regex
+  const cleaned = text.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim();
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
 }
 
 /** value shown in place of a secret setting */

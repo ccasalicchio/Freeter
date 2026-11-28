@@ -25,7 +25,16 @@ export interface AutoBackup {
   stop: () => void;
   /** returns true if an on-close backup was written */
   runOnCloseIfEnabled: () => Promise<boolean>;
+  /**
+   * writes a backup now into the configured backup folder, whether or not
+   * scheduled backups are enabled (used by the MCP freeter_backup_now tool)
+   */
+  runNow: () => Promise<RunNowResult>;
 }
+
+export type RunNowResult =
+  | { written: true; fileName: string }
+  | { written: false; reason: 'no-folder' | 'no-state' | 'failed' };
 
 export function createAutoBackup(
   appDataStorage: DataStorage,
@@ -49,16 +58,18 @@ export function createAutoBackup(
     }
   }
 
-  async function writeBackup(folder: string): Promise<void> {
+  /** returns the written file name, or null when there is no state to back up */
+  async function writeBackup(folder: string): Promise<string | null> {
     const backup = await buildProfileBackup(appDataStorage, widgetDataStorageManager);
     if (!backup) {
-      return;
+      return null;
     }
     await fs.mkdir(folder, { recursive: true });
     const name = `freeter-backup-${new Date().toISOString().slice(0, 10)}.json`;
     await fs.writeFile(join(folder, name), JSON.stringify(backup, null, 2), 'utf-8');
     await fs.writeFile(join(folder, markerFile), new Date().toISOString(), 'utf-8');
     logToFile('info', `auto-backup written: ${name}`);
+    return name;
   }
 
   async function isDue(folder: string): Promise<boolean> {
@@ -106,6 +117,19 @@ export function createAutoBackup(
         logToFile('warn', `on-close backup failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       return false;
+    },
+    runNow: async () => {
+      try {
+        const cfg = await readConfig();
+        if (!cfg?.folder) {
+          return { written: false, reason: 'no-folder' };
+        }
+        const fileName = await writeBackup(cfg.folder);
+        return fileName ? { written: true, fileName } : { written: false, reason: 'no-state' };
+      } catch (err) {
+        logToFile('warn', `on-demand backup failed: ${err instanceof Error ? err.message : String(err)}`);
+        return { written: false, reason: 'failed' };
+      }
     }
   }
 }
