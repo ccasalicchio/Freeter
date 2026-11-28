@@ -9,6 +9,7 @@
  */
 
 import { needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
+import { secretSettingsByWidgetType } from '@/base/secretSettings';
 
 interface EntityBase { id: string }
 interface ProjectEntity extends EntityBase {
@@ -45,21 +46,8 @@ export interface AppStateDoc {
   };
 }
 
-/**
- * Secret settings keys per widget type: a copy of the renderer widget types'
- * `secretSettings` (src/renderer/widgets/<type>/index.ts) — keep in sync.
- * Values of these keys are stored as OS-keychain ciphertext (`enc:v1:…`).
- * NOTE: alert-inbox's `token` is deliberately absent: it is a generated
- * ingest secret matched in plaintext by findWidgetByIngestToken.
- */
-export const secretSettingsByWidgetType: Readonly<Record<string, readonly string[]>> = {
-  'github-ci': ['token'],
-  'github-prs': ['token'],
-  'grafana-alerts': ['token'],
-  'grafana-panel': ['token'],
-  'prometheus-stat': ['password', 'token'],
-  'json-stat': ['password', 'token'],
-};
+// the widget type -> secret keys map lives in main/base (also used by profile export)
+export { secretSettingsByWidgetType };
 
 /**
  * Returns a copy of a settings object/patch with the widget type's secret keys

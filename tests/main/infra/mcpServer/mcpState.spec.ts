@@ -402,7 +402,7 @@ describe('secret widget settings', () => {
       'grafana-alerts': ['token'],
       'grafana-panel': ['token'],
       'prometheus-stat': ['password', 'token'],
-      'json-stat': ['password', 'token'],
+      'json-stat': ['password', 'token', 'headersJson'],
     });
     expect(secretSettingsByWidgetType['alert-inbox']).toBeUndefined();
   })
