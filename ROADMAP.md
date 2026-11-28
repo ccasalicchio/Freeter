@@ -51,14 +51,22 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Settings → Shortcuts tab (customizable project/workflow/edit-mode bindings)
 - Settings → AI tab: **Freeter MCP server** (streamable-HTTP, bearer-token)
   with optional WSL/network access (binds 0.0.0.0; loopback-only by
-  default) — verified end-to-end from Claude Code in WSL. **39 tools** (44 once
-  branch `feat/mcp-actions-phase3` merges, see Pending):
+  default) — verified end-to-end from Claude Code in WSL. **45 tools**:
   navigation/search, project + workflow lifecycle (create, rename,
   duplicate, reorder, archive), widget create/update/resize/delete, content
   tools for notes, to-dos, snippets, kanban and calendar, plus a 20-entry
-  undo, plus `freeter_get_app_info` / `freeter_set_theme`; secret-looking settings are masked and password-vault widgets are
+  undo (persisted across restarts, refused when it would overwrite newer
+  manual edits, T013), plus `freeter_get_app_info` / `freeter_set_theme`; secret-looking settings are masked and password-vault widgets are
   excluded. MCP resources `freeter://note/{id}` and `freeter://todo/{id}`
-  (see docs/mcp-actions-plan.md, phases 1-2)
+  (see docs/mcp-actions-plan.md, phases 1-4)
+- **MCP actions** — opt-in action tools behind Settings → AI "Allow AI to
+  trigger actions" (default off, T008): `freeter_trigger_webhook`,
+  `freeter_open_link` (default browser only), `freeter_show_notification`,
+  `freeter_backup_now` (T009), `freeter_run_commander` (per-widget "Allow AI
+  to run these command-lines" opt-in, T010); `freeter_read_monitors`, a
+  config-level monitor summary (T012); `get_widget` masks declared secrets and
+  any ciphertext (B006); webhook, link and commander targets written over MCP
+  are refused until the user edits them (B007)
 - Developer widgets: **Webhook Button**, **Git Status**, **GitHub CI**,
   **GitHub PRs**, **File Explorer**, **HTTP Monitor**, **Port Watcher**,
   **Reminders** (plus earlier API Client, Code Snippet, System Monitor);
@@ -88,15 +96,6 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   Stat Extra Headers as a secret (T007, branch `feat/export-secrets`, see
   Security notes); Alert Inbox ingest tokens stay plaintext at rest by design
   (matched by the main process)
-- **MCP actions phase 3** (branch `feat/mcp-actions-phase3`, 44 tools) —
-  opt-in action tools behind Settings → AI "Allow AI to trigger actions"
-  (default off, T008): `freeter_trigger_webhook`, `freeter_open_link` (default
-  browser only), `freeter_show_notification`, `freeter_backup_now` (T009);
-  `freeter_read_monitors`, a config-level monitor summary (T012);
-  `get_widget` masks declared secrets and any ciphertext (B006)
-- **MCP actions remainder** — `freeter_run_commander` with a per-widget opt-in
-  (T010) and phase 4 persistent undo with a conflict guard (see
-  docs/mcp-actions-plan.md)
 - **Monitoring long tail** — Loki, Uptime Kuma / Healthchecks.io, InfluxDB
   (phase D, by demand)
 - **Code Snippet "Run"** via a configured interpreter
@@ -136,7 +135,10 @@ For the complete v2.7.1 feature inventory see **[README.md → Current Features]
   - the MCP server bearer token is exported blank and the server as
     disabled: re-enable it in Settings → AI to generate a new token, then
     update your MCP clients ("Allow AI to trigger actions" is exported off
-    too, on branch `feat/mcp-actions-phase3`).
+    too);
+  - the MCP undo history and the record of MCP-written action targets
+    (data-dir keys `mcp-undo`, `mcp-action-targets`) are not exported; the
+    undo history holds widget content as stored but never the MCP token.
 - Widget content (notes, to-dos, kanban, snippets…) is included in exports
   and backups as stored — note text is plain text, so treat backup files as
   sensitive. (Before 2026-11-28 a bug left all widget content out of exports

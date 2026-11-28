@@ -38,8 +38,8 @@ import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
 import {
-  ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes,
-  createEmptyActionTargetStore, mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore,
+  ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes, commanderAllowAiRunKey, commanderCmdLines,
+  createEmptyActionTargetStore, keepCommanderOptInUserOnly, mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore,
   recordAllCurrentTargetsAsMcp, recordMcpTargetWrites
 } from '@/infra/mcpServer/actionTargets';
 import {
@@ -75,6 +75,11 @@ type Deps = {
   showNotification: (title: string, body: string) => void;
   /** writes a profile backup into the configured auto-backup folder now */
   backupNow: () => Promise<RunNowResult>;
+  /**
+   * runs command lines in the OS terminal, detached (the commander widget's
+   * terminal API: main-process execCmdLinesInTerminal use case)
+   */
+  execCmdLines: (cmdLines: ReadonlyArray<string>, cwd?: string) => Promise<void>;
   /** byte cap of the persisted undo history (default 4 MiB) */
   undoMaxBytes?: number;
   /** app version, reported by freeter_get_app_info */
@@ -125,7 +130,7 @@ function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<s
 
 export function createFreeterMcpServer({
   appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir,
-  httpRequest, openExternalUrl, showNotification, backupNow, undoMaxBytes = defaultUndoMaxBytes
+  httpRequest, openExternalUrl, showNotification, backupNow, execCmdLines, undoMaxBytes = defaultUndoMaxBytes
 }: Deps) {
   let httpServer: http.Server | null = null;
 
@@ -148,6 +153,8 @@ export function createFreeterMcpServer({
   async function readState() {
     return parseAppState(await appDataStorage.getText('app'));
   }
+
+  const allowAiRunRefusedMessage = `The commander setting "${commanderAllowAiRunKey}" ("Allow AI to run these command-lines") can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
 
   const actionsOffMessage = 'AI actions are turned off in Freeter. To allow this, the user must enable "Allow AI to trigger actions" in Freeter: Settings > AI. Nothing was done.';
 
@@ -322,16 +329,17 @@ export function createFreeterMcpServer({
   }
 
   /**
-   * Writes the app state for an MCP tool: records the action targets the
-   * write introduces (persisted BEFORE the state is written: if that fails,
-   * nothing is written), pushes the undo diff, then writes the state and
-   * reloads the renderer.
+   * Writes the app state for an MCP tool: keeps the commander opt-in
+   * user-only, records the action targets the write introduces (persisted
+   * BEFORE the state is written: if that fails, nothing is written), pushes
+   * the undo diff, then writes the state and reloads the renderer.
    * `clonedFrom` maps widgets cloned by duplicate_workflow to their source.
    */
   function writeState(stateObj: AppStateDoc, undoLabel?: string, clonedFrom?: Record<string, string>) {
     return locked(async () => {
       const prevJson = await appDataStorage.getText('app');
       const prevState = parseAppState(prevJson);
+      keepCommanderOptInUserOnly(stateObj, prevState);
       const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
       if (ops) {
         pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
@@ -395,6 +403,8 @@ export function createFreeterMcpServer({
           return { ok: false, message: undoConflictMessage(entry.label, `${names}${conflicts.length > 3 ? ` and ${conflicts.length - 3} more` : ''}`) };
         }
         const { restored, redo } = applyUndoOps(entry.state, current);
+        // undo never turns a commander's "Allow AI to run" back on
+        keepCommanderOptInUserOnly(restored as unknown as AppStateDoc, parseAppState(currentJson));
         undoStack.pop();
         pushUndo({ label: `undo of: ${entry.label}`, at, state: redo });
         await persistUndo();
@@ -582,6 +592,9 @@ export function createFreeterMcpServer({
       const state = await readState();
       if (!state) {
         return errorResult('Freeter has no saved state yet.');
+      }
+      if (type === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
+        return errorResult(allowAiRunRefusedMessage);
       }
       const settingsToWrite = encryptSecrets(type, settings ?? {});
       if (!settingsToWrite) {
@@ -870,6 +883,9 @@ export function createFreeterMcpServer({
       const widgetType = state ? getWidget(state, widgetId)?.type : undefined;
       if (widgetType === 'password-vault') {
         return errorResult('Password vault widgets are not editable over MCP.');
+      }
+      if (widgetType === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
+        return errorResult(allowAiRunRefusedMessage);
       }
       const settingsToWrite = settings && widgetType !== undefined ? encryptSecrets(widgetType, settings) : settings;
       if (settingsToWrite === null) {
@@ -1309,6 +1325,49 @@ export function createFreeterMcpServer({
       }
       logAction(tool, widgetId, `opened ${sel.open.length}${sel.refused ? `, refused ${sel.refused}` : ''}`);
       return textResult(`Opened ${sel.open.length} link(s) in the default browser${sel.refused ? `; skipped ${sel.refused} non-http(s) URL(s)` : ''}.`);
+    });
+
+    server.registerTool('freeter_run_commander', {
+      description: 'Runs a commander widget\'s saved command-lines exactly like clicking it: each line in its own OS terminal window, in the widget\'s saved working directory. Takes no command, arguments or directory. Requires the user to enable "Allow AI to trigger actions" in Settings > AI AND "Allow AI to run these command-lines" in that widget\'s settings; command-lines or a directory written over MCP are refused until the user edits them. Returns no exit status or output: the commands run detached in a terminal window.',
+      inputSchema: { widgetId: z.string().describe('Commander widget id (type "commander")') }
+    }, async ({ widgetId }) => {
+      const tool = 'freeter_run_commander';
+      const state = await readStateForAction(tool, widgetId);
+      if (!state) {
+        return errorResult(actionsOffMessage);
+      }
+      const widget = getWidget(state, widgetId);
+      if (!widget || widget.type !== 'commander') {
+        logAction(tool, widgetId, 'refused (not a commander)');
+        return errorResult(`Widget "${widgetId}" is not a commander. Use freeter_list_widgets to find commander widgets.`);
+      }
+      const cmdLines = commanderCmdLines(widget.settings);
+      const count = `${cmdLines.length} command line(s)`;
+      if (widget.settings[commanderAllowAiRunKey] !== true) {
+        logAction(tool, widgetId, `refused (not opted in, ${count})`);
+        return errorResult('This commander widget does not allow AI to run it. The user can enable "Allow AI to run these command-lines" in the widget\'s settings in Freeter. Nothing was run.');
+      }
+      if (cmdLines.length === 0) {
+        logAction(tool, widgetId, 'refused (no command lines)');
+        return errorResult('This commander widget has no command-lines configured. Nothing was run.');
+      }
+      const refusal = await refuseMcpWrittenTargets(tool, widgetId, widget.type, actionTargetValues(widget.type, widget.settings), 'a command-line or the working directory', `, ${count}`);
+      if (refusal) {
+        return errorResult(refusal);
+      }
+      const cwd = typeof widget.settings.cwd === 'string' && widget.settings.cwd !== '' ? widget.settings.cwd : undefined;
+      try {
+        await execCmdLines(cmdLines, cwd);
+      } catch (err) {
+        logAction(tool, widgetId, `failed (${count})`);
+        logToFile('warn', `mcp action ${tool}: launching failed: ${err instanceof Error ? err.message : String(err)}`);
+        return errorResult('The command-lines could not be launched (see the Freeter log). Nothing is known to have run.');
+      }
+      logAction(tool, widgetId, `launched ${count}`);
+      // no exit status or output exists: the widget's terminal API spawns each
+      // line detached in a terminal window; output stays in that window (it
+      // could contain secrets and is not captured)
+      return textResult(`Launched ${count} in terminal window(s), exactly as the widget does. No exit status or output is available: the commands run detached in the OS terminal.`);
     });
 
     server.registerTool('freeter_show_notification', {

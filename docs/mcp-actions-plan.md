@@ -3,7 +3,7 @@
 What the Freeter MCP server can do today, what's missing, and the order to
 build the rest. Date: 2026-08-12.
 
-## Current surface (44 tools + 2 resource templates)
+## Current surface (45 tools + 2 resource templates)
 
 **Read**: `list_projects`, `list_workflows` (incl. isArchived), `list_widgets`,
 `get_widget` (full settings of any widget), `read_note`, `read_todo`,
@@ -30,7 +30,7 @@ undo never restores the MCP config, so it can't re-enable actions or a revoked t
 persisted across restarts and refused when it would overwrite newer manual edits, see T013).
 **Monitoring (read)**: `read_monitors` (configuration-level summary, see T012 below).
 **Actions (opt-in, Phase 3)**: `trigger_webhook`, `open_link`,
-`show_notification`, `backup_now` — refused unless Settings →
+`run_commander`, `show_notification`, `backup_now` — refused unless Settings →
 AI "Allow AI to trigger actions" is on; webhook, link and commander targets
 written over MCP are refused until the user edits them (B007).
 
@@ -61,7 +61,7 @@ by the `freeter_show_notification` tool).
 | `freeter_read_calendar / add_calendar_event(widgetId, date, title, description?)` | ✅ Shipped 2026-08-13. Data model: `{events: [{id, title, date: 'YYYY-MM-DD', description}], nextEventId}` under key `events`; all-day events only (no time-of-day field), date validated as a real calendar day. |
 | MCP **resources** | ✅ Shipped 2026-08-13. `freeter://note/{widgetId}` (text/markdown) + `freeter://todo/{widgetId}` (application/json) via `registerResource` + `ResourceTemplate`; list callbacks enumerate all note/to-do widgets across projects as "Project / Workflow / Widget". |
 
-### Phase 3 — action execution (OPT-IN; separate setting) — SHIPPED 2026-11-28 (except run_commander)
+### Phase 3 — action execution (OPT-IN; separate setting) — SHIPPED 2026-11-28 (run_commander: T010, branch `feat/mcp-commander-undo`)
 These make external things happen, so they ship behind a toggle in
 Settings → AI ("Allow AI to trigger actions", default OFF), stored as
 `ui.appConfig.mcp.allowActions`. Every action tool reads it from the SAVED
@@ -82,7 +82,7 @@ outcome; never URLs, bodies, toast texts or secrets). No undo (no state change).
 |---|---|
 | `freeter_trigger_webhook(widgetId)` | ✅ Shipped. Sends the saved request exactly like the widget (GET/PUT else POST; body + JSON Content-Type only for non-GET with a body) through the same main-process HTTP function as the widget `http` API (`infra/httpRequest`). `enc:v1:` values are decrypted with safeStorage, failure sends nothing. http(s) only. Returns the status only — never the URL (often bearer-equivalent) or response body. |
 | `freeter_open_link(widgetId, urlIndex?)` | ✅ Shipped. Opens the saved non-empty URLs (or the `urlIndex`-th) after the same https:// normalization as the shell use case; anything not http(s) (`file:`, `javascript:`, `ms-*:`) is refused. **Deviation:** always the default browser — the widget's custom `browserPath` is NOT honoured over MCP, because the widget spawns it with the URL as an argument and `update_widget` can write both (`powershell.exe` + `https://x;calc` = command execution). |
-| `freeter_run_commander(widgetId)` | **Not built** (T010, out of scope). Highest risk — needs a per-widget "AI may run this" checkbox, not just the global toggle. |
+| `freeter_run_commander(widgetId)` | ✅ Shipped (T010). Runs the widget's saved non-empty command-lines through the same main-process `execCmdLinesInTerminal` use case as the widget's terminal API (each line in its own OS terminal window, saved `cwd`). Three gates, in order: the actions toggle; the per-widget opt-in `allowAiRun` ("Allow AI to run these command-lines" checkbox in the commander settings, default off, only a literal `true` counts); and B007 (any command-line or the cwd written over MCP is refused). MCP can never set the opt-in: `create_widget`/`update_widget` refuse any `allowAiRun` key (also `null`), and every MCP state write (duplicate_workflow clones, undo) turns off an opt-in that is not on in the saved state right now. No command, args or cwd input. Logs tool, widget id, outcome and the number of lines, never the text. **No exit status or output**: the use case spawns each line detached in a terminal window, so no status exists; output stays in that window (capturing it would also hand terminal output, which can contain secrets, to the token holder). |
 | `freeter_show_notification(title, body)` | ✅ Shipped. Control characters stripped; title ≤ 100, body ≤ 500 chars (truncated). |
 | `freeter_backup_now()` | ✅ Shipped. `AutoBackup.runNow()` writes the same sanitized backup file into the configured folder, even when scheduled backups are off; errors when no folder is set. |
 
@@ -134,10 +134,11 @@ others would need the widgets to save a last result (future work).
   (renderer defaults added on load). Residual: a user edit that only ADDS a
   settings key the MCP write didn't set is not detected.
 - **No `force`**: the guard protects exactly the user's newer manual edits;
-  a forced undo would let a token holder revert them.
+  a forced undo would let a token holder revert them (e.g. turn a commander's
+  "Allow AI to run" back on after the user switched it off).
 - The MCP config (`ui.appConfig.mcp`: token, toggle) is never diffed, stored or
   restored, so the bearer token never lands in `mcp-undo` and undo keeps the
-  current config.
+  current config. Undo also never turns a commander opt-in back on.
 - Undo-of-undo still toggles (redo); it does not walk deeper.
 
 ## Security model (decided)
@@ -151,7 +152,7 @@ others would need the widgets to save a last result (future work).
   - Values are hashed (sha256, no plaintext in the record) after the same normalization the renderer's `createSettingsState` and the action apply, so the renderer's normalize-and-resave after an MCP reload can't wash a value clean.
   - Recording: every MCP state write (`writeState`, so create/update/duplicate and any future tool) compares each webhook/link/commander widget with the saved state before the write; values not present before are recorded as MCP-written; values present before that are not MCP-written are recorded as the user's, so MCP writing the user's own value (directly, or A→B→A) never locks the user out. The record is persisted BEFORE the state is written; if saving it fails nothing is written.
   - The record is never cleared by undo: MCP-written values stay refused when undo/redo brings them back (a single "last hash" would be bypassable by write X, write Y, undo). Hashes still in the state or restorable by undo are never pruned; only non-live ones go, beyond 64 per widget / 1000 widgets.
-  - `duplicate_workflow` copies each source widget's record to its clone (an MCP-written webhook stays refused in the copy; a copy of a user widget stays usable).
+  - `duplicate_workflow` copies each source widget's record to its clone (an MCP-written webhook stays refused in the copy; a copy of a user widget stays usable) and turns off cloned commander opt-ins.
   - Allowed again once the user edits the value in Freeter (the hash no longer matches). Re-saving unchanged stays refused (indistinguishable from not reviewing); the refusal says to edit.
   - Fail closed: an unreadable record taints every current target (the user re-edits what AI should fire; clicking widgets in Freeter is unaffected). A missing record (first run) trusts the targets already in the state.
   - Residuals: copying an MCP-written widget by hand in the UI, or importing a profile/backup holding an MCP-written target whose record was pruned, yields an untracked copy (both need the user's action).

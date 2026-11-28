@@ -5,7 +5,7 @@
 
 /**
  * B007: "MCP-written action targets". The action tools (trigger_webhook,
- * open_link; commander lines are covered for run_commander) act only on targets the USER set: a URL, request
+ * open_link, run_commander) act only on targets the USER set: a URL, request
  * body, command line or working directory that an MCP tool wrote into a
  * widget is refused until the user edits it in Freeter. Otherwise a bearer
  * token holder could retarget a widget with update_widget/create_widget and
@@ -32,6 +32,9 @@ import { AppStateDoc } from '@/infra/mcpServer/mcpState';
 
 /** widget types whose settings hold an action target */
 export const actionTargetWidgetTypes: readonly string[] = ['webhook-button', 'link-opener', 'commander'];
+
+/** commander settings key of the per-widget "Allow AI to run" opt-in; only the user can set it */
+export const commanderAllowAiRunKey = 'allowAiRun';
 
 export interface ActionTargetValue {
   /** 'url' | 'body' (webhook-button), 'url' (link-opener), 'cmd' | 'cwd' (commander) */
@@ -281,3 +284,25 @@ export function addLiveTargetHashes(live: Map<string, Set<string>>, widgets: Ite
   }
 }
 
+/**
+ * The commander opt-in can be turned on by the user only: in a state an MCP
+ * write (or undo) is about to save, every commander whose opt-in is on but was
+ * not on in `current` (the saved state right now; a new widget or a clone has
+ * none) gets it turned off. Mutates `next`; returns the ids changed.
+ */
+export function keepCommanderOptInUserOnly(next: AppStateDoc, current: AppStateDoc | null): string[] {
+  const currentWidgets = widgetsOf(current);
+  const changed: string[] = [];
+  for (const [id, widget] of Object.entries(widgetsOf(next))) {
+    if (widget?.type !== 'commander' || widget.settings?.[commanderAllowAiRunKey] !== true) {
+      continue;
+    }
+    const cur = currentWidgets[id];
+    if (cur?.type === 'commander' && cur.settings?.[commanderAllowAiRunKey] === true) {
+      continue;
+    }
+    widget.settings = { ...widget.settings, [commanderAllowAiRunKey]: false };
+    changed.push(id);
+  }
+  return changed;
+}

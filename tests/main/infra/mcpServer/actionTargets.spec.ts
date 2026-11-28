@@ -4,7 +4,7 @@
  */
 
 import {
-  actionTargetValues, addLiveTargetHashes, createEmptyActionTargetStore, hashActionTarget, maxActionTargetHashesPerWidget,
+  actionTargetValues, addLiveTargetHashes, createEmptyActionTargetStore, hashActionTarget, keepCommanderOptInUserOnly, maxActionTargetHashesPerWidget,
   mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore, recordMcpTargetWrites
 } from '@/infra/mcpServer/actionTargets';
 import { AppStateDoc } from '@/infra/mcpServer/mcpState';
@@ -79,4 +79,12 @@ describe('actionTargets', () => {
     expect(parseActionTargetStore('{"v":1,"widgets":{"W":{"mcp":["h",3]}}}')).toEqual({ v: 1, widgets: { W: { mcp: ['h'], user: [] } } });
   });
 
+  it('keepCommanderOptInUserOnly should turn off an opt-in that is not on right now', () => {
+    const cmd = (allowAiRun: unknown) => ({ type: 'commander', settings: { cmds: ['ls'], allowAiRun } });
+    const next = state({ ON: cmd(true), NEW: cmd(true), WAS_OFF: cmd(true), STAYS_OFF: cmd(false) });
+    const current = state({ ON: cmd(true), WAS_OFF: cmd(false), STAYS_OFF: cmd(false) });
+    expect(keepCommanderOptInUserOnly(next, current).sort()).toEqual(['NEW', 'WAS_OFF']);
+    expect(next.obj.entities.widgets.ON.settings.allowAiRun).toBe(true);
+    expect(next.obj.entities.widgets.NEW.settings.allowAiRun).toBe(false);
+  });
 });
