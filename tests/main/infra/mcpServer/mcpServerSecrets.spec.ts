@@ -154,6 +154,20 @@ describe('MCP server: secret widget settings', () => {
     }
   })
 
+  it('freeter_create_widget should create an uptime-status widget with its Healthchecks key encrypted', async () => {
+    const { client, readWidgets, teardown } = await setup();
+    try {
+      const res = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type: 'uptime-status', name: 'Checks', settings: { provider: 'healthchecks', apiKey: 'hc_key' } } });
+      expect(res.isError).toBeFalsy();
+
+      const widgets = await readWidgets();
+      const created = Object.values(widgets as Record<string, { type: string; settings: Record<string, unknown> }>).find(w => w.type === 'uptime-status');
+      expect(created?.settings).toEqual({ provider: 'healthchecks', apiKey: 'enc:v1:CIPHER(hc_key)' });
+    } finally {
+      await teardown();
+    }
+  })
+
   it('freeter_get_widget should keep masking an encrypted token', async () => {
     const { client, teardown } = await setup();
     try {
