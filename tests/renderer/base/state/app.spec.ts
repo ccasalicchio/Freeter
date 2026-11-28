@@ -195,5 +195,21 @@ describe('AppState', () => {
 
       expect(gotState).toEqual(expectState);
     })
+
+    it('gives a saved mcp config the defaults of fields added later (allowActions off)', () => {
+      const state = fixtureAppState({});
+      const savedMcp = { enabled: true, port: 1234, token: 'T', allowExternal: true };
+      const persistentState = {
+        ...createPersistentAppState(state),
+      };
+      persistentState.ui = {
+        ...persistentState.ui,
+        appConfig: { ...fixtureAppConfig(), mcp: savedMcp } as unknown as PersistentAppState['ui']['appConfig'],
+      };
+
+      const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
+
+      expect(gotState.ui.appConfig.mcp).toEqual({ ...savedMcp, allowActions: false });
+    })
   })
 })

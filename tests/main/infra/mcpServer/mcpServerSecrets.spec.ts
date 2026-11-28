@@ -43,6 +43,8 @@ function fixtureAppJson() {
         widgets: {
           CI1: { id: 'CI1', type: 'github-ci', coreSettings: { name: 'CI' }, settings: { repo: 'a/b', token: '' } },
           INBOX: { id: 'INBOX', type: 'alert-inbox', coreSettings: { name: 'Inbox' }, settings: { token: 'ingest-secret' } },
+          // saved before headersJson became a declared secret: legacy plaintext
+          JS1: { id: 'JS1', type: 'json-stat', coreSettings: { name: 'Stat' }, settings: { url: 'https://api.example/x', headersJson: '{"X-Api-Key":"legacy-plain"}', note: 'enc:v1:SOMECIPHER' } },
         },
       },
       ui: {
@@ -94,9 +96,13 @@ async function setup(encryptString = jest.fn((plainText: string) => `CIPHER(${pl
     appDataStorage,
     widgetDataStorageManager: createObjectManager(async () => createMemoryStorage(), async () => true),
     reloadRenderer: jest.fn(),
-    safeStorageProvider: { encryptString },
+    safeStorageProvider: { encryptString, decryptString: jest.fn() },
     appVersion: '3.0.0-test',
     dataDir: '/data/freeter-data',
+    httpRequest: jest.fn(),
+    openExternalUrl: jest.fn(),
+    showNotification: jest.fn(),
+    backupNow: jest.fn(),
   });
   const port = await getFreePort();
   server.start({ enabled: true, port, token: mcpToken });
@@ -156,6 +162,24 @@ describe('MCP server: secret widget settings', () => {
       const text = (res.content as { text: string }[])[0].text;
       expect(JSON.parse(text).settings.token).toBe('***');
       expect(text).not.toContain('CIPHER');
+    } finally {
+      await teardown();
+    }
+  })
+
+  it('freeter_get_widget should mask a legacy plaintext declared secret and any enc:v1: ciphertext', async () => {
+    const { client, teardown } = await setup();
+    try {
+      const res = await client.callTool({ name: 'freeter_get_widget', arguments: { widgetId: 'JS1' } });
+      expect(res.isError).toBeFalsy();
+      const text = (res.content as { text: string }[])[0].text;
+      const settings = JSON.parse(text).settings;
+      expect(settings.headersJson).toBe('***');
+      expect(settings.note).toBe('***');
+      expect(settings.url).toBe('https://api.example/x');
+      expect(text).not.toContain('legacy-plain');
+      expect(text).not.toContain('enc:v1:');
+      expect(text).not.toContain(mcpToken);
     } finally {
       await teardown();
     }

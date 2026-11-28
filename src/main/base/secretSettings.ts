@@ -47,7 +47,8 @@ interface StateDocLike {
  *   (DPAPI / Keychain / libsecret) and can't be decrypted anywhere else;
  * - the alert-inbox ingest tokens are blanked;
  * - the MCP server bearer token is blanked and the server exported as disabled
- *   (re-enabling it in Settings > AI generates a new token).
+ *   (re-enabling it in Settings > AI generates a new token), with the
+ *   "Allow AI to trigger actions" toggle off.
  * The input is not modified.
  */
 export function sanitizeAppStateForExport<T>(stateDoc: T): T {
@@ -77,6 +78,7 @@ export function sanitizeAppStateForExport<T>(stateDoc: T): T {
   if (mcp && typeof mcp === 'object') {
     mcp.token = '';
     mcp.enabled = false;
+    mcp.allowActions = false;
   }
   return copy;
 }

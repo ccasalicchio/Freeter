@@ -27,12 +27,16 @@ import {
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
   addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData,
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
-  getAppInfo, setThemeInState, validThemeIds
+  getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig,
+  actionsAllowed, buildWebhookRequest, selectLinkOpenerUrls, cleanNotificationText,
+  maxNotificationTitleChars, maxNotificationBodyChars, monitorWidgetTypes, summarizeMonitorSettings
 } from '@/infra/mcpServer/mcpState';
 import {
-  appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload
+  appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload, parseAlertInboxData
 } from '@/infra/mcpServer/ingest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
+import { HttpRequestConfig, HttpResponse } from '@common/base/http';
+import { RunNowResult } from '@/infra/autoBackup/autoBackup';
 
 export interface McpServerConfig {
   enabled: boolean;
@@ -40,6 +44,8 @@ export interface McpServerConfig {
   token: string;
   /** bind all interfaces (WSL / LAN access); default binds 127.0.0.1 only */
   allowExternal?: boolean;
+  /** Settings > AI "Allow AI to trigger actions", as last applied by the user */
+  allowActions?: boolean;
 }
 
 type Deps = {
@@ -47,8 +53,19 @@ type Deps = {
   widgetDataStorageManager: ObjectManager<DataStorage>;
   /** reloads the renderer so external state edits become visible */
   reloadRenderer: () => void;
-  /** OS keychain encryption, for the secret settings of widgets written over MCP */
-  safeStorageProvider: { encryptString: (plainText: string) => string };
+  /**
+   * OS keychain encryption: encrypts the secret settings of widgets written
+   * over MCP, decrypts saved `enc:v1:` settings an action tool needs
+   */
+  safeStorageProvider: { encryptString: (plainText: string) => string; decryptString: (cipherText: string) => string };
+  /** main-process HTTP request (the same implementation as the widget http API) */
+  httpRequest: (config: HttpRequestConfig) => Promise<HttpResponse>;
+  /** opens an http(s) URL in the OS default browser */
+  openExternalUrl: (url: string) => Promise<void>;
+  /** shows an OS desktop notification */
+  showNotification: (title: string, body: string) => void;
+  /** writes a profile backup into the configured auto-backup folder now */
+  backupNow: () => Promise<RunNowResult>;
   /** app version, reported by freeter_get_app_info */
   appVersion: string;
   /** data directory root, reported by freeter_get_app_info */
@@ -95,7 +112,10 @@ function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<s
   });
 }
 
-export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir }: Deps) {
+export function createFreeterMcpServer({
+  appDataStorage, widgetDataStorageManager, reloadRenderer, safeStorageProvider, appVersion, dataDir,
+  httpRequest, openExternalUrl, showNotification, backupNow
+}: Deps) {
   let httpServer: http.Server | null = null;
 
   /**
@@ -116,6 +136,58 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
 
   async function readState() {
     return parseAppState(await appDataStorage.getText('app'));
+  }
+
+  const actionsOffMessage = 'AI actions are turned off in Freeter. To allow this, the user must enable "Allow AI to trigger actions" in Freeter: Settings > AI. Nothing was done.';
+
+  /**
+   * Logs an action tool call to the app log: tool name, widget id (JSON-quoted,
+   * so MCP input can't inject log lines) and outcome. Never URLs, bodies,
+   * headers, notification texts or secrets.
+   */
+  function logAction(tool: string, widgetId: string | undefined, outcome: string): void {
+    logToFile('info', `mcp action ${tool}${widgetId !== undefined ? ` widget=${JSON.stringify(widgetId)}` : ''}: ${outcome}`);
+  }
+
+  /**
+   * "Allow AI to trigger actions" as last applied from Settings > AI (the
+   * set-mcp-config IPC on OK, or the saved value at startup). Needed on top of
+   * the saved state: the renderer saves its state debounced (5 s) and an MCP
+   * write reloads the renderer, which would drop a pending save of OFF.
+   */
+  let appliedAllowActions = false;
+
+  /**
+   * When the user switched actions off, write that into the saved state at
+   * once (without reloading the renderer), so it survives a reload or restart
+   * that would otherwise drop the renderer's debounced save.
+   */
+  async function persistActionsOff(): Promise<void> {
+    try {
+      const json = await appDataStorage.getText('app');
+      const doc = json ? JSON.parse(json) : null;
+      const mcp = doc?.obj?.ui?.appConfig?.mcp;
+      if (mcp && typeof mcp === 'object' && mcp.allowActions !== false && 'allowActions' in mcp) {
+        mcp.allowActions = false;
+        await appDataStorage.setText('app', JSON.stringify(doc));
+      }
+    } catch (err) {
+      logToFile('warn', `mcp: could not save actions off: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * Gate of every action tool: on only when the toggle is on both as last
+   * applied by the user and in the SAVED state, read on each call (so the
+   * Settings > AI toggle applies without a restart).
+   */
+  async function readStateForAction(tool: string, widgetId?: string) {
+    const state = await readState();
+    if (!appliedAllowActions || !actionsAllowed(state)) {
+      logAction(tool, widgetId, 'refused (actions are off)');
+      return null;
+    }
+    return state;
   }
 
   // webhook ingest (POST /ingest/{token}): 10 requests/min per token
@@ -606,7 +678,9 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
         if (current !== undefined) {
           pushUndo({ label: `undo of: ${entry.label}`, at, appStateJson: current });
         }
-        await appDataStorage.setText('app', entry.appStateJson);
+        // the MCP config (token, actions toggle) always stays as currently saved:
+        // undo must not re-enable actions the user turned off since
+        await appDataStorage.setText('app', withCurrentMcpConfig(entry.appStateJson, current));
         reloadRenderer();
       } else if (entry.widgetData) {
         const { widgetId, key, prevText } = entry.widgetData;
@@ -638,9 +712,9 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
       if (widget.type === 'password-vault') {
         return errorResult('Password vault widgets are not readable over MCP.');
       }
-      // secret-looking settings are masked; update_widget can still write them
-      const settings = Object.fromEntries(Object.entries(widget.settings as Record<string, unknown>).map(([k, v]) =>
-        /token|password|secret|apikey|api_key/i.test(k) && typeof v === 'string' && v !== '' ? [k, '***'] : [k, v]));
+      // declared secret keys, secret-looking keys and any ciphertext are masked;
+      // update_widget can still write them
+      const settings = maskWidgetSettings(widget.type, widget.settings);
       return textResult({ id: widget.id, type: widget.type, name: widget.coreSettings.name ?? '', settings });
     });
 
@@ -969,6 +1043,164 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
       return textResult(`Added event #${res.eventId} "${title}" on ${date}.`);
     });
 
+    server.registerTool('freeter_read_monitors', {
+      description: 'Lists every monitor widget (http-monitor, port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci, github-prs, alert-inbox) with its location, what it watches and its refresh interval. Live check results are NOT available: those widgets keep their last result only on screen, and this tool makes no network calls. For alert-inbox widgets the received alerts are stored, so their count, unread count and latest entries are included. Credentials are never shown.',
+      inputSchema: {}
+    }, async () => {
+      const state = await readState();
+      if (!state) {
+        return errorResult('Freeter has no saved state yet.');
+      }
+      const monitors: object[] = [];
+      for (const w of listContentWidgets(state, monitorWidgetTypes)) {
+        const widget = getWidget(state, w.id);
+        const summary = widget && summarizeMonitorSettings(widget.type, widget.settings);
+        if (!summary) {
+          continue;
+        }
+        let lastStatus: object | null = null;
+        if (widget.type === 'alert-inbox') {
+          try {
+            const storage = await widgetDataStorageManager.getObject(widget.id);
+            const data = parseAlertInboxData(await storage.getText('alerts'));
+            lastStatus = {
+              alerts: data.entries.length,
+              unread: data.unread,
+              latest: data.entries.slice(0, 5).map(e => ({ title: e.title, status: e.status, severity: e.severity, at: e.at })),
+            };
+          } catch {
+            // unreadable widget data: no status
+          }
+        }
+        monitors.push({
+          id: w.id, type: w.type, name: w.name, projectName: w.projectName, workflowName: w.workflowName,
+          ...summary,
+          lastStatus,
+        });
+      }
+      return textResult({
+        note: 'Configuration only: monitor widgets do not save their last check result, so lastStatus is null except for alert-inbox widgets (stored alerts).',
+        monitors,
+      });
+    });
+
+    // ---- Action tools (Phase 3): opt-in via Settings > AI "Allow AI to trigger
+    // actions", checked against the saved state on every call. They act only on
+    // what a widget already has saved: no tool takes a URL, command or header.
+
+    server.registerTool('freeter_trigger_webhook', {
+      description: 'Fires a webhook-button widget exactly as configured in Freeter (its saved URL, method and body), like clicking it. Returns the HTTP status only. Requires the user to enable "Allow AI to trigger actions" in Settings > AI.',
+      inputSchema: { widgetId: z.string().describe('Webhook-button widget id (type "webhook-button")') }
+    }, async ({ widgetId }) => {
+      const tool = 'freeter_trigger_webhook';
+      const state = await readStateForAction(tool, widgetId);
+      if (!state) {
+        return errorResult(actionsOffMessage);
+      }
+      const widget = getWidget(state, widgetId);
+      if (!widget || widget.type !== 'webhook-button') {
+        logAction(tool, widgetId, 'refused (not a webhook-button)');
+        return errorResult(`Widget "${widgetId}" is not a webhook-button. Use freeter_list_widgets to find webhook-button widgets.`);
+      }
+      const built = buildWebhookRequest(widget.settings, cipherText => safeStorageProvider.decryptString(cipherText));
+      if ('error' in built) {
+        logAction(tool, widgetId, `refused (${built.error})`);
+        const message = built.error === 'decrypt-failed' ? 'A saved setting of this webhook could not be decrypted with the OS keychain; nothing was sent.'
+          : built.error === 'invalid-url' ? 'The webhook\'s saved URL is not an http(s) URL; nothing was sent.'
+          : 'This webhook has no URL configured; nothing was sent.';
+        return errorResult(message);
+      }
+      const res = await httpRequest(built.request);
+      logAction(tool, widgetId, res.ok ? `sent, HTTP ${res.status}` : `failed, HTTP ${res.status}`);
+      if (!res.ok) {
+        return errorResult(res.status === 0
+          ? 'The webhook request failed (network error or timeout).'
+          : `The webhook responded HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}.`);
+      }
+      return textResult(`Webhook fired: HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}.`);
+    });
+
+    server.registerTool('freeter_open_link', {
+      description: 'Opens the saved URL(s) of a link-opener widget in the default web browser, like clicking it. Pass urlIndex (0-based, over its non-empty URLs) to open only one. Only http(s) URLs are opened. Requires the user to enable "Allow AI to trigger actions" in Settings > AI.',
+      inputSchema: {
+        widgetId: z.string().describe('Link-opener widget id (type "link-opener")'),
+        urlIndex: z.number().int().min(0).optional().describe('0-based index of the one URL to open (default: all)')
+      }
+    }, async ({ widgetId, urlIndex }) => {
+      const tool = 'freeter_open_link';
+      const state = await readStateForAction(tool, widgetId);
+      if (!state) {
+        return errorResult(actionsOffMessage);
+      }
+      const widget = getWidget(state, widgetId);
+      if (!widget || widget.type !== 'link-opener') {
+        logAction(tool, widgetId, 'refused (not a link-opener)');
+        return errorResult(`Widget "${widgetId}" is not a link-opener. Use freeter_list_widgets to find link-opener widgets.`);
+      }
+      const sel = selectLinkOpenerUrls(widget.settings, urlIndex);
+      if ('error' in sel) {
+        logAction(tool, widgetId, `refused (${sel.error})`);
+        return errorResult(sel.error === 'bad-index'
+          ? `urlIndex ${urlIndex} is out of range: this link-opener has ${sel.count} URL(s) (0-${sel.count - 1}).`
+          : 'This link-opener has no URLs configured.');
+      }
+      if (sel.open.length === 0) {
+        logAction(tool, widgetId, `refused (${sel.refused} non-http(s) URL(s))`);
+        return errorResult('None of the selected URLs is an http(s) URL; nothing was opened.');
+      }
+      // the widget's custom browserPath is deliberately NOT used over MCP: it is
+      // spawned with the URL as its argument, and update_widget can write both,
+      // so honouring it would let a token holder run any program (see
+      // docs/mcp-actions-plan.md). Links always open in the default browser.
+      for (const url of sel.open) {
+        await openExternalUrl(url);
+      }
+      logAction(tool, widgetId, `opened ${sel.open.length}${sel.refused ? `, refused ${sel.refused}` : ''}`);
+      return textResult(`Opened ${sel.open.length} link(s) in the default browser${sel.refused ? `; skipped ${sel.refused} non-http(s) URL(s)` : ''}.`);
+    });
+
+    server.registerTool('freeter_show_notification', {
+      description: `Shows a desktop notification (OS toast) from Freeter. Title max ${maxNotificationTitleChars} chars, body max ${maxNotificationBodyChars} chars (longer text is truncated). Requires the user to enable "Allow AI to trigger actions" in Settings > AI.`,
+      inputSchema: {
+        title: z.string().max(10_000).describe(`Notification title (max ${maxNotificationTitleChars} chars kept)`),
+        body: z.string().max(10_000).describe(`Notification text (max ${maxNotificationBodyChars} chars kept)`)
+      }
+    }, async ({ title, body }) => {
+      const tool = 'freeter_show_notification';
+      if (!await readStateForAction(tool)) {
+        return errorResult(actionsOffMessage);
+      }
+      const cleanTitle = cleanNotificationText(title, maxNotificationTitleChars);
+      const cleanBody = cleanNotificationText(body, maxNotificationBodyChars);
+      if (!cleanTitle && !cleanBody) {
+        logAction(tool, undefined, 'refused (empty)');
+        return errorResult('Pass a non-empty title or body.');
+      }
+      showNotification(cleanTitle || 'Freeter', cleanBody);
+      logAction(tool, undefined, `shown (title ${cleanTitle.length} chars, body ${cleanBody.length} chars)`);
+      return textResult('Notification shown.');
+    });
+
+    server.registerTool('freeter_backup_now', {
+      description: 'Writes a profile backup now into the backup folder configured in Freeter Settings (the same file the daily auto-backup writes; secrets and the MCP token are left out). Requires the user to enable "Allow AI to trigger actions" in Settings > AI.',
+      inputSchema: {}
+    }, async () => {
+      const tool = 'freeter_backup_now';
+      if (!await readStateForAction(tool)) {
+        return errorResult(actionsOffMessage);
+      }
+      const res = await backupNow();
+      if (!res.written) {
+        logAction(tool, undefined, `failed (${res.reason})`);
+        return errorResult(res.reason === 'no-folder'
+          ? 'No backup folder is configured. The user can set one in Freeter Settings > Backup.'
+          : res.reason === 'no-state' ? 'Freeter has no saved state to back up yet.'
+          : 'The backup could not be written (see the Freeter log).');
+      }
+      logAction(tool, undefined, `written ${res.fileName}`);
+      return textResult(`Backup written: ${res.fileName}`);
+    });
+
     // MCP resources: notes and to-do lists browsable/subscribable without tool calls
     server.registerResource('freeter-note', new ResourceTemplate('freeter://note/{widgetId}', {
       list: async () => {
@@ -1044,6 +1276,10 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
   return {
     start(config: McpServerConfig): void {
       this.stop();
+      appliedAllowActions = config.allowActions === true;
+      if (!appliedAllowActions) {
+        void persistActionsOff();
+      }
       if (!config.enabled || !config.token) {
         return;
       }

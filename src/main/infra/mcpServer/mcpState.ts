@@ -8,8 +8,10 @@
  * MCP server tools. Kept SDK-free so they are unit-testable.
  */
 
-import { needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
-import { secretSettingsByWidgetType } from '@/base/secretSettings';
+import { fromEncryptedSecret, isEncryptedSecret, needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
+import { sanitizeUrl } from '@common/helpers/sanitizeUrl';
+import { HttpRequestConfig } from '@common/base/http';
+import { exportOnlyBlankedSettingsByWidgetType, secretSettingsByWidgetType } from '@/base/secretSettings';
 
 interface EntityBase { id: string }
 interface ProjectEntity extends EntityBase {
@@ -39,7 +41,12 @@ export interface AppStateDoc {
     ui: {
       projectSwitcher?: { projectIds?: string[]; currentProjectId?: string;[key: string]: unknown };
       shelf?: { widgetList?: { id: string; widgetId: string }[];[key: string]: unknown };
-      appConfig?: { uiTheme?: string;[key: string]: unknown };
+      appConfig?: {
+        uiTheme?: string;
+        /** MCP server config (renderer McpConfig); allowActions gates the action tools */
+        mcp?: { allowActions?: unknown;[key: string]: unknown };
+        [key: string]: unknown
+      };
       [key: string]: unknown
     };
     [key: string]: unknown;
@@ -71,6 +78,200 @@ export function encryptSecretSettingsForType(
     }
   }
   return result;
+}
+
+/**
+ * True only when Settings > AI "Allow AI to trigger actions" is on in the
+ * saved state (`ui.appConfig.mcp.allowActions === true`). Anything else
+ * (missing state/config/field, a non-boolean value) means off.
+ */
+export function actionsAllowed(state: AppStateDoc | null): boolean {
+  return state?.obj?.ui?.appConfig?.mcp?.allowActions === true;
+}
+
+/**
+ * For freeter_undo: returns the state JSON to restore, with its MCP server
+ * config (token, allowActions, ...) replaced by the CURRENT saved one, so an
+ * undo can never turn the actions toggle back on, or bring back a revoked
+ * token. Returns the snapshot unchanged when either side can't be parsed or
+ * has no appConfig (nothing to carry over).
+ */
+export function withCurrentMcpConfig(snapshotJson: string, currentJson: string | undefined): string {
+  let snapshot: { obj?: { ui?: { appConfig?: Record<string, unknown> } } };
+  let current: { obj?: { ui?: { appConfig?: Record<string, unknown> } } };
+  try {
+    snapshot = JSON.parse(snapshotJson);
+    current = currentJson === undefined ? {} : JSON.parse(currentJson);
+  } catch {
+    return snapshotJson;
+  }
+  const snapConfig = snapshot?.obj?.ui?.appConfig;
+  if (!snapConfig || typeof snapConfig !== 'object') {
+    return snapshotJson;
+  }
+  const currentMcp = current?.obj?.ui?.appConfig?.mcp;
+  if (currentMcp && typeof currentMcp === 'object') {
+    snapConfig.mcp = currentMcp;
+  } else {
+    // no current config: fail closed on the toggle
+    const snapMcp = snapConfig.mcp;
+    if (snapMcp && typeof snapMcp === 'object') {
+      (snapMcp as Record<string, unknown>).allowActions = false;
+    }
+  }
+  return JSON.stringify(snapshot);
+}
+
+/** true for absolute http: / https: URLs */
+export function isHttpUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Decrypts a stored `enc:v1:` setting value; other values pass through.
+ * Throws when decryption fails (callers fail closed).
+ */
+function decryptIfEncrypted(value: string, decrypt: (cipherText: string) => string): string {
+  return isEncryptedSecret(value) ? decrypt(fromEncryptedSecret(value)) : value;
+}
+
+/**
+ * Builds the request a webhook-button widget sends when clicked, from its
+ * SAVED settings only (mirrors src/renderer/widgets/webhook-button: settings
+ * normalization in settings.tsx createSettingsState, request in widget.tsx):
+ * method GET/PUT, anything else POST; the body and its JSON Content-Type are
+ * sent only for a non-GET method with a non-empty body. `enc:v1:` values (the
+ * widget declares no secret settings today, but a value may be encrypted) are
+ * decrypted; failure -> 'decrypt-failed' (nothing is sent). Only http(s) URLs.
+ */
+export function buildWebhookRequest(
+  settings: Record<string, unknown>,
+  decrypt: (cipherText: string) => string
+): { request: HttpRequestConfig } | { error: 'not-configured' | 'decrypt-failed' | 'invalid-url' } {
+  let url = typeof settings.url === 'string' ? settings.url : '';
+  const method = settings.method === 'GET' || settings.method === 'PUT' ? settings.method : 'POST';
+  let body = typeof settings.body === 'string' ? settings.body : '';
+  try {
+    url = decryptIfEncrypted(url, decrypt);
+    body = decryptIfEncrypted(body, decrypt);
+  } catch {
+    return { error: 'decrypt-failed' };
+  }
+  if (!url) {
+    return { error: 'not-configured' };
+  }
+  if (!isHttpUrl(url)) {
+    return { error: 'invalid-url' };
+  }
+  return {
+    request: {
+      url,
+      method,
+      headers: body && method !== 'GET' ? { 'Content-Type': 'application/json' } : undefined,
+      body: method !== 'GET' && body ? body : undefined,
+    }
+  };
+}
+
+/**
+ * The URLs a link-opener widget opens, from its SAVED settings (mirrors
+ * src/renderer/widgets/link-opener: empty entries are skipped, and each URL is
+ * normalized like the main-process openExternalUrl use case does, adding
+ * https:// when it has no scheme). With `urlIndex` (0-based, over the
+ * non-empty URLs) only that one is selected. URLs that are not http(s) after
+ * normalization (file:, javascript:, ms-settings:, ...) are returned as
+ * `refused` and must not be opened.
+ */
+export function selectLinkOpenerUrls(
+  settings: Record<string, unknown>,
+  urlIndex?: number
+): { open: string[]; refused: number } | { error: 'not-configured' | 'bad-index'; count: number } {
+  const urls = (Array.isArray(settings.urls) ? settings.urls : [])
+    .filter((url): url is string => typeof url === 'string' && url !== '');
+  if (urls.length === 0) {
+    return { error: 'not-configured', count: 0 };
+  }
+  let selected = urls;
+  if (urlIndex !== undefined) {
+    if (!Number.isInteger(urlIndex) || urlIndex < 0 || urlIndex >= urls.length) {
+      return { error: 'bad-index', count: urls.length };
+    }
+    selected = [urls[urlIndex]];
+  }
+  const open: string[] = [];
+  let refused = 0;
+  for (const url of selected) {
+    const sanitized = sanitizeUrl(url);
+    if (sanitized && isHttpUrl(sanitized)) {
+      open.push(sanitized);
+    } else {
+      refused++;
+    }
+  }
+  return { open, refused };
+}
+
+/** caps for freeter_show_notification (title / body characters) */
+export const maxNotificationTitleChars = 100;
+export const maxNotificationBodyChars = 500;
+
+/** strips control characters and truncates a toast text to max characters */
+export function cleanNotificationText(text: string, max: number): string {
+  // eslint-disable-next-line no-control-regex
+  const cleaned = text.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim();
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
+}
+
+/** value shown in place of a secret setting */
+export const maskedSecretValue = '***';
+
+/** setting keys whose NAME looks secret (heuristic, applies to every widget type) */
+const secretLookingKeyRe = /token|password|secret|apikey|api_key/i;
+
+function isEmptySetting(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
+
+/** masks every `enc:v1:` ciphertext string found at any depth of a value */
+function maskCiphertextDeep(value: unknown): unknown {
+  if (isEncryptedSecret(value)) {
+    return maskedSecretValue;
+  }
+  if (Array.isArray(value)) {
+    return value.map(maskCiphertextDeep);
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, maskCiphertextDeep(v)]));
+  }
+  return value;
+}
+
+/**
+ * Returns a copy of a widget's settings that is safe to return over MCP:
+ * - every key declared secret for the widget type (secretSettingsByWidgetType,
+ *   exportOnlyBlankedSettingsByWidgetType) is masked when set, whatever its
+ *   value is: legacy plaintext saved before secrets were encrypted included;
+ * - every string key whose name looks secret (token/password/secret/apikey) is
+ *   masked when non-empty;
+ * - every `enc:v1:` ciphertext, under any key and at any depth, is masked.
+ * Empty values stay as they are, so a client can still see "not set".
+ */
+export function maskWidgetSettings(type: string, settings: Record<string, unknown>): Record<string, unknown> {
+  const declared = new Set([...(secretSettingsByWidgetType[type] ?? []), ...(exportOnlyBlankedSettingsByWidgetType[type] ?? [])]);
+  return Object.fromEntries(Object.entries(settings ?? {}).map(([key, value]) => {
+    if (declared.has(key) && !isEmptySetting(value)) {
+      return [key, maskedSecretValue];
+    }
+    if (secretLookingKeyRe.test(key) && typeof value === 'string' && value !== '') {
+      return [key, maskedSecretValue];
+    }
+    return [key, maskCiphertextDeep(value)];
+  }));
 }
 
 /**
@@ -782,4 +983,118 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
   data.events = [...data.events, { id: eventId, title, date, description }];
   data.nextEventId = eventId + 1;
   return { eventId };
+}
+
+/* ---- T012: monitor widgets (freeter_read_monitors) ----
+ * None of the monitor widgets persists its last check result: http-monitor,
+ * port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci and
+ * github-prs keep it in renderer memory only. So the summary is
+ * configuration-level (what is watched, how often), built from saved
+ * settings without any network call. alert-inbox is the exception: its
+ * received alerts are widget data, summarized by the tool.
+ */
+
+/** widget types reported by freeter_read_monitors */
+export const monitorWidgetTypes: readonly string[] = [
+  'http-monitor', 'port-watcher', 'prometheus-stat', 'json-stat',
+  'grafana-alerts', 'github-ci', 'github-prs', 'alert-inbox',
+];
+
+/**
+ * A URL that is safe to show: user info (user:password@) is removed and the
+ * value of every query parameter whose name looks secret is masked. A value
+ * that doesn't parse as a URL is returned as-is unless it is ciphertext.
+ */
+export function redactUrlForDisplay(value: unknown): string {
+  if (typeof value !== 'string' || value === '') {
+    return '';
+  }
+  if (isEncryptedSecret(value)) {
+    return maskedSecretValue;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  url.username = '';
+  url.password = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (secretLookingKeyRe.test(key) || /^(key|auth|sig|signature|access_?key|code)$/i.test(key)) {
+      url.searchParams.set(key, maskedSecretValue);
+    }
+  }
+  return url.toString();
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? (isEncryptedSecret(value) ? maskedSecretValue : value) : '';
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export interface MonitorSummary {
+  /** what the widget watches (URLs redacted) */
+  target: Record<string, unknown>;
+  /** refresh / check interval in seconds, null when the widget has none */
+  refreshSecs: number | null;
+  /** true when the widget is configured to authenticate (credentials never shown) */
+  usesAuth?: boolean;
+}
+
+/**
+ * Configuration-level summary of a monitor widget from its saved settings.
+ * Only whitelisted, non-secret fields are read; returns null for types that
+ * are not monitors.
+ */
+export function summarizeMonitorSettings(type: string, settings: Record<string, unknown>): MonitorSummary | null {
+  const s = settings ?? {};
+  const hasAuth = () => (s.authType === 'basic' || s.authType === 'bearer');
+  switch (type) {
+    case 'http-monitor':
+      return {
+        target: { url: redactUrlForDisplay(s.url), method: str(s.method) || 'GET', expectStatus: num(s.expectStatus) },
+        refreshSecs: num(s.intervalSecs),
+      };
+    case 'port-watcher':
+      return { target: { host: str(s.host), ports: str(s.ports) }, refreshSecs: num(s.refreshSecs) };
+    case 'prometheus-stat':
+      return {
+        target: { baseUrl: redactUrlForDisplay(s.baseUrl), query: str(s.query), mode: str(s.mode), warn: num(s.warn), crit: num(s.crit) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: hasAuth(),
+      };
+    case 'json-stat':
+      return {
+        target: { url: redactUrlForDisplay(s.url), jsonPath: str(s.jsonPath), label: str(s.label), warn: num(s.warn), crit: num(s.crit) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: hasAuth() || (typeof s.headersJson === 'string' && s.headersJson !== ''),
+      };
+    case 'grafana-alerts':
+      return {
+        target: { baseUrl: redactUrlForDisplay(s.baseUrl), source: str(s.source), stateFilter: str(s.stateFilter) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'github-ci':
+      return {
+        target: { repo: str(s.repo), branch: str(s.branch) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'github-prs':
+      return {
+        target: { repo: str(s.repo) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: typeof s.token === 'string' && s.token !== '',
+      };
+    case 'alert-inbox':
+      // fed by POST /ingest/<token>; the token itself is never reported
+      return { target: { feed: 'webhook ingest', configured: typeof s.ingestToken === 'string' && s.ingestToken !== '' }, refreshSecs: null };
+    default:
+      return null;
+  }
 }

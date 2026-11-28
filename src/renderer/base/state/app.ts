@@ -80,6 +80,12 @@ export function mergeAppStateWithPersistentAppState(
       appConfig: {
         ...appState.ui.appConfig,
         ...persistentAppState.ui.appConfig,
+        // one level deeper for mcp: a saved mcp config from before a field
+        // existed (e.g. allowActions) gets that field's default
+        mcp: {
+          ...appState.ui.appConfig.mcp,
+          ...persistentAppState.ui.appConfig?.mcp,
+        },
       },
       apps: {
         ...appState.ui.apps,

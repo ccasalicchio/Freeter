@@ -61,7 +61,7 @@ describe('sanitizeAppStateForExport', () => {
   it('should blank the MCP token and disable the MCP server', () => {
     const res = sanitizeAppStateForExport(doc({}, { appConfig: { uiTheme: 'dark', mcp: { enabled: true, port: 1234, token: 'bearer', allowExternal: true } } }));
 
-    expect(res.obj.ui).toEqual({ appConfig: { uiTheme: 'dark', mcp: { enabled: false, port: 1234, token: '', allowExternal: true } } });
+    expect(res.obj.ui).toEqual({ appConfig: { uiTheme: 'dark', mcp: { enabled: false, port: 1234, token: '', allowExternal: true, allowActions: false } } });
   })
 
   it('should not modify the input', () => {

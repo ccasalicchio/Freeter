@@ -87,6 +87,8 @@ import { createNotificationControllers } from '@/controllers/notification';
 import { createExecFileControllers } from '@/controllers/execFile';
 import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
 import { createAutoBackup } from '@/infra/autoBackup/autoBackup';
+import { performHttpRequest } from '@/infra/httpRequest/httpRequest';
+import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { createPluginControllers } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 
@@ -193,6 +195,9 @@ if (!app.requestSingleInstanceLock()) {
     // OS keychain encryption (widget safeStorage API, secret widget settings written over MCP)
     const safeStorageProvider = createSafeStorageProvider();
 
+    // shell (open URLs/paths): IPC controllers and the MCP freeter_open_link action
+    const shellProvider = createShellProvider();
+
     // localhost MCP server for AI clients (Settings > AI / MCP)
     const mcpServer = createFreeterMcpServer({
       appDataStorage,
@@ -200,13 +205,18 @@ if (!app.requestSingleInstanceLock()) {
       safeStorageProvider,
       appVersion: app.getVersion(),
       dataDir: dataDirRoot,
+      // action tools (opt-in: Settings > AI "Allow AI to trigger actions")
+      httpRequest: performHttpRequest,
+      openExternalUrl: url => shellProvider.openExternal(url),
+      showNotification: showDesktopNotification,
+      backupNow: () => autoBackup.runNow(),
       reloadRenderer: () => (appWindow as unknown as ElectronBrowserWindow | null)?.reload()
     });
     try {
       const appJson = await appDataStorage.getText('app');
       const mcpCfg = appJson ? JSON.parse(appJson)?.obj?.ui?.appConfig?.mcp : undefined;
       if (mcpCfg && typeof mcpCfg === 'object') {
-        mcpServer.start({ enabled: !!mcpCfg.enabled, port: Number(mcpCfg.port) || 39587, token: String(mcpCfg.token ?? ''), allowExternal: !!mcpCfg.allowExternal });
+        mcpServer.start({ enabled: !!mcpCfg.enabled, port: Number(mcpCfg.port) || 39587, token: String(mcpCfg.token ?? ''), allowExternal: !!mcpCfg.allowExternal, allowActions: mcpCfg.allowActions === true });
       }
     } catch {
       // malformed state: leave the MCP server off
@@ -236,7 +246,6 @@ if (!app.requestSingleInstanceLock()) {
     const writeTextIntoClipboardUseCase = createWriteTextIntoClipboardUseCase({ clipboardProvider });
     const readTextFromClipboardUseCase = createReadTextFromClipboardUseCase({ clipboardProvider });
 
-    const shellProvider = createShellProvider();
     const openExternalUrlUseCase = createOpenExternalUrlUseCase({ shellProvider });
     const openPathUseCase = createOpenPathUseCase({ shellProvider })
 

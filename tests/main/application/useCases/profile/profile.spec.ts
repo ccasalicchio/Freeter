@@ -184,7 +184,7 @@ describe('buildProfileBackup', () => {
     const backup = await buildProfileBackup(appDataStorage, widgetDataStorageManager);
 
     const appConfig = appStateOf(backup!).obj.ui.appConfig;
-    expect(appConfig.mcp).toEqual({ enabled: false, port: 39587, token: '', allowExternal: false });
+    expect(appConfig.mcp).toEqual({ enabled: false, port: 39587, token: '', allowExternal: false, allowActions: false });
     expect(appConfig.autoBackup).toEqual({ enabled: true, folder: 'C:\\backups', onClose: true });
     expect(appConfig.mainHotkey).toBe('CmdOrCtrl+Shift+F');
   })
