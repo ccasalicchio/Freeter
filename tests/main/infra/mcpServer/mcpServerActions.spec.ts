@@ -111,7 +111,8 @@ async function waitForListening(port: number): Promise<void> {
 
 const okResponse: HttpResponse = { ok: true, status: 204, statusText: 'No Content', body: 'response-body-not-echoed' };
 
-async function setup(mcp: Record<string, unknown> = { allowActions: true }) {
+/** `applied`: allowActions as last applied over the set-mcp-config IPC (default: mirrors the saved value) */
+async function setup(mcp: Record<string, unknown> = { allowActions: true }, applied: boolean = mcp.allowActions === true) {
   const appDataStorage = createMemoryStorage({ app: fixtureAppJson(mcp) });
   const deps = {
     decryptString: jest.fn((cipherText: string): string => cipherText === 'URLCIPHER' ? 'https://decrypted.example/hook' : 'x'),
@@ -138,7 +139,7 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }) {
     backupNow: deps.backupNow,
   });
   const port = await getFreePort();
-  server.start({ enabled: true, port, token: mcpToken });
+  server.start({ enabled: true, port, token: mcpToken, allowActions: applied });
   await waitForListening(port);
   const client = new Client({ name: 'test', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
@@ -164,7 +165,7 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }) {
     expect(deps.backupNow).not.toHaveBeenCalled();
   };
   return {
-    client, deps, call, outputs, setMcp, savedMcp, noSideEffects,
+    client, deps, call, outputs, setMcp, savedMcp, noSideEffects, appDataStorage,
     teardown: async () => {
       // the bearer token must never appear in any tool output
       for (const text of outputs) {
@@ -210,18 +211,32 @@ describe('MCP server: action tools gate (Settings > AI "Allow AI to trigger acti
   });
 
   it('should read the toggle from the saved state on every call (no restart)', async () => {
-    const { call, deps, setMcp, teardown } = await setup({ allowActions: false });
+    const { call, deps, setMcp, teardown } = await setup({ allowActions: true });
     try {
-      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
-      expect(deps.httpRequest).not.toHaveBeenCalled();
-
-      await setMcp({ allowActions: true });
       expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
       expect(deps.httpRequest).toHaveBeenCalledTimes(1);
 
       await setMcp({ allowActions: false });
       expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(true);
       expect(deps.httpRequest).toHaveBeenCalledTimes(1);
+
+      await setMcp({ allowActions: true });
+      expect((await call('freeter_trigger_webhook', { widgetId: 'WH1' })).isError).toBe(false);
+      expect(deps.httpRequest).toHaveBeenCalledTimes(2);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should refuse when the user applied OFF even if the saved state still says on, and save OFF at once', async () => {
+    // the renderer saves debounced; an MCP write reloads it and could drop that save
+    const { call, savedMcp, noSideEffects, teardown } = await setup({ allowActions: true }, false);
+    try {
+      for (const [name, args] of actionCalls) {
+        expect((await call(name, args)).isError).toBe(true);
+      }
+      noSideEffects();
+      expect((await savedMcp()).allowActions).toBe(false);
     } finally {
       await teardown();
     }

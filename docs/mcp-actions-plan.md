@@ -64,7 +64,12 @@ These make external things happen, so they ship behind a toggle in
 Settings → AI ("Allow AI to trigger actions", default OFF), stored as
 `ui.appConfig.mcp.allowActions`. Every action tool reads it from the SAVED
 state on each call (only `=== true` counts), so a change applies without a
-restart — after the renderer's state save, which is debounced by up to 5 s.
+restart, AND requires the value last applied by the user (Settings OK sends
+the mcp config to main over `set-mcp-config`; startup uses the saved value).
+Reason: the renderer saves its state debounced (5 s) with no flush on unload,
+and every MCP write reloads the renderer, which would drop a pending save of
+OFF. So OFF applies immediately (and main writes it to the saved state at
+once); ON applies once the renderer's save lands (up to 5 s).
 No state version bump: `mergeAppStateWithPersistentAppState` merges `mcp` one
 level deep, so saved configs without the field default to off. Profile
 exports/backups store it off; `freeter_undo` keeps the current MCP config.

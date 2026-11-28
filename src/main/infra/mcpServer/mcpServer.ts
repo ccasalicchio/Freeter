@@ -44,6 +44,8 @@ export interface McpServerConfig {
   token: string;
   /** bind all interfaces (WSL / LAN access); default binds 127.0.0.1 only */
   allowExternal?: boolean;
+  /** Settings > AI "Allow AI to trigger actions", as last applied by the user */
+  allowActions?: boolean;
 }
 
 type Deps = {
@@ -148,13 +150,40 @@ export function createFreeterMcpServer({
   }
 
   /**
-   * Gate of every action tool: reads the SAVED state on each call (so the
-   * Settings > AI toggle applies without a restart) and returns it only when
-   * "Allow AI to trigger actions" is on.
+   * "Allow AI to trigger actions" as last applied from Settings > AI (the
+   * set-mcp-config IPC on OK, or the saved value at startup). Needed on top of
+   * the saved state: the renderer saves its state debounced (5 s) and an MCP
+   * write reloads the renderer, which would drop a pending save of OFF.
+   */
+  let appliedAllowActions = false;
+
+  /**
+   * When the user switched actions off, write that into the saved state at
+   * once (without reloading the renderer), so it survives a reload or restart
+   * that would otherwise drop the renderer's debounced save.
+   */
+  async function persistActionsOff(): Promise<void> {
+    try {
+      const json = await appDataStorage.getText('app');
+      const doc = json ? JSON.parse(json) : null;
+      const mcp = doc?.obj?.ui?.appConfig?.mcp;
+      if (mcp && typeof mcp === 'object' && mcp.allowActions !== false && 'allowActions' in mcp) {
+        mcp.allowActions = false;
+        await appDataStorage.setText('app', JSON.stringify(doc));
+      }
+    } catch (err) {
+      logToFile('warn', `mcp: could not save actions off: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * Gate of every action tool: on only when the toggle is on both as last
+   * applied by the user and in the SAVED state, read on each call (so the
+   * Settings > AI toggle applies without a restart).
    */
   async function readStateForAction(tool: string, widgetId?: string) {
     const state = await readState();
-    if (!actionsAllowed(state)) {
+    if (!appliedAllowActions || !actionsAllowed(state)) {
       logAction(tool, widgetId, 'refused (actions are off)');
       return null;
     }
@@ -1247,6 +1276,10 @@ export function createFreeterMcpServer({
   return {
     start(config: McpServerConfig): void {
       this.stop();
+      appliedAllowActions = config.allowActions === true;
+      if (!appliedAllowActions) {
+        void persistActionsOff();
+      }
       if (!config.enabled || !config.token) {
         return;
       }

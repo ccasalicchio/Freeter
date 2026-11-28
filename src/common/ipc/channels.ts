@@ -200,7 +200,7 @@ export type IpcFsListDirRes = FsListDirResult;
 
 /** Apply MCP server config (start/stop/restart the localhost MCP endpoint). */
 export const ipcSetMcpConfigChannel = makeIpcChannelName('set-mcp-config');
-export type IpcSetMcpConfigArgs = [config: { enabled: boolean; port: number; token: string; allowExternal?: boolean }];
+export type IpcSetMcpConfigArgs = [config: { enabled: boolean; port: number; token: string; allowExternal?: boolean; allowActions?: boolean }];
 export type IpcSetMcpConfigRes = void;
 
 /** Show an OS desktop notification (toast) via Electron Notification. */
