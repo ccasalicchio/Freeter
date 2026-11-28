@@ -18,6 +18,12 @@ export interface McpConfig {
   token: string;
   /** also accept connections from WSL / other devices (binds all interfaces) */
   allowExternal: boolean;
+  /**
+   * let MCP clients trigger actions (fire webhooks, open links, show
+   * notifications, run a backup). Off by default; the MCP server reads it
+   * from the saved state on every action call.
+   */
+  allowActions: boolean;
 }
 
 export interface ShortcutsConfig {
@@ -46,7 +52,7 @@ export function createDefaultAutoBackupConfig(): AutoBackupConfig {
 }
 
 export function createDefaultMcpConfig(): McpConfig {
-  return { enabled: false, port: 39587, token: '', allowExternal: false };
+  return { enabled: false, port: 39587, token: '', allowExternal: false, allowActions: false };
 }
 
 export function createDefaultShortcutsConfig(): ShortcutsConfig {

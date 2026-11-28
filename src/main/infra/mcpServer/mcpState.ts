@@ -39,7 +39,12 @@ export interface AppStateDoc {
     ui: {
       projectSwitcher?: { projectIds?: string[]; currentProjectId?: string;[key: string]: unknown };
       shelf?: { widgetList?: { id: string; widgetId: string }[];[key: string]: unknown };
-      appConfig?: { uiTheme?: string;[key: string]: unknown };
+      appConfig?: {
+        uiTheme?: string;
+        /** MCP server config (renderer McpConfig); allowActions gates the action tools */
+        mcp?: { allowActions?: unknown;[key: string]: unknown };
+        [key: string]: unknown
+      };
       [key: string]: unknown
     };
     [key: string]: unknown;
@@ -71,6 +76,48 @@ export function encryptSecretSettingsForType(
     }
   }
   return result;
+}
+
+/**
+ * True only when Settings > AI "Allow AI to trigger actions" is on in the
+ * saved state (`ui.appConfig.mcp.allowActions === true`). Anything else
+ * (missing state/config/field, a non-boolean value) means off.
+ */
+export function actionsAllowed(state: AppStateDoc | null): boolean {
+  return state?.obj?.ui?.appConfig?.mcp?.allowActions === true;
+}
+
+/**
+ * For freeter_undo: returns the state JSON to restore, with its MCP server
+ * config (token, allowActions, ...) replaced by the CURRENT saved one, so an
+ * undo can never turn the actions toggle back on, or bring back a revoked
+ * token. Returns the snapshot unchanged when either side can't be parsed or
+ * has no appConfig (nothing to carry over).
+ */
+export function withCurrentMcpConfig(snapshotJson: string, currentJson: string | undefined): string {
+  let snapshot: { obj?: { ui?: { appConfig?: Record<string, unknown> } } };
+  let current: { obj?: { ui?: { appConfig?: Record<string, unknown> } } };
+  try {
+    snapshot = JSON.parse(snapshotJson);
+    current = currentJson === undefined ? {} : JSON.parse(currentJson);
+  } catch {
+    return snapshotJson;
+  }
+  const snapConfig = snapshot?.obj?.ui?.appConfig;
+  if (!snapConfig || typeof snapConfig !== 'object') {
+    return snapshotJson;
+  }
+  const currentMcp = current?.obj?.ui?.appConfig?.mcp;
+  if (currentMcp && typeof currentMcp === 'object') {
+    snapConfig.mcp = currentMcp;
+  } else {
+    // no current config: fail closed on the toggle
+    const snapMcp = snapConfig.mcp;
+    if (snapMcp && typeof snapMcp === 'object') {
+      (snapMcp as Record<string, unknown>).allowActions = false;
+    }
+  }
+  return JSON.stringify(snapshot);
 }
 
 /** value shown in place of a secret setting */

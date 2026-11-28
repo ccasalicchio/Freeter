@@ -27,7 +27,7 @@ import {
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
   addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData,
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
-  getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings
+  getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings, withCurrentMcpConfig
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload
@@ -606,7 +606,9 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
         if (current !== undefined) {
           pushUndo({ label: `undo of: ${entry.label}`, at, appStateJson: current });
         }
-        await appDataStorage.setText('app', entry.appStateJson);
+        // the MCP config (token, actions toggle) always stays as currently saved:
+        // undo must not re-enable actions the user turned off since
+        await appDataStorage.setText('app', withCurrentMcpConfig(entry.appStateJson, current));
         reloadRenderer();
       } else if (entry.widgetData) {
         const { widgetId, key, prevText } = entry.widgetData;
