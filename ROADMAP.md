@@ -51,11 +51,11 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Settings → Shortcuts tab (customizable project/workflow/edit-mode bindings)
 - Settings → AI tab: **Freeter MCP server** (streamable-HTTP, bearer-token)
   with optional WSL/network access (binds 0.0.0.0; loopback-only by
-  default) — verified end-to-end from Claude Code in WSL. **37 tools**:
+  default) — verified end-to-end from Claude Code in WSL. **39 tools**:
   navigation/search, project + workflow lifecycle (create, rename,
   duplicate, reorder, archive), widget create/update/resize/delete, content
   tools for notes, to-dos, snippets, kanban and calendar, plus a 20-entry
-  undo; secret-looking settings are masked and password-vault widgets are
+  undo, plus `freeter_get_app_info` / `freeter_set_theme`; secret-looking settings are masked and password-vault widgets are
   excluded. MCP resources `freeter://note/{id}` and `freeter://todo/{id}`
   (see docs/mcp-actions-plan.md, phases 1-2)
 - Developer widgets: **Webhook Button**, **Git Status**, **GitHub CI**,

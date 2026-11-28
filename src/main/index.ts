@@ -198,6 +198,8 @@ if (!app.requestSingleInstanceLock()) {
       appDataStorage,
       widgetDataStorageManager,
       safeStorageProvider,
+      appVersion: app.getVersion(),
+      dataDir: dataDirRoot,
       reloadRenderer: () => (appWindow as unknown as ElectronBrowserWindow | null)?.reload()
     });
     try {

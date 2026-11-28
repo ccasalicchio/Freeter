@@ -45,7 +45,10 @@ function fixtureAppJson() {
           INBOX: { id: 'INBOX', type: 'alert-inbox', coreSettings: { name: 'Inbox' }, settings: { token: 'ingest-secret' } },
         },
       },
-      ui: { projectSwitcher: { projectIds: ['P1'], currentProjectId: 'P1' } }
+      ui: {
+        projectSwitcher: { projectIds: ['P1'], currentProjectId: 'P1' },
+        appConfig: { uiTheme: 'auto', mcp: { enabled: true, token: 'test-mcp-token' } }
+      }
     }
   });
 }
@@ -92,6 +95,8 @@ async function setup(encryptString = jest.fn((plainText: string) => `CIPHER(${pl
     widgetDataStorageManager: createObjectManager(async () => createMemoryStorage(), async () => true),
     reloadRenderer: jest.fn(),
     safeStorageProvider: { encryptString },
+    appVersion: '3.0.0-test',
+    dataDir: '/data/freeter-data',
   });
   const port = await getFreePort();
   server.start({ enabled: true, port, token: mcpToken });
@@ -186,3 +191,54 @@ describe('MCP server: secret widget settings', () => {
     }
   })
 })
+
+describe('MCP server: app info and theme', () => {
+  it('freeter_get_app_info should report version, theme, data dir and current project/workflow without secrets', async () => {
+    const { client, teardown } = await setup();
+    try {
+      const res = await client.callTool({ name: 'freeter_get_app_info', arguments: {} });
+      expect(res.isError).toBeFalsy();
+      const text = (res.content as { text: string }[])[0].text;
+      const info = JSON.parse(text);
+      expect(info.version).toBe('3.0.0-test');
+      expect(info.dataDir).toBe('/data/freeter-data');
+      expect(info.theme.id).toBe('auto');
+      expect(info.currentProject).toEqual({ id: 'P1', name: 'Alpha' });
+      expect(info.currentWorkflow).toEqual({ id: 'W1', name: 'Main' });
+      expect(text).not.toContain(mcpToken);
+      expect(text).not.toContain('ingest-secret');
+    } finally {
+      await teardown();
+    }
+  })
+
+  it('freeter_set_theme should switch the theme and be undoable', async () => {
+    const { client, readAppJson, teardown } = await setup();
+    try {
+      const res = await client.callTool({ name: 'freeter_set_theme', arguments: { themeId: 'dracula' } });
+      expect(res.isError).toBeFalsy();
+      expect(JSON.parse((await readAppJson())!).obj.ui.appConfig.uiTheme).toBe('dracula');
+
+      await client.callTool({ name: 'freeter_undo', arguments: {} });
+      expect(JSON.parse((await readAppJson())!).obj.ui.appConfig.uiTheme).toBe('auto');
+    } finally {
+      await teardown();
+    }
+  })
+
+  it('freeter_set_theme should reject unknown ids listing the valid ones and write nothing', async () => {
+    const { client, readAppJson, teardown } = await setup();
+    try {
+      const before = await readAppJson();
+      const res = await client.callTool({ name: 'freeter_set_theme', arguments: { themeId: 'neon' } });
+      expect(res.isError).toBe(true);
+      const text = (res.content as { text: string }[])[0].text;
+      expect(text).toContain('neon');
+      expect(text).toContain('high-contrast');
+      expect(text).toContain('auto');
+      expect(await readAppJson()).toBe(before);
+    } finally {
+      await teardown();
+    }
+  })
+});
