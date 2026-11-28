@@ -169,6 +169,37 @@ describe('MCP server: secret widget settings', () => {
     }
   })
 
+  it('freeter_create_widget should create the newly listed influxdb-stat and loki-logs widgets with their secrets encrypted', async () => {
+    const { client, readWidgets, teardown } = await setup();
+    try {
+      const influx = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type: 'influxdb-stat', name: 'Influx', settings: { baseUrl: 'http://i:8086', org: 'acme', token: 'influx_tok' } } });
+      expect(influx.isError).toBeFalsy();
+      const loki = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type: 'loki-logs', name: 'Logs', settings: { baseUrl: 'http://l:3100', authType: 'basic', username: '1', password: 'loki_pw' } } });
+      expect(loki.isError).toBeFalsy();
+      const prom = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type: 'prometheus-stat', name: 'Prom', settings: { baseUrl: 'http://p:9090', query: 'up', authType: 'bearer', token: 'prom_tok' } } });
+      expect(prom.isError).toBeFalsy();
+
+      const all = Object.values(await readWidgets() as Record<string, { type: string; settings: Record<string, unknown> }>);
+      expect(all.find(w => w.type === 'influxdb-stat')?.settings).toEqual({ baseUrl: 'http://i:8086', org: 'acme', token: 'enc:v1:CIPHER(influx_tok)' });
+      expect(all.find(w => w.type === 'loki-logs')?.settings).toEqual({ baseUrl: 'http://l:3100', authType: 'basic', username: '1', password: 'enc:v1:CIPHER(loki_pw)' });
+      expect(all.find(w => w.type === 'prometheus-stat')?.settings).toMatchObject({ token: 'enc:v1:CIPHER(prom_tok)' });
+    } finally {
+      await teardown();
+    }
+  })
+
+  it('freeter_create_widget should still refuse the deliberately excluded alert-inbox and password-vault types', async () => {
+    const { client, teardown } = await setup();
+    try {
+      for (const type of ['alert-inbox', 'password-vault']) {
+        const res = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type, name: 'X' } });
+        expect(res.isError).toBe(true);
+      }
+    } finally {
+      await teardown();
+    }
+  })
+
   it('freeter_get_widget should keep masking an encrypted token', async () => {
     const { client, teardown } = await setup();
     try {

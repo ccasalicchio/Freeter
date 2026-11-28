@@ -121,7 +121,21 @@ Grafana logo).
 
 ### Phase D — long tail (pick by demand)
 
-- **Loki logs tail** widget (LogQL `query_range`, tail-follow UI)
+- **Loki logs tail** widget — ✅ shipped (2026-11-28) as `loki-logs`: LogQL
+  `GET {base}/loki/api/v1/query_range` with `query`, `start`, `end`, `limit`,
+  `direction` (checked against the Grafana Loki HTTP API reference, docs
+  release-3.7.x: nanosecond-epoch times, `direction` forward/backward default
+  backward, `resultType: streams` values `[ns-timestamp-string, line]`,
+  `X-Scope-OrgID` for multi-tenant). First load fetches the newest `maxLines` of
+  the lookback window (backward); later polls fetch forward from the last seen
+  timestamp (inclusive) and de-duplicate by timestamp+stream+text, so lines
+  sharing a nanosecond are not lost. Newest-first monospace list capped at
+  `maxLines` (default 200, max 1000), pause/resume, optional desktop
+  notification for new lines containing a filter (never on first load; one toast
+  per poll). Auth: none / basic (Grafana Cloud: instance id + API token) /
+  bearer; `password` and `token` are secret settings. Matrix/vector results show
+  a "expects a log query" error. Lines that arrive late with a timestamp older
+  than the last seen one are not picked up. Listed by `freeter_read_monitors`.
 - **Uptime Kuma** (status page API) and **Healthchecks.io** (checks API) tiles — ✅ shipped
   (2026-11-28) as one `uptime-status` widget with a provider select (same
   list-of-checks UI, one summary/notification path). Kuma: public
@@ -131,7 +145,19 @@ Grafana logo).
   `X-Api-Key` (read-only key is enough; self-hosted base URL supported); `apiKey`
   is a secret setting. Optional desktop notification on up→down (not on first
   load). Listed by `freeter_read_monitors`.
-- **InfluxDB v2** (Flux query) stat widget
+- **InfluxDB v2** (Flux query) stat widget — ✅ shipped (2026-11-28) as
+  `influxdb-stat`: `POST {base}/api/v2/query?org=…` with
+  `Authorization: Token <token>`, `Content-Type: application/vnd.flux`,
+  `Accept: application/csv` and the Flux text as the body (checked against the
+  InfluxDB OSS v2 docs "Query with the InfluxDB API" and the "Annotated CSV"
+  reference). The response is annotated CSV: `#group`/`#datatype`/`#default`
+  annotation rows, a header row, data rows, tables separated by an empty line;
+  parsed with a quote-aware RFC 4180 splitter. Shows `_value` of the last row of
+  the last table (empty cells take the `#default`), optional unit, fixed
+  decimals, warn/crit thresholds (with invert) and a sparkline of the numeric
+  `_value`s of that table. A `,error,reference` table (an error sent with HTTP
+  200) and JSON `{code,message}` errors are shown. `token` is a secret setting.
+  Listed by `freeter_read_monitors`.
 - **MCP tools**: `freeter_read_monitors` (statuses of all monitor-type widgets)
   so AI assistants can answer "is anything down?" from the dashboard state
 - Vendor adapters only if the generic JSON widget proves insufficient
