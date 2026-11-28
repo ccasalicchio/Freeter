@@ -135,6 +135,12 @@ export function setupWidgetSut<T>(reactComp: ReactComponent<WidgetReactComponent
       execCmdLines: jest.fn(),
       ...mockWidgetApi.terminal
     },
+    snippetRunner: {
+      getDefaultInterpreter: jest.fn(() => undefined),
+      run: jest.fn(async () => ({ ok: true as const })),
+      isCodeWrittenByMcp: jest.fn(async () => false),
+      ...mockWidgetApi.snippetRunner
+    },
     widgets: {
       getWidgetsInCurrentWorkflow: jest.fn(),
       ...mockWidgetApi.widgets

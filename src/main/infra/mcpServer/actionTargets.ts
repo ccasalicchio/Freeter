@@ -28,9 +28,13 @@
 
 import { createHash } from 'node:crypto';
 import { AppStateDoc } from '@/infra/mcpServer/mcpState';
+import { snippetInterpreterKey } from '@common/base/snippetRunner';
 
 /** widget types whose settings hold an action target */
 export const actionTargetWidgetTypes: readonly string[] = ['webhook-button', 'link-opener', 'commander'];
+
+/** code-snippet settings key of the interpreter command Run executes; only the user can set it */
+export const snippetInterpreterSettingKey = snippetInterpreterKey;
 
 /** commander settings key of the per-widget "Allow AI to run" opt-in; only the user can set it */
 export const commanderAllowAiRunKey = 'allowAiRun';
@@ -98,6 +102,11 @@ export function hashActionTarget(type: string, target: ActionTargetValue): strin
 export interface ActionTargetRecord {
   /** hashes of the target values MCP writes introduced */
   mcp: string[];
+  /**
+   * code-snippet widgets (T017): hashes of the code texts MCP wrote, oldest
+   * first (widget DATA, so not covered by the state-based `mcp` list)
+   */
+  code?: string[];
 }
 
 export interface ActionTargetStore {
@@ -122,7 +131,8 @@ export function parseActionTargetStore(json: string | undefined): ActionTargetSt
     const widgets: Record<string, ActionTargetRecord> = {};
     for (const [id, rec] of Object.entries(doc.widgets as Record<string, Partial<ActionTargetRecord>>)) {
       const mcp = Array.isArray(rec?.mcp) ? rec.mcp.filter((h): h is string => typeof h === 'string') : [];
-      widgets[id] = { mcp };
+      const code = Array.isArray(rec?.code) ? rec.code.filter((h): h is string => typeof h === 'string') : [];
+      widgets[id] = code.length > 0 ? { mcp, code } : { mcp };
     }
     return { v: 1, widgets };
   } catch {
@@ -167,6 +177,36 @@ function addUnique(list: string[], hash: string): boolean {
   return true;
 }
 
+/** code-snippet widgets: their code (widget data) is tracked too, see the T017 section below */
+export const snippetWidgetType = 'code-snippet';
+
+/** per-widget bound of the MCP-written snippet code hashes (newest kept) */
+export const maxSnippetCodeHashesPerWidget = 64;
+
+export function hashSnippetCode(code: string): string {
+  return hashActionTarget(snippetWidgetType, { field: 'code', value: code });
+}
+
+/** adds (or moves to newest) a code hash; true when the store changed */
+function addSnippetCodeHash(store: ActionTargetStore, widgetId: string, hash: string): boolean {
+  const rec = recordOf(store, widgetId);
+  const list = rec.code ?? [];
+  const at = list.indexOf(hash);
+  if (at === list.length - 1 && at >= 0) {
+    return false;
+  }
+  if (at >= 0) {
+    list.splice(at, 1);
+  }
+  list.push(hash);
+  if (list.length > maxSnippetCodeHashesPerWidget) {
+    list.splice(0, list.length - maxSnippetCodeHashesPerWidget);
+  }
+  rec.code = list;
+  return true;
+}
+
+
 /**
  * Records the target values an MCP write introduces: compares every action
  * widget of `next` with the same widget in `prev` (for a clone made by
@@ -185,10 +225,17 @@ export function recordMcpTargetWrites(
   let changed = false;
   for (const [id, widget] of Object.entries(widgetsOf(next))) {
     const type = typeof widget?.type === 'string' ? widget.type : '';
+    const sourceId = clonedFrom[id];
+    if (type === snippetWidgetType) {
+      // the clone gets the source's code (duplicate_workflow copies widget data)
+      if (sourceId !== undefined) {
+        store.widgets[sourceId]?.code?.forEach(h => { changed = addSnippetCodeHash(store, id, h) || changed; });
+      }
+      continue;
+    }
     if (!actionTargetWidgetTypes.includes(type)) {
       continue;
     }
-    const sourceId = clonedFrom[id];
     if (sourceId !== undefined && store.widgets[sourceId]) {
       const rec = recordOf(store, id);
       store.widgets[sourceId].mcp.forEach(h => { changed = addUnique(rec.mcp, h) || changed; });
@@ -268,6 +315,11 @@ export function addLiveTargetHashes(live: Map<string, Set<string>>, widgets: Ite
   for (const [id, widget] of widgets) {
     const w = widget as WidgetLike;
     const type = typeof w?.type === 'string' ? w.type : '';
+    if (type === snippetWidgetType) {
+      // a live snippet keeps its record (its code hashes are bounded by recency instead)
+      live.set(id, live.get(id) ?? new Set<string>());
+      continue;
+    }
     if (!actionTargetWidgetTypes.includes(type)) {
       continue;
     }
@@ -296,6 +348,78 @@ export function keepCommanderOptInUserOnly(next: AppStateDoc, current: AppStateD
     }
     widget.settings = { ...widget.settings, [commanderAllowAiRunKey]: false };
     changed.push(id);
+  }
+  return changed;
+}
+
+// ---- code-snippet "Run" (T017) -------------------------------------------
+//
+// The snippet code is widget data, written by freeter_write_snippet. The
+// widget shows an "written by an AI client" indicator, and asks before Run,
+// while its current code is a text MCP wrote and the user has not edited it
+// since. Per-widget hashes of the MCP-written texts, same semantics as the
+// targets above (MCP writing the current text records nothing; a text the
+// user had earlier, put back by MCP, counts as MCP-written; undo never clears
+// a hash). Kept newest-last and bounded by recency, not by the app state:
+// every text undo can bring back is among the last undo-depth (20) MCP writes
+// of that widget, far under the cap.
+
+/**
+ * Records a snippet code text an MCP write puts in place of `prevCode`.
+ * Must run (and be persisted) BEFORE the text is written. Returns true when
+ * the store changed.
+ */
+export function recordMcpSnippetCodeWrite(store: ActionTargetStore, widgetId: string, prevCode: string | undefined, code: string): boolean {
+  const hash = hashSnippetCode(code);
+  if (prevCode === code && !store.widgets[widgetId]?.code?.includes(hash)) {
+    // MCP writing the text the user has right now locks nothing
+    return false;
+  }
+  return addSnippetCodeHash(store, widgetId, hash);
+}
+
+/** fail closed for an unreadable record: every current snippet text counts as MCP-written */
+export function recordSnippetCodesAsMcp(store: ActionTargetStore, codes: Iterable<[widgetId: string, code: string]>): void {
+  for (const [id, code] of codes) {
+    addSnippetCodeHash(store, id, hashSnippetCode(code));
+  }
+}
+
+/** whether this exact code text of the widget was written over MCP */
+export function isMcpWrittenSnippetCode(store: ActionTargetStore, widgetId: string, code: string): boolean {
+  return store.widgets[widgetId]?.code?.includes(hashSnippetCode(code)) ?? false;
+}
+
+/**
+ * The snippet interpreter (the command Run executes) can be set by the user
+ * only: in a state an MCP write is about to save, every code-snippet whose
+ * interpreter differs from the one it has in `current` (the saved state
+ * right now; a new widget has '', a duplicate_workflow clone its source's)
+ * gets that value back. Mutates `next`; returns the ids changed.
+ * Undo needs no pass: every interpreter it can restore was saved by the user.
+ */
+export function keepSnippetInterpreterUserOnly(
+  next: AppStateDoc,
+  current: AppStateDoc | null,
+  clonedFrom: Readonly<Record<string, string>> = {}
+): string[] {
+  const currentWidgets = widgetsOf(current);
+  const interpreterOf = (w: WidgetLike) => w?.type === snippetWidgetType ? str(w.settings?.[snippetInterpreterSettingKey]) : '';
+  const changed: string[] = [];
+  for (const [id, widget] of Object.entries(widgetsOf(next))) {
+    if (widget?.type !== snippetWidgetType) {
+      continue;
+    }
+    const sourceId = clonedFrom[id];
+    const allowed = currentWidgets[id] ? interpreterOf(currentWidgets[id]) : sourceId !== undefined ? interpreterOf(currentWidgets[sourceId]) : '';
+    const value = widget.settings?.[snippetInterpreterSettingKey];
+    if (value === undefined && allowed === '') {
+      continue;
+    }
+    if (value !== allowed) {
+      widget.settings = { ...widget.settings, [snippetInterpreterSettingKey]: allowed };
+      changed.push(id);
+    }
   }
   return changed;
 }

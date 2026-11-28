@@ -39,9 +39,11 @@ import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
 import {
   ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes, commanderAllowAiRunKey, commanderCmdLines,
-  createEmptyActionTargetStore, keepCommanderOptInUserOnly, mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore,
-  recordAllCurrentTargetsAsMcp, recordMcpTargetWrites
+  createEmptyActionTargetStore, isMcpWrittenSnippetCode, keepCommanderOptInUserOnly, keepSnippetInterpreterUserOnly, mcpWrittenTargets,
+  parseActionTargetStore, pruneActionTargetStore, recordAllCurrentTargetsAsMcp, recordMcpSnippetCodeWrite, recordMcpTargetWrites,
+  recordSnippetCodesAsMcp, snippetInterpreterSettingKey, snippetWidgetType
 } from '@/infra/mcpServer/actionTargets';
+import { snippetLanguages } from '@common/base/snippetRunner';
 import {
   UndoEntry, applyUndoOps, boundUndoEntries, conflictingOps, defaultUndoMaxBytes, describePath, diffState, hashValue,
   parseUndoHistory, serializeUndoHistory, undoEntryBytes, undoWidgetEntities
@@ -155,6 +157,8 @@ export function createFreeterMcpServer({
   }
 
   const allowAiRunRefusedMessage = `The commander setting "${commanderAllowAiRunKey}" ("Allow AI to run these command-lines") can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
+
+  const interpreterRefusedMessage = `The code-snippet setting "${snippetInterpreterSettingKey}" (the interpreter command the widget's Run button executes) can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
 
   const actionsOffMessage = 'AI actions are turned off in Freeter. To allow this, the user must enable "Allow AI to trigger actions" in Freeter: Settings > AI. Nothing was done.';
 
@@ -273,6 +277,21 @@ export function createFreeterMcpServer({
   let actionTargets: ActionTargetStore = createEmptyActionTargetStore();
   let loaded: Promise<void> | null = null;
 
+  /** [widget id, code] of every code-snippet widget of the state that has code */
+  async function currentSnippetCodes(state: AppStateDoc | null): Promise<[string, string][]> {
+    const codes: [string, string][] = [];
+    for (const [id, widget] of Object.entries(state?.obj?.entities?.widgets ?? {})) {
+      if ((widget as { type?: unknown })?.type !== snippetWidgetType) {
+        continue;
+      }
+      const code = await (await widgetDataStorageManager.getObject(id)).getText('code');
+      if (code !== undefined) {
+        codes.push([id, code]);
+      }
+    }
+    return codes;
+  }
+
   function ensureLoaded(): Promise<void> {
     loaded ??= (async () => {
       undoStack = parseUndoHistory(await appDataStorage.getText(undoStorageKey));
@@ -282,7 +301,9 @@ export function createFreeterMcpServer({
         // fail closed: treat every target in the state as MCP-written
         logToFile('warn', 'mcp: the MCP-written action targets record is unreadable; every current action target now needs a user edit before AI can fire it');
         actionTargets = createEmptyActionTargetStore();
-        recordAllCurrentTargetsAsMcp(actionTargets, await readState());
+        const state = await readState();
+        recordAllCurrentTargetsAsMcp(actionTargets, state);
+        recordSnippetCodesAsMcp(actionTargets, await currentSnippetCodes(state));
         await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
       } else {
         // nothing saved yet (first run with B007): targets already in the state are the user's
@@ -340,6 +361,7 @@ export function createFreeterMcpServer({
       const prevJson = await appDataStorage.getText('app');
       const prevState = parseAppState(prevJson);
       keepCommanderOptInUserOnly(stateObj, prevState);
+      keepSnippetInterpreterUserOnly(stateObj, prevState, clonedFrom);
       const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
       if (ops) {
         pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
@@ -364,10 +386,23 @@ export function createFreeterMcpServer({
     });
   }
 
-  function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string) {
+  /**
+   * `recordSnippetCode`: the text is a code-snippet's code; it is recorded as
+   * MCP-written (persisted BEFORE the text is written; if that fails nothing
+   * is written), so the widget flags it until the user edits it (T017).
+   */
+  function setWidgetTextWithUndo(widgetId: string, key: string, text: string, undoLabel: string, recordSnippetCode = false) {
     return locked(async () => {
       const storage = await widgetDataStorageManager.getObject(widgetId);
       const prevText = await storage.getText(key);
+      if (recordSnippetCode && recordMcpSnippetCodeWrite(actionTargets, widgetId, prevText, text)) {
+        try {
+          await appDataStorage.setText(actionTargetsStorageKey, JSON.stringify(actionTargets));
+        } catch (err) {
+          logToFile('error', `mcp: could not save the MCP-written snippet record, code not written: ${err instanceof Error ? err.message : String(err)}`);
+          throw err;
+        }
+      }
       pushUndo({
         label: undoLabel, at: new Date().toISOString(),
         widgetData: { widgetId, key, ...(prevText !== undefined ? { prevText } : {}), producedHash: hashValue(text) }
@@ -595,6 +630,9 @@ export function createFreeterMcpServer({
       }
       if (type === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
         return errorResult(allowAiRunRefusedMessage);
+      }
+      if (type === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
+        return errorResult(interpreterRefusedMessage);
       }
       const settingsToWrite = encryptSecrets(type, settings ?? {});
       if (!settingsToWrite) {
@@ -887,6 +925,9 @@ export function createFreeterMcpServer({
       if (widgetType === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
         return errorResult(allowAiRunRefusedMessage);
       }
+      if (widgetType === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
+        return errorResult(interpreterRefusedMessage);
+      }
       const settingsToWrite = settings && widgetType !== undefined ? encryptSecrets(widgetType, settings) : settings;
       if (settingsToWrite === null) {
         return errorResult(encryptFailedMessage);
@@ -1034,14 +1075,11 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_write_snippet', {
-      description: 'Replaces the code text of a code-snippet widget. The code is widget DATA (one undo entry); the optional language is a widget SETTING stored in the app state, so passing it makes a second, separate undo entry ("set snippet language").',
+      description: 'Replaces the code text of a code-snippet widget. The code is widget DATA (one undo entry); the optional language is a widget SETTING stored in the app state, so passing it makes a second, separate undo entry ("set snippet language"). There is no tool to run a snippet: only the user can, with the widget\'s Run button, which marks code written over MCP as AI-written and asks before running it until the user edits it. The interpreter setting is user-only.',
       inputSchema: {
         widgetId: z.string().describe('Code-snippet widget id (type "code-snippet")'),
         code: z.string().describe('New code text (replaces the current content)'),
-        language: z.enum([
-          'typescript', 'javascript', 'python', 'rust', 'go', 'sql', 'bash',
-          'json', 'yaml', 'html', 'css', 'csharp', 'java'
-        ]).optional().describe('Syntax-highlighting language (optional; updates the widget setting)')
+        language: z.enum(snippetLanguages).optional().describe('Syntax-highlighting language (optional; updates the widget setting)')
       }
     }, async ({ widgetId, code, language }) => {
       const state = await readState();
@@ -1053,7 +1091,7 @@ export function createFreeterMcpServer({
         updateWidgetInState(state, widgetId, { settings: { language } });
         await writeState(state, 'set snippet language');
       }
-      await setWidgetTextWithUndo(widgetId, 'code', code, 'write code snippet');
+      await setWidgetTextWithUndo(widgetId, 'code', code, 'write code snippet', true);
       return textResult(`Snippet updated (${code.length} chars${language ? `, language ${language}` : ''}).`);
     });
 
@@ -1550,6 +1588,14 @@ export function createFreeterMcpServer({
         httpServer = null;
         logToFile('info', 'mcp server stopped');
       }
+    },
+    /**
+     * Code Snippet "Run" (T017): whether this exact code of the widget was
+     * written over MCP and not changed in Freeter since. Works whether or not
+     * the server is running (the record is in the main DataStorage).
+     */
+    isSnippetCodeWrittenByMcp(widgetId: string, code: string): Promise<boolean> {
+      return locked(async () => isMcpWrittenSnippetCode(actionTargets, widgetId, code));
     }
   }
 }

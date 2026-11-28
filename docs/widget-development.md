@@ -128,6 +128,7 @@ Use `requiresApi` in your WidgetType to request access:
 | `process` | `getProcessInfo()`, `getSystemMetrics()` |
 | `shell` | `openApp()`, `openExternalUrl()`, `openPath()` |
 | `terminal` | `execCmdLines()` |
+| `snippetRunner` | `getDefaultInterpreter()`, `run()` (temp file + interpreter in a terminal window), `isCodeWrittenByMcp()` |
 | `widgets` | `getWidgetsInCurrentWorkflow()` |
 | `safeStorage` | `encryptString()`, `decryptString()` |
 

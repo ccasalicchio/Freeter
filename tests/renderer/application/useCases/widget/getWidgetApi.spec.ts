@@ -7,6 +7,8 @@ import { ClipboardProvider } from '@/application/interfaces/clipboardProvider';
 import { DataStorageRenderer } from '@/application/interfaces/dataStorage';
 import { ProcessProvider } from '@/application/interfaces/processProvider';
 import { TerminalProvider } from '@/application/interfaces/terminalProvider';
+import { SnippetRunnerProvider } from '@/application/interfaces/snippetRunnerProvider';
+import { fixtureProcessInfoWin } from '@testscommon/base/fixtures/process';
 import { createGetWidgetApiUseCase } from '@/application/useCases/widget/getWidgetApi';
 import { ActionBarItems } from '@/base/actionBar';
 import { WidgetContextMenuFactory } from '@/base/widget';
@@ -52,6 +54,11 @@ function setup() {
     execCmdLines: jest.fn()
   }
 
+  const snippetRunnerProvider = {
+    runSnippet: jest.fn(async (_code: string, _language: string, _interpreter: string) => ({ ok: true as const })),
+    isCodeWrittenByMcp: jest.fn(async (_widgetId: string, _code: string) => true)
+  } satisfies SnippetRunnerProvider
+
   const getWidgetsInCurrentWorkflowUseCase = jest.fn();
   const safeStorageProvider = {
     encryptString: jest.fn(),
@@ -68,6 +75,7 @@ function setup() {
     shellProvider,
     widgetDataStorageManager,
     terminalProvider,
+    snippetRunnerProvider,
     getWidgetsInCurrentWorkflowUseCase,
     safeStorageProvider,
     httpProvider: { request: jest.fn(async () => ({ ok: true, status: 200, statusText: 'OK', body: '' })) },
@@ -81,6 +89,7 @@ function setup() {
     widgetDataStorage,
     widgetDataStorageManager,
     terminalProvider,
+    snippetRunnerProvider,
     getWidgetsInCurrentWorkflowUseCase,
     notificationProvider,
 
@@ -257,6 +266,34 @@ describe('getWidgetApiUseCase()', () => {
     widgetApi.terminal.execCmdLines(['cmd1', 'cmd2'], 'cwd');
     expect(terminalProvider.execCmdLines).toHaveBeenCalledTimes(1);
     expect(terminalProvider.execCmdLines).toHaveBeenCalledWith(['cmd1', 'cmd2'], 'cwd');
+  })
+
+  it('should correctly setup snippetRunner module', async () => {
+    const {
+      getWidgetApiUseCase,
+      processProvider,
+      snippetRunnerProvider
+    } = setup()
+    processProvider.getProcessInfo.mockReturnValue(fixtureProcessInfoWin());
+
+    const widgetApi = getWidgetApiUseCase(widgetId, false, () => undefined, () => undefined, () => undefined, ['snippetRunner']);
+
+    expect(widgetApi.snippetRunner.getDefaultInterpreter('python')).toBe('python');
+    expect(widgetApi.snippetRunner.getDefaultInterpreter('rust')).toBeUndefined();
+    expect(await widgetApi.snippetRunner.run('print(1)', 'python', 'py -3')).toEqual({ ok: true });
+    expect(snippetRunnerProvider.runSnippet).toHaveBeenCalledWith('print(1)', 'python', 'py -3');
+    expect(await widgetApi.snippetRunner.isCodeWrittenByMcp('print(1)')).toBe(true);
+    // the widget id is bound by the factory, not passed by the widget
+    expect(snippetRunnerProvider.isCodeWrittenByMcp).toHaveBeenCalledWith(widgetId, 'print(1)');
+  })
+
+  it('should not run snippets from a widget preview', async () => {
+    const { getWidgetApiUseCase, snippetRunnerProvider } = setup()
+
+    const widgetApi = getWidgetApiUseCase(widgetId, true, () => undefined, () => undefined, () => undefined, ['snippetRunner']);
+
+    expect((await widgetApi.snippetRunner.run('print(1)', 'python', '')).ok).toBe(false);
+    expect(snippetRunnerProvider.runSnippet).not.toHaveBeenCalled();
   })
 
   it('should correctly setup notification module', () => {

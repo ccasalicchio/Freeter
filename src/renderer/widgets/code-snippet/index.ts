@@ -11,12 +11,12 @@ const widgetType: WidgetType<Settings> = {
     w: 3,
     h: 2
   },
-  description: 'The Code Snippet widget lets you store and edit code snippets with language-specific display, line numbers, and copy-to-clipboard support.',
+  description: 'The Code Snippet widget lets you store and edit code snippets with language-specific display, line numbers, copy-to-clipboard support, and run them with a configured interpreter in a terminal window.',
   maximizable: true,
   createSettingsState,
   settingsEditorComp,
   widgetComp,
-  requiresApi: ['clipboard', 'dataStorage']
+  requiresApi: ['clipboard', 'dataStorage', 'snippetRunner']
 }
 
 export default widgetType;

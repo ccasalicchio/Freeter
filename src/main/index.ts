@@ -69,6 +69,9 @@ import { createShowSaveFileDialogUseCase } from '@/application/useCases/dialog/s
 import { createShowOpenDirDialogUseCase } from '@/application/useCases/dialog/showOpenDirDialog';
 import { createTerminalControllers } from '@/controllers/terminal';
 import { createExecCmdLinesInTerminalUseCase } from '@/application/useCases/terminal/execCmdLinesInTerminal';
+import { createRunSnippetInTerminalUseCase } from '@/application/useCases/snippetRunner/runSnippetInTerminal';
+import { createSnippetRunnerControllers } from '@/controllers/snippetRunner';
+import { createSnippetTempFilesProvider } from '@/infra/snippetTempFiles/snippetTempFiles';
 import { createAppsProvider } from '@/infra/appsProvider/appsProvider';
 import { createChildProcessProvider } from '@/infra/childProcessProvider/childProcessProvider';
 import { createOpenPathUseCase } from '@/application/useCases/shell/openPath';
@@ -203,6 +206,15 @@ if (!app.requestSingleInstanceLock()) {
     const childProcessProvider = createChildProcessProvider();
     const execCmdLinesInTerminalUseCase = createExecCmdLinesInTerminalUseCase({ appsProvider, childProcessProvider, processProvider })
 
+    // Code Snippet "Run": temp files in a per-user app-owned dir (Windows: the
+    // local per-user temp, as cmd.exe can't start in a roamed UNC AppData;
+    // elsewhere userData, never the shared /tmp). Files of earlier sessions go at start.
+    const snippetTempFilesProvider = createSnippetTempFilesProvider(process.platform === 'win32'
+      ? join(app.getPath('temp'), 'freeter3-snippets')
+      : join(app.getPath('userData'), 'snippet-runs'));
+    void snippetTempFilesProvider.cleanup(0);
+    const runSnippetInTerminalUseCase = createRunSnippetInTerminalUseCase({ snippetTempFilesProvider, processProvider, execCmdLinesInTerminalUseCase });
+
     // localhost MCP server for AI clients (Settings > AI / MCP)
     const mcpServer = createFreeterMcpServer({
       appDataStorage,
@@ -313,6 +325,10 @@ if (!app.requestSingleInstanceLock()) {
       ...createTrayMenuControllers({ setTrayMenuUseCase }),
       ...createBrowserWindowControllers({ showBrowserWindowUseCase }),
       ...createTerminalControllers({ execCmdLinesInTerminalUseCase }),
+      ...createSnippetRunnerControllers({
+        runSnippetInTerminalUseCase,
+        isSnippetCodeWrittenByMcp: (widgetId, code) => mcpServer.isSnippetCodeWrittenByMcp(widgetId, code)
+      }),
       ...createSafeStorageControllers({ safeStorageEncryptUseCase, safeStorageDecryptUseCase }),
       ...createPluginControllers({ pluginProvider }),
       ...createProfileControllers({

@@ -67,6 +67,11 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   config-level monitor summary (T012); `get_widget` masks declared secrets and
   any ciphertext (B006); webhook, link and commander targets written over MCP
   are refused until the user edits them (B007)
+- **Code Snippet "Run"** (T017): runs the snippet through a configured or
+  per-language default interpreter in a terminal window (Commander infra,
+  code passed as a temp file, never on a command line); MCP can't run
+  snippets or set the interpreter, and code written over MCP is flagged with
+  a confirmation before Run
 - Developer widgets: **Webhook Button**, **Git Status**, **GitHub CI**,
   **GitHub PRs**, **File Explorer**, **HTTP Monitor**, **Port Watcher**,
   **Reminders** (plus earlier API Client, Code Snippet, System Monitor);
@@ -99,7 +104,6 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   Security notes); Alert Inbox ingest tokens stay plaintext at rest by design
   (matched by the main process)
 - **Monitoring long tail** — Loki, InfluxDB (phase D, by demand)
-- **Code Snippet "Run"** via a configured interpreter
 - Auto-update / release channel wiring (electron-builder publish is configured
   but unused); code signing for the MSI (blocked: requires a purchased
   code-signing certificate)

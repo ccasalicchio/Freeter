@@ -30,3 +30,5 @@ export { IconPicker, iconColors } from '@/ui/components/basic/iconPicker/iconPic
 export { glyphs, glyphsById } from '@/ui/assets/images/glyphs';
 export { Button } from '@/ui/components/basic/button';
 export { SettingActions, SettingBlock, SettingRow } from '@/ui/components/basic/settingsScreen/setting';
+export { snippetLanguages, getDefaultSnippetInterpreter } from '@common/base/snippetRunner';
+export type { RunSnippetResult } from '@common/base/snippetRunner';
