@@ -8,8 +8,8 @@
  * MCP server tools. Kept SDK-free so they are unit-testable.
  */
 
-import { needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
-import { secretSettingsByWidgetType } from '@/base/secretSettings';
+import { isEncryptedSecret, needsSecretEncryption, toEncryptedSecret } from '@common/base/secretSetting';
+import { exportOnlyBlankedSettingsByWidgetType, secretSettingsByWidgetType } from '@/base/secretSettings';
 
 interface EntityBase { id: string }
 interface ProjectEntity extends EntityBase {
@@ -71,6 +71,53 @@ export function encryptSecretSettingsForType(
     }
   }
   return result;
+}
+
+/** value shown in place of a secret setting */
+export const maskedSecretValue = '***';
+
+/** setting keys whose NAME looks secret (heuristic, applies to every widget type) */
+const secretLookingKeyRe = /token|password|secret|apikey|api_key/i;
+
+function isEmptySetting(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
+
+/** masks every `enc:v1:` ciphertext string found at any depth of a value */
+function maskCiphertextDeep(value: unknown): unknown {
+  if (isEncryptedSecret(value)) {
+    return maskedSecretValue;
+  }
+  if (Array.isArray(value)) {
+    return value.map(maskCiphertextDeep);
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, maskCiphertextDeep(v)]));
+  }
+  return value;
+}
+
+/**
+ * Returns a copy of a widget's settings that is safe to return over MCP:
+ * - every key declared secret for the widget type (secretSettingsByWidgetType,
+ *   exportOnlyBlankedSettingsByWidgetType) is masked when set, whatever its
+ *   value is: legacy plaintext saved before secrets were encrypted included;
+ * - every string key whose name looks secret (token/password/secret/apikey) is
+ *   masked when non-empty;
+ * - every `enc:v1:` ciphertext, under any key and at any depth, is masked.
+ * Empty values stay as they are, so a client can still see "not set".
+ */
+export function maskWidgetSettings(type: string, settings: Record<string, unknown>): Record<string, unknown> {
+  const declared = new Set([...(secretSettingsByWidgetType[type] ?? []), ...(exportOnlyBlankedSettingsByWidgetType[type] ?? [])]);
+  return Object.fromEntries(Object.entries(settings ?? {}).map(([key, value]) => {
+    if (declared.has(key) && !isEmptySetting(value)) {
+      return [key, maskedSecretValue];
+    }
+    if (secretLookingKeyRe.test(key) && typeof value === 'string' && value !== '') {
+      return [key, maskedSecretValue];
+    }
+    return [key, maskCiphertextDeep(value)];
+  }));
 }
 
 /**

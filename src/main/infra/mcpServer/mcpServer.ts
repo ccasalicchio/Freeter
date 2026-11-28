@@ -27,7 +27,7 @@ import {
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
   addKanbanCardToData, updateKanbanCardInData, moveKanbanCardInData,
   parseCalendarData, addCalendarEventToData, encryptSecretSettingsForType,
-  getAppInfo, setThemeInState, validThemeIds
+  getAppInfo, setThemeInState, validThemeIds, maskWidgetSettings
 } from '@/infra/mcpServer/mcpState';
 import {
   appendAlertEntries, createIngestRateLimiter, entriesToNotify, findWidgetByIngestToken, mapIngestPayload
@@ -638,9 +638,9 @@ export function createFreeterMcpServer({ appDataStorage, widgetDataStorageManage
       if (widget.type === 'password-vault') {
         return errorResult('Password vault widgets are not readable over MCP.');
       }
-      // secret-looking settings are masked; update_widget can still write them
-      const settings = Object.fromEntries(Object.entries(widget.settings as Record<string, unknown>).map(([k, v]) =>
-        /token|password|secret|apikey|api_key/i.test(k) && typeof v === 'string' && v !== '' ? [k, '***'] : [k, v]));
+      // declared secret keys, secret-looking keys and any ciphertext are masked;
+      // update_widget can still write them
+      const settings = maskWidgetSettings(widget.type, widget.settings);
       return textResult({ id: widget.id, type: widget.type, name: widget.coreSettings.name ?? '', settings });
     });
 
