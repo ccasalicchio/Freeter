@@ -17,6 +17,7 @@ import prometheusStat from './prometheus-stat';
 import note from './note';
 import timer from './timer';
 import toDoList from './to-do-list';
+import uptimeStatus from './uptime-status';
 import webpage from './webpage';
 import webQuery from './web-query';
 import imageMedia from './image-media';
@@ -50,6 +51,7 @@ const builtinWidgetTypes = [
   note,
   timer,
   toDoList,
+  uptimeStatus,
   webpage,
   webQuery,
   imageMedia,

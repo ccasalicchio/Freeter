@@ -73,7 +73,9 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   desktop-notification widget API
 - **Monitoring** (docs/monitoring-integrations-plan.md, phases A-C):
   **Prometheus Stat**, **JSON Stat**, **Grafana Alerts** (incl.
-  Alertmanager mode), **Grafana Panel**; alert webhook ingest
+  Alertmanager mode), **Grafana Panel**, **Uptime Status** (Uptime Kuma
+  public status page or Healthchecks.io checks; API key is a secret
+  setting; shows in `freeter_read_monitors`); alert webhook ingest
   (`POST /ingest/<token>` on the MCP listener) feeding the **Alert Inbox**
   widget with desktop notifications
 - Project archiving and workflow-tab archiving (hide without deleting);
@@ -96,8 +98,7 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   Stat Extra Headers as a secret (T007, branch `feat/export-secrets`, see
   Security notes); Alert Inbox ingest tokens stay plaintext at rest by design
   (matched by the main process)
-- **Monitoring long tail** — Loki, Uptime Kuma / Healthchecks.io, InfluxDB
-  (phase D, by demand)
+- **Monitoring long tail** — Loki, InfluxDB (phase D, by demand)
 - **Code Snippet "Run"** via a configured interpreter
 - Auto-update / release channel wiring (electron-builder publish is configured
   but unused); code signing for the MSI (blocked: requires a purchased

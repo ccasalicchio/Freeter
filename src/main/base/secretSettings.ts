@@ -20,6 +20,7 @@ export const secretSettingsByWidgetType: Readonly<Record<string, readonly string
   'grafana-panel': ['token'],
   'prometheus-stat': ['password', 'token'],
   'json-stat': ['password', 'token', 'headersJson'],
+  'uptime-status': ['apiKey'],
 };
 
 /**

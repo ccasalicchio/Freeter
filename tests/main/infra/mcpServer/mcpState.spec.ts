@@ -395,7 +395,7 @@ describe('secret widget settings', () => {
   const encrypt = jest.fn((text: string) => `CIPHER(${text})`);
   beforeEach(() => encrypt.mockClear());
 
-  it('should list the secret keys of the six token-bearing widget types, and not alert-inbox', () => {
+  it('should list the secret keys of the seven secret-bearing widget types, and not alert-inbox', () => {
     expect(secretSettingsByWidgetType).toEqual({
       'github-ci': ['token'],
       'github-prs': ['token'],
@@ -403,6 +403,7 @@ describe('secret widget settings', () => {
       'grafana-panel': ['token'],
       'prometheus-stat': ['password', 'token'],
       'json-stat': ['password', 'token', 'headersJson'],
+      'uptime-status': ['apiKey'],
     });
     expect(secretSettingsByWidgetType['alert-inbox']).toBeUndefined();
   })

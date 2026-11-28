@@ -583,7 +583,7 @@ export function createFreeterMcpServer({
           'github-ci', 'github-prs', 'webpage', 'web-query', 'commander',
           'timer', 'image-media', 'api-request', 'code-snippet', 'calendar',
           'kanban-board', 'rss-feed-reader', 'system-monitor', 'clipboard-history',
-          'file-opener'
+          'file-opener', 'uptime-status'
         ]).describe('Widget type'),
         name: z.string().describe('Widget display name'),
         settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)')

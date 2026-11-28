@@ -987,8 +987,8 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
 
 /* ---- T012: monitor widgets (freeter_read_monitors) ----
  * None of the monitor widgets persists its last check result: http-monitor,
- * port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci and
- * github-prs keep it in renderer memory only. So the summary is
+ * port-watcher, prometheus-stat, json-stat, grafana-alerts, github-ci,
+ * github-prs and uptime-status keep it in renderer memory only. So the summary is
  * configuration-level (what is watched, how often), built from saved
  * settings without any network call. alert-inbox is the exception: its
  * received alerts are widget data, summarized by the tool.
@@ -997,7 +997,7 @@ export function addCalendarEventToData(data: CalendarData, date: string, title: 
 /** widget types reported by freeter_read_monitors */
 export const monitorWidgetTypes: readonly string[] = [
   'http-monitor', 'port-watcher', 'prometheus-stat', 'json-stat',
-  'grafana-alerts', 'github-ci', 'github-prs', 'alert-inbox',
+  'grafana-alerts', 'github-ci', 'github-prs', 'alert-inbox', 'uptime-status',
 ];
 
 /**
@@ -1079,6 +1079,17 @@ export function summarizeMonitorSettings(type: string, settings: Record<string, 
         refreshSecs: num(s.refreshSecs),
         usesAuth: typeof s.token === 'string' && s.token !== '',
       };
+    case 'uptime-status': {
+      // Uptime Kuma reads a public status page (no auth); Healthchecks sends the API key
+      const provider = s.provider === 'healthchecks' ? 'healthchecks' : 'uptime-kuma';
+      return {
+        target: provider === 'healthchecks'
+          ? { provider, baseUrl: redactUrlForDisplay(s.baseUrl) || 'https://healthchecks.io/' }
+          : { provider, baseUrl: redactUrlForDisplay(s.baseUrl), slug: str(s.slug) },
+        refreshSecs: num(s.refreshSecs),
+        usesAuth: provider === 'healthchecks' && typeof s.apiKey === 'string' && s.apiKey !== '',
+      };
+    }
     case 'github-ci':
       return {
         target: { repo: str(s.repo), branch: str(s.branch) },
