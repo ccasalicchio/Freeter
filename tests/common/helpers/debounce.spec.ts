@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { debounce } from '@common/helpers/debounce';
+import { debounce, flushPendingDebounced } from '@common/helpers/debounce';
 
 jest.useFakeTimers();
 
@@ -65,5 +65,38 @@ describe('debounce', () => {
 
       expect(fn).not.toBeCalled();
     })
+  })
+})
+
+describe('debounce flush (B: window close)', () => {
+  it('flush() should run the pending call at once with the latest args, and only once', async () => {
+    const fn = jest.fn();
+    const d = debounce(fn, 3000);
+    d('a'); d('b');
+    await d.flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith('b');
+    jest.advanceTimersByTime(5000);
+    expect(fn).toHaveBeenCalledTimes(1);
+  })
+
+  it('flushPendingDebounced() should run and await every pending call', async () => {
+    const order: string[] = [];
+    const save = debounce(async (k: string) => { await Promise.resolve(); order.push(k); }, 3000);
+    const save2 = debounce(async (k: string) => { order.push(k); }, 3000);
+    save('note'); save2('todo');
+    await flushPendingDebounced();
+    expect(order.sort()).toEqual(['note', 'todo']);
+  })
+
+  it('should not flush cancelled or already-run calls', async () => {
+    const fn = jest.fn();
+    const a = debounce(fn, 1000);
+    const b = debounce(fn, 1000);
+    a('cancelled'); a.cancel();
+    b('ran'); jest.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    await flushPendingDebounced();
+    expect(fn).toHaveBeenCalledTimes(1);
   })
 })

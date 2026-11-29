@@ -10,6 +10,7 @@ import { AppStatePatch } from '@common/base/appStatePatch';
 import { isVersionedObject, unwrapVersionedObject } from '@common/base/versionedObject';
 import { StateStorage } from '@common/data/stateStorage';
 import { Store } from '@common/application/interfaces/store';
+import { flushPendingDebounced } from '@common/helpers/debounce';
 
 export interface SyncedAppStateStorage extends StateStorage<AppState, PersistentAppState> {
   /** call once the store has loaded: the loaded state becomes the sync base */
@@ -125,6 +126,9 @@ export function createSyncedAppStateStorage({ syncProvider, options, debounceMs 
     drainRemoteQueue();
   });
   syncProvider.onFlushRequest(async () => {
+    // pending debounced widget data saves (note text, to-dos) first: main is
+    // about to close/reload this window or quit
+    await flushPendingDebounced();
     clearTimeout(timer);
     await sendPending();
   });

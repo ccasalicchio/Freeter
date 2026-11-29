@@ -236,6 +236,16 @@ test('File > New Window: two windows edit different projects, and both edits sur
 
   // an edit made right before closing the secondary window is not lost: the window sends it
   // before it closes (closed at once, well inside the save debounce)
+  // ...including note text, which the Note widget saves on its own 3 s debounce
+  // after the reload the note is back in rendered view: switch it to the editor
+  await expect(async () => {
+    await second.getByTestId('widget-layout-item').first().hover();
+    await second.getByRole('button', { name: 'Switch to Editor' }).click({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  const secondEditor = second.locator('.cm-content:visible').first();
+  await secondEditor.click();
+  await second.keyboard.press('Control+End');
+  await second.keyboard.type(' +typed-right-before-close');
   await second.getByRole('button', { name: 'Enable Edit Mode' }).click();
   await addNoteWidget(second);
   await electronApp.evaluate(({ BrowserWindow }) => {
@@ -245,4 +255,7 @@ test('File > New Window: two windows edit different projects, and both edits sur
   await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   const afterClose = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
   expect((Object.values(afterClose.obj.entities.widgets) as { type: string }[]).filter(w => w.type === 'note')).toHaveLength(3);
+  const widgetsDir = join(profileDir, 'freeter-data', 'widgets');
+  const noteTexts = readdirSync(widgetsDir).map(id => join(widgetsDir, id, 'note')).filter(existsSync).map(f => readFileSync(f, 'utf-8'));
+  expect(noteTexts).toContain('edited-in-window-2 +typed-right-before-close');
 });
