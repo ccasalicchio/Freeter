@@ -6,6 +6,7 @@
 import { App } from '@/base/app';
 import { AppConfig, createDefaultAutoBackupConfig, createDefaultMcpConfig, createDefaultShortcutsConfig, createDefaultUpdatesConfig } from '@/base/appConfig';
 import { UpdateCheckState, createUpdateCheckState } from '@/base/updateCheck';
+import { PluginInfo } from '@common/base/plugin';
 import { Entity, EntityId } from '@/base/entity';
 import { EntityCollection } from '@/base/entityCollection';
 import { EntityIdList } from '@/base/entityList';
@@ -207,6 +208,13 @@ export enum EditTogglePos {
   TabBarRight = 3,
 }
 
+export interface PluginsState {
+  /** every plugin directory found by main, with its status (see Settings > Plugins) */
+  list: PluginInfo[];
+  /** false until the first scan has finished */
+  loaded: boolean;
+}
+
 export interface UiState {
   editMode: boolean;
   menuBar: boolean;
@@ -219,6 +227,8 @@ export interface UiState {
   memSaver: MemSaverState;
   modalScreens: ModalScreensState;
   palette: PaletteState;
+  /** not persisted: the plugins found by main (the consent store is main-owned) */
+  plugins: PluginsState;
   projectSwitcher: ProjectSwitcherState;
   shelf: ShelfState;
   /** not persisted: the last update-check result pushed by main */
@@ -296,6 +306,7 @@ export function createUiState(): UiState {
     palette: {
       widgetTypeIds: ['commander', 'file-opener', 'link-opener', 'note', 'timer', 'to-do-list', 'web-query', 'webpage']
     },
+    plugins: { list: [], loaded: false },
     projectSwitcher: {
       currentProjectId: '',
       projectIds: [],

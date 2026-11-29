@@ -1,0 +1,47 @@
+# create-freeter-plugin
+
+Starter files and SDK for third-party Freeter 3 widget plugins. The full guide
+(contract, sandbox, consent model) is in [`docs/plugins.md`](../../docs/plugins.md).
+
+- `template/`: a minimal plugin to copy and rename.
+- `examples/counter/`: a working sample (click counter with per-widget storage).
+- `sdk/freeter-plugin.d.ts`: types of `window.freeterPlugin`, the only API a plugin has.
+- `sdk/freeter-plugin-client.js`: the SDK client. Freeter injects it into every
+  plugin frame, so plugins don't bundle it. It's here for reference.
+
+## Quick start
+
+1. Copy `template/` to `<Freeter data>/plugins/my-plugin/`. The data folder is
+   `%APPDATA%\freeter3\freeter-data` on Windows,
+   `~/Library/Application Support/freeter3/freeter-data` on macOS and
+   `~/.config/freeter3/freeter-data` on Linux. **Settings → Plugins → Open Plugins
+   Folder** opens it.
+2. Edit `package.json`: set a unique reverse-domain `freeterWidget.typeId`, such as
+   `com.yourname.my-widget`, plus `name` and `version`.
+3. In Freeter, go to **Settings → Plugins**, click **Reload Plugins**, then turn on
+   **Enabled** and confirm the warning.
+4. In edit mode, add the widget from the **Add Widget** palette.
+
+After you edit the plugin's files, Freeter disables it until you enable it again.
+
+## Contract
+
+`package.json`:
+
+| field | rule |
+|---|---|
+| `freeterPlugin` | must be `true` |
+| `name`, `version` | required; `version` is semver (`1.2.3`) |
+| `main` | optional, default `index.js`; one `.js` bundle inside the plugin folder (max 2 MB) |
+| `freeterWidget.typeId` | required; lowercase reverse-domain with at least 3 labels (`com.example.clock`) |
+| `freeterWidget.name` | required; shown in the palette |
+| `freeterWidget.description`, `minW`, `minH` | optional; sizes are 1–12 grid cells (default 2) |
+| `freeterWidget.settings` | optional; up to 20 `{ key, label, type: "string" \| "number" \| "boolean", default }` |
+
+Freeter renders the editor for the declared settings itself. The plugin reads them with
+`freeterPlugin.getSettings()` and `freeterPlugin.onSettingsChange(fn)`.
+
+The bundle runs as a classic script after the SDK client, inside a document that
+contains an empty `<div id="root">`. It can use DOM APIs, inline styles,
+`data:`/`blob:` images and `freeterPlugin.storage` (JSON values per widget). It cannot
+use the network, `eval`, remote resources, popups or nested frames.

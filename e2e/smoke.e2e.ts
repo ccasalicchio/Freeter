@@ -3,8 +3,8 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { ElectronApplication, Page } from '@playwright/test';
 import { expect, showTopBar, test } from './fixtures';
@@ -188,4 +188,155 @@ test('export profile writes widget data and no MCP token', async ({ electronApp,
   expect(text).toContain('export-marker-text');
   expect(text).not.toContain(token);
   expect(text.toLowerCase()).not.toMatch(/"token"\s*:\s*"[^"]+/);
+});
+
+test('plugins: enable the sample plugin after consent, add it, and it runs sandboxed', async ({ electronApp, page, profileDir }) => {
+  // the plugins dir is <data dir>/plugins; the app is already running, so "Reload Plugins" picks it up
+  const pluginDir = join(profileDir, 'freeter-data', 'plugins', 'counter');
+  cpSync(resolve(__dirname, '..', 'packages', 'create-freeter-plugin', 'examples', 'counter'), pluginDir, { recursive: true });
+
+  // the consent prompt is a native dialog shown by main: answer "Enable" and record what it said
+  await electronApp.evaluate(({ dialog }) => {
+    const g = globalThis as unknown as { consentPrompts: string[] };
+    g.consentPrompts = [];
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const opts = args[args.length - 1] as { message: string; detail?: string };
+      g.consentPrompts.push(`${opts.message}\n${opts.detail ?? ''}`);
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  const consentPrompts = () => electronApp.evaluate(() => (globalThis as unknown as { consentPrompts: string[] }).consentPrompts);
+
+  await openSettings(electronApp, page);
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('button', { name: 'Reload Plugins' }).click();
+  const item = page.getByTestId('plugin-item');
+  await expect(item).toContainText('Counter (Sample Plugin)');
+  await expect(item).toContainText('freeter-plugin-counter 1.0.0');
+  await expect(item).toContainText(pluginDir);
+  await expect(item).toContainText('Disabled');
+  const enable = page.getByRole('checkbox', { name: 'Enable plugin Counter (Sample Plugin)' });
+  await expect(enable).not.toBeChecked();
+  expect(await consentPrompts()).toEqual([]);
+
+  await enable.click();
+  await expect(enable).toBeChecked();
+  await expect(item).toContainText('Enabled');
+  const prompts = await consentPrompts();
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('third-party code');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  // add the plugin widget from the palette
+  await createProject(page, 'Plugin Project');
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await page.getByText('Add Widget', { exact: true }).hover();
+  await page.getByTestId('palette-add').getByText('Counter (Sample Plugin)', { exact: true }).click();
+  await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
+
+  // it renders inside the sandboxed frame and works
+  const frameEl = page.getByTestId('plugin-frame');
+  await expect(frameEl).toHaveAttribute('sandbox', 'allow-scripts');
+  const frame = page.frameLocator('[data-testid="plugin-frame"]');
+  await expect(frame.getByTestId('counter-value')).toHaveText('0');
+  await expect(frame.getByText('Clicks')).toBeVisible();
+  await frame.getByRole('button', { name: 'Add' }).click();
+  await expect(frame.getByTestId('counter-value')).toHaveText('1');
+  // the count went to this widget's own data storage
+  const storedCounts = () => {
+    const widgetsDir = join(profileDir, 'freeter-data', 'widgets');
+    return existsSync(widgetsDir)
+      ? readdirSync(widgetsDir).map(id => join(widgetsDir, id, 'count')).filter(existsSync).map(f => readFileSync(f, 'utf-8'))
+      : [];
+  };
+  await expect.poll(storedCounts, { timeout: 10_000 }).toEqual(['1']);
+
+  // inside the frame: no preload bridge, no access to the app page, no network
+  const pluginFrame = page.frames().find(f => f.url().startsWith('freeter-plugin://'));
+  expect(pluginFrame).toBeDefined();
+  const probe = await pluginFrame!.evaluate(async () => {
+    const w = window as unknown as Record<string, unknown>;
+    let parentAccess = 'blocked';
+    try {
+      parentAccess = typeof (window.parent as unknown as Record<string, unknown>).freeter;
+    } catch {
+      parentAccess = 'blocked';
+    }
+    let fetchResult = 'blocked';
+    try {
+      await fetch('https://example.com/');
+      fetchResult = 'allowed';
+    } catch {
+      fetchResult = 'blocked';
+    }
+    return {
+      freeter: typeof w.freeter,
+      electron: typeof w.electron,
+      require: typeof w.require,
+      process: typeof w.process,
+      origin: window.origin,
+      parentAccess,
+      fetchResult,
+      rtc: typeof w.RTCPeerConnection,
+      api: typeof w.freeterPlugin,
+    };
+  });
+  expect(probe).toEqual({
+    freeter: 'undefined', electron: 'undefined', require: 'undefined', process: 'undefined',
+    origin: 'null', parentAccess: 'blocked', fetchResult: 'blocked', rtc: 'undefined', api: 'object',
+  });
+
+  const nested = await pluginFrame!.evaluate(async () => {
+    const probeFrame = async (setup: (f: HTMLIFrameElement) => void) => {
+      const f = document.createElement('iframe');
+      setup(f);
+      document.body.appendChild(f);
+      await new Promise(r => setTimeout(r, 300));
+      try {
+        const w = f.contentWindow as unknown as Record<string, unknown> | null;
+        return w ? typeof w.RTCPeerConnection : 'nowindow';
+      } catch (e) {
+        return 'blocked: ' + String(e).slice(0, 60);
+      }
+    };
+    return {
+      blank: await probeFrame(() => undefined),
+      srcdoc: await probeFrame(f => { f.srcdoc = '<p>x</p>'; }),
+      aboutBlank: await probeFrame(f => { f.src = 'about:blank'; }),
+    };
+  });
+  const procs = await electronApp.evaluate(({ webContents }) => {
+    const wc = webContents.getAllWebContents().find(w => w.getURL().startsWith('freeter-file'));
+    return wc ? wc.mainFrame.framesInSubtree.map(f => [f.url, f.osProcessId, f.processId]) : [];
+  });
+  // frames the plugin nests get their own opaque origin: their (unpatched) globals are out of reach
+  for (const v of Object.values(nested)) {
+    expect(v).toMatch(/^blocked: SecurityError/);
+  }
+  // the sandboxed plugin frame runs in another OS process than the app page (which holds the IPC bridge)
+  const appProc = procs.find(([url]) => String(url).startsWith('freeter-file://'));
+  const pluginProc = procs.find(([url]) => String(url).startsWith('freeter-plugin://'));
+  expect(appProc && pluginProc).toBeTruthy();
+  expect(pluginProc![1]).not.toBe(appProc![1]);
+  // the frame can't navigate itself: to another plugin frame URL (allowed by the app CSP)
+  // the main-process guard cancels it and the plugin keeps running...
+  const logText = () => readFileSync(join(profileDir, 'freeter-data', 'logs', 'freeter.log'), 'utf-8');
+  await pluginFrame!.evaluate(() => { window.location.href = 'freeter-plugin://io.freeter.example.counter/frame.html?v=self'; });
+  await expect.poll(logText).toContain('blocked a subframe navigation to freeter-plugin://io.freeter.example.counter/frame.html?v=self');
+  await expect(frame.getByTestId('counter-value')).toHaveText('1');
+  // ...and a remote page is refused by the app CSP (frame-src) before it loads
+  await pluginFrame!.evaluate(() => { window.location.href = 'https://example.com/'; });
+  await expect.poll(logText).toContain('ERR_BLOCKED_BY_CSP url=https://example.com/');
+  expect(page.frames().map(f => f.url()).filter(u => u.startsWith('https:'))).toEqual([]);
+
+  // changing the plugin's code disables it until it is re-approved
+  appendFileSync(join(pluginDir, 'index.js'), '\n// changed\n');
+  await openSettings(electronApp, page);
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('button', { name: 'Reload Plugins' }).click();
+  await expect(item).toContainText('Changed since approval');
+  await expect(enable).not.toBeChecked();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByTestId('plugin-frame')).toHaveCount(0);
+  await expect(page.getByText(/changed since you enabled it/)).toBeVisible();
 });

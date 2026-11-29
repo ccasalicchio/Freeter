@@ -13,7 +13,7 @@
 
 import { MenuItemsIpc } from '@common/base/menu';
 import { ProcessInfo, SystemMetrics } from '@common/base/process';
-import { PluginManifest } from '@common/base/plugin';
+import { PluginInfo } from '@common/base/plugin';
 import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { ExecFileResult } from '@common/base/exec';
@@ -171,13 +171,22 @@ export const ipcSafeStorageDecryptChannel = makeIpcChannelName('safe-storage-dec
 export type IpcSafeStorageDecryptArgs = [encryptedText: string];
 export type IpcSafeStorageDecryptRes = string;
 
-export const ipcGetPluginsChannel = makeIpcChannelName('get-plugins');
-export type IpcGetPluginsArgs = [];
-export type IpcGetPluginsRes = PluginManifest[];
+// Widget plugins (see docs/plugins.md). There is deliberately no channel that
+// returns plugin code: plugin code is only ever served to the sandboxed plugin
+// frame over freeter-plugin://, by the main process, after the user's consent.
+export const ipcPluginsListChannel = makeIpcChannelName('plugins-list');
+export type IpcPluginsListArgs = [];
+export type IpcPluginsListRes = PluginInfo[];
 
-export const ipcLoadPluginChannel = makeIpcChannelName('load-plugin');
-export type IpcLoadPluginArgs = [pluginPath: string];
-export type IpcLoadPluginRes = string | undefined;
+/** Enabling asks the user for consent (native dialog in main); returns the updated list. */
+export const ipcPluginsSetEnabledChannel = makeIpcChannelName('plugins-set-enabled');
+export type IpcPluginsSetEnabledArgs = [typeId: string, enabled: boolean];
+export type IpcPluginsSetEnabledRes = PluginInfo[];
+
+/** Returns the plugins directory path, creating it if missing. */
+export const ipcPluginsGetDirChannel = makeIpcChannelName('plugins-get-dir');
+export type IpcPluginsGetDirArgs = [];
+export type IpcPluginsGetDirRes = string;
 
 export const ipcExportProfileChannel = makeIpcChannelName('export-profile');
 export type IpcExportProfileArgs = [];

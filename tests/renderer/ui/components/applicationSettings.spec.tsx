@@ -17,6 +17,7 @@ import { ProcessInfo } from '@common/base/process';
 import { fixtureAppConfig } from '@tests/base/fixtures/appConfig';
 import { fixtureApplicationSettings } from '@tests/base/state/fixtures/applicationSettings';
 import { fixtureModalScreens, fixtureModalScreensData } from '@tests/base/state/fixtures/modalScreens';
+import { PluginInfo } from '@common/base/plugin';
 
 async function setup(
   appState: AppState,
@@ -44,6 +45,9 @@ async function setup(
   const applyMcpConfigUseCase = jest.fn(async () => undefined);
   const checkForUpdatesNowUseCase = jest.fn(async () => undefined);
   const applyUpdatesConfigUseCase = jest.fn(async () => undefined);
+  const refreshPluginsUseCase = jest.fn(async () => undefined);
+  const setPluginEnabledUseCase = jest.fn(async () => undefined);
+  const openPluginsFolderUseCase = jest.fn(async () => undefined);
   const getAboutInfoUseCase = jest.fn(() => ({
     productInfo: {
       version: opts?.appVersion ?? '3.0.0-alpha.1', builtAt: '', commitHash: '',
@@ -64,6 +68,9 @@ async function setup(
     checkForUpdatesNowUseCase,
     applyUpdatesConfigUseCase,
     getAboutInfoUseCase,
+    refreshPluginsUseCase,
+    setPluginEnabledUseCase,
+    openPluginsFolderUseCase,
   })
 
   const ApplicationSettings = createApplicationSettingsComponent({
@@ -83,6 +90,9 @@ async function setup(
     checkForUpdatesNowUseCase,
     applyUpdatesConfigUseCase,
     applyMcpConfigUseCase,
+    refreshPluginsUseCase,
+    setPluginEnabledUseCase,
+    openPluginsFolderUseCase,
   }
 }
 
@@ -305,6 +315,74 @@ describe('<ApplicationSettings />', () => {
       const { applyUpdatesConfigUseCase } = await setup(stateWithSettings(updates));
       fireEvent.click(screen.getByRole('button', { name: /ok/i }));
       expect(applyUpdatesConfigUseCase).toHaveBeenCalledWith(updates);
+    })
+  })
+  describe('Plugins', () => {
+    const counter: PluginInfo = {
+      dir: 'counter', path: '/data/plugins/counter', status: 'disabled', hash: 'a'.repeat(64),
+      manifest: { name: 'freeter-plugin-counter', version: '1.2.3', description: 'pkg desc', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: 'Counts clicks', minW: 2, minH: 2, main: 'index.js', settings: [] },
+    };
+    const broken: PluginInfo = { dir: 'broken', path: '/data/plugins/broken', status: 'invalid', error: 'package.json is not valid JSON' };
+
+    function stateWith(list: PluginInfo[]) {
+      return fixtureAppState({
+        ui: {
+          appConfig: fixtureAppConfig(),
+          plugins: { list, loaded: true },
+          modalScreens: fixtureModalScreens({
+            data: fixtureModalScreensData({
+              applicationSettings: fixtureApplicationSettings({ appConfig: fixtureAppConfig() })
+            })
+          })
+        }
+      });
+    }
+
+    it('should list the plugins with name, version, description, path, status and errors, and warn about third-party code', async () => {
+      await setup(stateWith([counter, broken]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getByText(/Plugins are third-party code/)).toBeInTheDocument();
+      const items = screen.getAllByTestId('plugin-item');
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent('Counter');
+      expect(items[0]).toHaveTextContent('freeter-plugin-counter 1.2.3');
+      expect(items[0]).toHaveTextContent('Counts clicks');
+      expect(items[0]).toHaveTextContent('/data/plugins/counter');
+      expect(items[0]).toHaveTextContent('Disabled');
+      expect(items[1]).toHaveTextContent('Invalid');
+      expect(items[1]).toHaveTextContent('package.json is not valid JSON');
+      // an invalid plugin can't be enabled
+      expect(screen.getAllByRole('checkbox', { name: /Enable plugin/ })).toHaveLength(1);
+    })
+
+    it('should enable and disable a plugin through the use case (main asks for consent)', async () => {
+      const { setPluginEnabledUseCase } = await setup(stateWith([counter, { ...counter, dir: 'b', status: 'enabled', manifest: { ...counter.manifest!, typeId: 'com.example.b', widgetName: 'B' } }]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      const cb = screen.getByRole('checkbox', { name: 'Enable plugin Counter' });
+      expect(cb).not.toBeChecked();
+      fireEvent.click(cb);
+      expect(setPluginEnabledUseCase).toHaveBeenCalledWith('io.freeter.example.counter', true);
+      const cbB = screen.getByRole('checkbox', { name: 'Enable plugin B' });
+      expect(cbB).toBeChecked();
+      fireEvent.click(cbB);
+      expect(setPluginEnabledUseCase).toHaveBeenCalledWith('com.example.b', false);
+    })
+
+    it('should mark a changed plugin as needing re-approval', async () => {
+      await setup(stateWith([{ ...counter, status: 'changed' }]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getByTestId('plugin-item')).toHaveTextContent(/Changed since approval/);
+      expect(screen.getByRole('checkbox', { name: 'Enable plugin Counter' })).not.toBeChecked();
+    })
+
+    it('should open the plugins folder and reload the plugins', async () => {
+      const { openPluginsFolderUseCase, refreshPluginsUseCase } = await setup(stateWith([]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getByText(/No plugins found/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Plugins Folder' }));
+      expect(openPluginsFolderUseCase).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Reload Plugins' }));
+      expect(refreshPluginsUseCase).toHaveBeenCalledTimes(1);
     })
   })
 })
