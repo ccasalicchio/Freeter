@@ -99,3 +99,29 @@ export function createWindowRegistry<W>(deps: { now: () => number; isFocused: (w
 }
 
 export type WindowRegistry<W> = ReturnType<typeof createWindowRegistry<W>>;
+
+/**
+ * Picks the project a "new window" request should open, reserving it in
+ * `opening` until the window is registered: opening a window awaits I/O
+ * before it is in the registry, so without the reservation two quick
+ * File > New Window clicks would both pick the same project (the duplicate
+ * window then focuses the other one and closes itself).
+ * Returns { open } for a project to open now, { existing } when that project
+ * is already shown or being opened, or null when no candidate is left.
+ */
+export function pickProjectToOpen<W>(
+  registry: Pick<WindowRegistry<W>, 'firstProjectInNoWindow' | 'findByProject'>,
+  opening: Set<string>,
+  projectId: string,
+  candidateProjectIds: readonly string[]
+): { open: string } | { existing: string } | null {
+  const target = projectId || registry.firstProjectInNoWindow(candidateProjectIds.filter(id => !opening.has(id)));
+  if (!target) {
+    return null;
+  }
+  if (opening.has(target) || registry.findByProject(target)) {
+    return { existing: target };
+  }
+  opening.add(target);
+  return { open: target };
+}

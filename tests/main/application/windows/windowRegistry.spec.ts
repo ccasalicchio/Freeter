@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { createWindowRegistry } from '@/application/windows/windowRegistry';
+import { createWindowRegistry, pickProjectToOpen } from '@/application/windows/windowRegistry';
 
 interface FakeWin { name: string; focused: boolean }
 
@@ -83,5 +83,31 @@ describe('windowRegistry', () => {
     const primary = { name: 'p', focused: false };
     registry.add(1, primary, true);
     expect(registry.getActive()?.win).toBe(primary);
+  })
+})
+
+describe('pickProjectToOpen (concurrent "New Window")', () => {
+  it('two requests before either window is registered pick different projects', () => {
+    const { registry } = setup();
+    const opening = new Set<string>();
+    const candidates = ['P-B', 'P-D', 'P-E'];
+    expect(pickProjectToOpen(registry, opening, '', candidates)).toEqual({ open: 'P-D' });
+    expect(pickProjectToOpen(registry, opening, '', candidates)).toEqual({ open: 'P-E' });
+    expect(pickProjectToOpen(registry, opening, '', candidates)).toBeNull();
+  })
+
+  it('a project already shown or still being opened is not opened again', () => {
+    const { registry } = setup();
+    const opening = new Set<string>(['P-D']);
+    expect(pickProjectToOpen(registry, opening, 'P-B', [])).toEqual({ existing: 'P-B' });
+    expect(pickProjectToOpen(registry, opening, 'P-D', [])).toEqual({ existing: 'P-D' });
+    expect(opening).toEqual(new Set(['P-D']));
+  })
+
+  it('reserves the project it picks until the caller releases it', () => {
+    const { registry } = setup();
+    const opening = new Set<string>();
+    expect(pickProjectToOpen(registry, opening, 'P-X', [])).toEqual({ open: 'P-X' });
+    expect(opening.has('P-X')).toBe(true);
   })
 })

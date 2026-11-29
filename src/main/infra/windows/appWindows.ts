@@ -15,7 +15,7 @@ import { createWindowStateStorage } from '@/data/windowStateStorage';
 import { createGetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
 import { createSetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
-import { createWindowRegistry, RegisteredWindow } from '@/application/windows/windowRegistry';
+import { createWindowRegistry, pickProjectToOpen, RegisteredWindow } from '@/application/windows/windowRegistry';
 import { createFlushCoordinator } from '@/application/windows/flushCoordinator';
 import { WindowStore } from '@/application/interfaces/store';
 import { logToFile } from '@/infra/logger/fileLog';
@@ -116,6 +116,9 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
     return win;
   }
 
+  /** projects whose window is being opened (not in the registry yet) */
+  const opening = new Set<string>();
+
   const liveEntries = () => registry.getAll().filter(e => !e.win.isDestroyed());
 
   return {
@@ -135,16 +138,22 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
      * With projectId '', the first of `candidateProjectIds` that no window shows.
      */
     async openProjectWindow(projectId: string, candidateProjectIds: readonly string[]): Promise<boolean> {
-      const target = projectId || registry.firstProjectInNoWindow(candidateProjectIds);
-      if (!target) {
+      const pick = pickProjectToOpen(registry, opening, projectId, candidateProjectIds);
+      if (!pick) {
         return false;
       }
-      const existing = registry.findByProject(target);
-      if (existing) {
-        showWindow(existing.win);
+      if ('existing' in pick) {
+        const existing = registry.findByProject(pick.existing);
+        if (existing) {
+          showWindow(existing.win);
+        }
         return true;
       }
-      await openWindow(false, target);
+      try {
+        await openWindow(false, pick.open);
+      } finally {
+        opening.delete(pick.open);
+      }
       return true;
     },
 

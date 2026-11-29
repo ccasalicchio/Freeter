@@ -60,7 +60,15 @@ export { expect };
  * the renderer installs after it has initialised.
  */
 export async function clickAppMenuItem(electronApp: ElectronApplication, label: string): Promise<void> {
+  // poll only until the item exists, then click exactly once: clicking inside the
+  // poll could click twice (e.g. two "New Window"s) when a poll round is retried
   await expect.poll(() => electronApp.evaluate(({ Menu }, wanted) => {
+    const norm = (s: string) => s.replace(/&/g, '');
+    const has = (menu: Menu | null): boolean =>
+      (menu?.items ?? []).some(item => norm(item.label) === wanted || has(item.submenu ?? null));
+    return has(Menu.getApplicationMenu());
+  }, label), { message: `app menu item "${label}"` }).toBe(true);
+  await electronApp.evaluate(({ Menu }, wanted) => {
     const norm = (s: string) => s.replace(/&/g, '');
     const find = (menu: Menu | null): MenuItem | undefined => {
       for (const item of menu?.items ?? []) {
@@ -74,10 +82,8 @@ export async function clickAppMenuItem(electronApp: ElectronApplication, label: 
       }
       return undefined;
     };
-    const item = find(Menu.getApplicationMenu());
-    item?.click();
-    return !!item;
-  }, label), { message: `app menu item "${label}"` }).toBe(true);
+    find(Menu.getApplicationMenu())?.click();
+  }, label);
 }
 
 /** The quick-actions toolbar (Settings, Export Profile, ...) lives in the top bar, which is hidden by default. */
