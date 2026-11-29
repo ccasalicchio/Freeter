@@ -6,10 +6,12 @@
 /**
  * Reopening the secondary windows on launch (T023, docs/multi-window-plan.md).
  *
- * On quit, main saves the projects of the open secondary windows, in the order
- * they were opened, under `windowsRestoreStateKey` (main-only; each window's
- * geometry is already kept per project). A window closed by hand is no longer
- * open at quit, so it is not reopened; quitting (tray, app menu) keeps the set.
+ * Main keeps the projects of the open secondary windows, in the order they
+ * were opened, saved under `windowsRestoreStateKey` (main-only; each window's
+ * geometry is already kept per project). The set is saved live, as windows
+ * open, close by hand or switch projects, because a tray app is mostly ended
+ * by an OS shutdown, not by Quit. Quitting or the session ending freezes it
+ * first, so the windows closing then stay in the set.
  * On the next launch, after the primary window, the saved projects that still
  * exist and are not archived are reopened, unless the user turned off
  * Settings > General > "Reopen windows on startup".
@@ -83,3 +85,107 @@ export function selectProjectsToRestore(savedProjectIds: readonly string[], appD
   });
   return [...new Set(ids)];
 }
+
+interface RestoreSetTrackerDeps {
+  /** the projects of the open secondary windows now */
+  getProjects: () => string[];
+  save: (text: string) => Promise<void>;
+  /** live saves are debounced by this */
+  debounceMs: number;
+  /** a session end that did not happen (Windows: a shutdown was cancelled) unfreezes after this */
+  sessionEndCancelMs: number;
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+  onSaveError?: (err: unknown) => void;
+}
+
+/**
+ * Saves the set of windows to reopen live (T023): `changed()` after a
+ * secondary window opened, closed or switched project. `quitting()` and
+ * `sessionEnded()` save it at once and freeze it: windows closed by the quit or
+ * the shutdown are not taken out. `sessionEnding()` (Windows asks whether the
+ * session may end) freezes it too, but unfreezes after `sessionEndCancelMs`
+ * unless the session really ends, as a shutdown can still be cancelled.
+ */
+export function createRestoreSetTracker(deps: RestoreSetTrackerDeps) {
+  let frozen = false;
+  let permanentlyFrozen = false;
+  let timer: unknown;
+  let unfreezeTimer: unknown;
+  let lastSaved: string | undefined;
+  let chain: Promise<void> = Promise.resolve();
+
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      deps.clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const clearUnfreezeTimer = () => {
+    if (unfreezeTimer !== undefined) {
+      deps.clearTimeout(unfreezeTimer);
+      unfreezeTimer = undefined;
+    }
+  };
+
+  const saveNow = (): Promise<void> => {
+    clearTimer();
+    const text = serializeRestoreSet(deps.getProjects());
+    if (text !== lastSaved) {
+      lastSaved = text;
+      chain = chain.then(() => deps.save(text)).catch(err => {
+        lastSaved = undefined; // retried on the next save
+        deps.onSaveError?.(err);
+      });
+    }
+    return chain;
+  };
+
+  const freeze = (permanently: boolean): Promise<void> => {
+    permanentlyFrozen = permanentlyFrozen || permanently;
+    if (permanently) {
+      clearUnfreezeTimer();
+    }
+    if (frozen) {
+      return chain;
+    }
+    // the set as it is now, before any window closes
+    const saved = saveNow();
+    frozen = true;
+    return saved;
+  };
+
+  return {
+    changed(): void {
+      if (frozen) {
+        return;
+      }
+      clearTimer();
+      timer = deps.setTimeout(() => { timer = undefined; void saveNow(); }, deps.debounceMs);
+    },
+    /** the app quits (tray, app menu): saves the set now and keeps it */
+    quitting: (): Promise<void> => freeze(true),
+    /** the OS session ends (shutdown, restart, log-off) */
+    sessionEnded: (): Promise<void> => freeze(true),
+    /** Windows asks whether the session may end: freeze until it ends or the request is cancelled */
+    sessionEnding(): Promise<void> {
+      const saved = freeze(false);
+      if (!permanentlyFrozen) {
+        clearUnfreezeTimer();
+        unfreezeTimer = deps.setTimeout(() => {
+          unfreezeTimer = undefined;
+          if (!permanentlyFrozen) {
+            frozen = false;
+            void saveNow(); // windows closed meanwhile were closed by hand
+          }
+        }, deps.sessionEndCancelMs);
+      }
+      return saved;
+    },
+    /** the pending save, if any, now (tests, quit) */
+    flush: (): Promise<void> => (frozen ? chain : saveNow()),
+    isFrozen: (): boolean => frozen,
+  }
+}
+
+export type RestoreSetTracker = ReturnType<typeof createRestoreSetTracker>;

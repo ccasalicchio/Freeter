@@ -13,7 +13,7 @@ import { setCurrentProjectSubCase } from '@/application/useCases/projectSwitcher
 import { CloneWorkflowSubCase } from '@/application/useCases/workflow/subs/cloneWorkflow';
 import { CreateWorkflowSubCase } from '@/application/useCases/workflow/subs/createWorkflow';
 import { EntityId } from '@/base/entity';
-import { EntityIdList } from '@/base/entityList';
+import { nearestFreeProjectId } from '@/base/windowProjects';
 import { addManyToEntityCollection, addOneToEntityCollection, getOneFromEntityCollection, removeManyFromEntityCollection, updateOneInEntityCollection } from '@/base/entityCollection';
 import { findIdIndexOnList } from '@/base/entityList';
 import { entityStateActions, modalScreensStateActions } from '@/base/state/actions';
@@ -27,26 +27,6 @@ type Deps = {
   deactivateWorkflowUseCase: DeactivateWorkflowUseCase;
   windowProvider: Pick<WindowProvider, 'getOtherWindowsProjects' | 'closeWindow'>;
   windowInfo: WindowInfo;
-}
-
-/**
- * The project nearest to `fromIdx` on the list (at it, then after it, then
- * before it) that no other window shows (T024: one window per project);
- * '' when there is none.
- */
-function nearestFreeProjectId(projectIds: EntityIdList, fromIdx: number, taken: ReadonlySet<EntityId>): EntityId {
-  const start = Math.max(0, Math.min(fromIdx, projectIds.length - 1));
-  for (let i = start; i < projectIds.length; i++) {
-    if (!taken.has(projectIds[i])) {
-      return projectIds[i];
-    }
-  }
-  for (let i = start - 1; i >= 0; i--) {
-    if (!taken.has(projectIds[i])) {
-      return projectIds[i];
-    }
-  }
-  return '';
 }
 
 export function createSaveChangesInProjectManagerUseCase({

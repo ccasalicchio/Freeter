@@ -16,7 +16,7 @@ import { createGetWindowStateUseCase } from '@/application/useCases/browserWindo
 import { createSetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createWindowRegistry, pickProjectToOpen, RegisteredWindow, reserveProjectsToOpen } from '@/application/windows/windowRegistry';
-import { projectsToRemember } from '@/application/windows/windowRestore';
+import { createRestoreSetTracker, projectsToRemember, windowsRestoreStateKey } from '@/application/windows/windowRestore';
 import { createFlushCoordinator } from '@/application/windows/flushCoordinator';
 import { WindowStore } from '@/application/interfaces/store';
 import { logToFile } from '@/infra/logger/fileLog';
@@ -35,6 +35,10 @@ interface Deps {
 }
 
 const flushTimeoutMs = 2000;
+/** live saves of the windows to reopen (T023) */
+const restoreSetDebounceMs = 500;
+/** Windows: a session end that was asked about but did not come is a cancelled shutdown */
+const sessionEndCancelMs = 60_000;
 
 /** the key of a secondary window's geometry: per project, so a project's window reopens where it was */
 export const secondaryWindowStateKey = (projectId: string) => `window-prj-${projectId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -77,6 +81,18 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
   });
   const windowStateDataStorage = setTextOnlyIfChanged(withJson(appDataStorage));
 
+  // T023: the windows to reopen on the next launch, saved live (most sessions of a
+  // tray app end with an OS shutdown, not Quit)
+  const restoreSet = createRestoreSetTracker({
+    getProjects: () => projectsToRemember(registry.getAll().filter(e => !e.win.isDestroyed())),
+    save: text => appDataStorage.setText(windowsRestoreStateKey, text),
+    debounceMs: restoreSetDebounceMs,
+    sessionEndCancelMs,
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    onSaveError: err => logToFile('warn', `saving the windows to reopen failed: ${err instanceof Error ? err.message : String(err)}`),
+  });
+
   function loadWindowStore(stateKey: string): Promise<WindowStore> {
     return new Promise(resolve => {
       const [store] = createWindowStore({
@@ -113,7 +129,19 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
       registry.markFocused(id);
       onFocus(id);
     });
-    win.on('closed', () => registry.remove(id));
+    win.on('closed', () => {
+      registry.remove(id);
+      if (!isPrimary) {
+        // closed by hand: not reopened (ignored once quitting or the session ends)
+        restoreSet.changed();
+      }
+    });
+    // Windows: a shutdown, restart or log-off closes the windows without a quit
+    win.on('query-session-end', () => { void restoreSet.sessionEnding(); });
+    win.on('session-end', () => { void restoreSet.sessionEnded(); });
+    if (!isPrimary) {
+      restoreSet.changed();
+    }
     return win;
   }
 
@@ -173,7 +201,18 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
           opening.delete(projectId);
         }
       }
+      // the reopened windows show on top: give the focus back to the primary
+      // (unless the user has it hidden or minimized)
+      const primary = registry.getPrimary()?.win;
+      if (reserved.length > 0 && primary && !primary.isDestroyed() && primary.isVisible() && !primary.isMinimized()) {
+        primary.focus();
+      }
     },
+
+    /** the app quits: saves the windows to reopen now, and keeps them as windows close */
+    freezeRestoreSet: (): Promise<void> => restoreSet.quitting(),
+    /** the OS session ends (Linux/macOS: powerMonitor 'shutdown') */
+    sessionEnded: (): Promise<void> => restoreSet.sessionEnded(),
 
     /** the projects of the open secondary windows: what the next launch reopens (T023) */
     getProjectsToRestore: (): string[] => projectsToRemember(liveEntries()),
@@ -183,7 +222,11 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
       if (!entry) {
         return;
       }
+      const changed = entry.projectId !== projectId;
       registry.setProject(webContentsId, projectId);
+      if (!entry.isPrimary && changed) {
+        restoreSet.changed();
+      }
       if (!entry.isPrimary && !entry.win.isDestroyed()) {
         entry.win.setTitle(projectName ? `Freeter 3 — ${projectName}` : 'Freeter 3');
       }

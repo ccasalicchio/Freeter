@@ -8,6 +8,7 @@ import { DialogProvider } from '@/application/interfaces/dialogProvider';
 import { createSwitchProjectInWindowUseCase } from '@/application/useCases/windows/switchProjectInWindow';
 import { createOpenProjectInNewWindowUseCase } from '@/application/useCases/windows/openProjectInNewWindow';
 import { createInitWindowUseCase } from '@/application/useCases/windows/initWindow';
+import { createEnsureFreeCurrentProjectUseCase } from '@/application/useCases/windows/ensureFreeCurrentProject';
 import { createShowProjectSwitcherContextMenuUseCase } from '@/application/useCases/windows/showProjectSwitcherContextMenu';
 import { AppState } from '@/base/state/app';
 import { fixtureAppState } from '@tests/base/state/fixtures/appState';
@@ -109,7 +110,7 @@ describe('multi-window use cases (T020)', () => {
         const s = appStore.get();
         appStore.set({ ...s, ui: { ...s.ui, projectSwitcher: { ...s.ui.projectSwitcher, currentProjectId: id } } });
       });
-      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: true, projectId: 'P-B' }, switchProjectUseCase })();
+      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: true, projectId: 'P-B' }, switchProjectUseCase, ensureFreeCurrentProjectUseCase: vi.fn(async () => undefined) })();
       expect(switchProjectUseCase).toHaveBeenCalledWith('P-B');
       expect(windowProvider.setWindowProject).toHaveBeenLastCalledWith('P-B', 'Project B');
     })
@@ -117,28 +118,69 @@ describe('multi-window use cases (T020)', () => {
     it('secondary: closes when its project is gone', async () => {
       const [appStore] = await fixtureAppStore(state());
       const windowProvider = mockWindowProvider();
-      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: true, projectId: 'P-X' }, switchProjectUseCase: vi.fn() })();
+      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: true, projectId: 'P-X' }, switchProjectUseCase: vi.fn(), ensureFreeCurrentProjectUseCase: vi.fn(async () => undefined) })();
       expect(windowProvider.closeWindow).toHaveBeenCalled();
     })
 
     it('primary: reports its project and the changes of it', async () => {
       const [appStore] = await fixtureAppStore(state());
       const windowProvider = mockWindowProvider();
-      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: false, projectId: '' }, switchProjectUseCase: vi.fn() })();
+      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: false, projectId: '' }, switchProjectUseCase: vi.fn(), ensureFreeCurrentProjectUseCase: vi.fn(async () => undefined) })();
       expect(windowProvider.setWindowProject).toHaveBeenLastCalledWith('P-A', 'Project A');
       appStore.set({ ...appStore.get(), ui: { ...appStore.get().ui, projectSwitcher: { ...appStore.get().ui.projectSwitcher, currentProjectId: 'P-B' } } });
       expect(windowProvider.setWindowProject).toHaveBeenLastCalledWith('P-B', 'Project B');
     })
 
+    it('primary: makes sure its project exists and no other window shows it; a secondary does not', async () => {
+      const [appStore] = await fixtureAppStore(state());
+      const ensureFreeCurrentProjectUseCase = vi.fn(async () => undefined);
+      createInitWindowUseCase({ appStore, windowProvider: mockWindowProvider(), windowInfo: { isSecondary: false, projectId: '' }, switchProjectUseCase: vi.fn(), ensureFreeCurrentProjectUseCase })();
+      expect(ensureFreeCurrentProjectUseCase).toHaveBeenCalledTimes(1);
+      const ensureInSecondary = vi.fn(async () => undefined);
+      createInitWindowUseCase({ appStore, windowProvider: mockWindowProvider(), windowInfo: { isSecondary: true, projectId: 'P-B' }, switchProjectUseCase: vi.fn(), ensureFreeCurrentProjectUseCase: ensureInSecondary })();
+      expect(ensureInSecondary).not.toHaveBeenCalled();
+    })
+
     it('bumps the data revision of a widget another window changed', async () => {
       const [appStore] = await fixtureAppStore(state());
       const windowProvider = mockWindowProvider();
-      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: false, projectId: '' }, switchProjectUseCase: vi.fn() })();
+      createInitWindowUseCase({ appStore, windowProvider, windowInfo: { isSecondary: false, projectId: '' }, switchProjectUseCase: vi.fn(), ensureFreeCurrentProjectUseCase: vi.fn(async () => undefined) })();
       const widgetId = fixtureWidgetA().id;
       windowProvider.widgetDataListener?.(widgetId);
       windowProvider.widgetDataListener?.(widgetId);
       windowProvider.widgetDataListener?.('unknown-widget');
       expect(appStore.get().ui.widgetDataRevs).toEqual({ [widgetId]: 2 });
+    })
+  })
+
+  describe('ensureFreeCurrentProject (the primary\'s own fallback)', () => {
+    async function run(currentProjectId: string, taken: string[]) {
+      const [appStore] = await fixtureAppStore(state(currentProjectId));
+      const windowProvider = mockWindowProvider({ getOtherWindowsProjects: vi.fn(async () => taken) });
+      const switchProjectUseCase = vi.fn();
+      await createEnsureFreeCurrentProjectUseCase({ appStore, windowProvider, switchProjectUseCase })();
+      return switchProjectUseCase;
+    }
+
+    it('keeps a current project that exists and no other window shows', async () => {
+      expect(await run('P-A', ['P-B'])).not.toHaveBeenCalled();
+    })
+
+    it('a missing saved project (gone at load): the first project no other window shows or is opening', async () => {
+      expect(await run('P-GONE', ['P-A'])).toHaveBeenCalledWith('P-B');
+    })
+
+    it('no project after another window deleted it: never one another window shows', async () => {
+      expect(await run('', ['P-A', 'P-B'])).toHaveBeenCalledWith('P-C');
+    })
+
+    it('a current project another window shows: moves off it', async () => {
+      expect(await run('P-A', ['P-A'])).toHaveBeenCalledWith('P-B');
+    })
+
+    it('every project taken: no project', async () => {
+      expect(await run('P-GONE', ['P-A', 'P-B', 'P-C'])).toHaveBeenCalledWith('');
+      expect(await run('', ['P-A', 'P-B', 'P-C'])).not.toHaveBeenCalled();
     })
   })
 

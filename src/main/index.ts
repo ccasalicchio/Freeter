@@ -11,7 +11,7 @@ import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow as ElectronBrowserWindow, dialog, session } from 'electron';
+import { app, BrowserWindow as ElectronBrowserWindow, dialog, powerMonitor, session } from 'electron';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { createAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
 import { registerProtocols } from '@/infra/protocolHandler/protocolHandler';
@@ -51,7 +51,7 @@ import { createSetAppMenuUseCase } from '@/application/useCases/appMenu/setAppMe
 import { createSetAppMenuAutoHideUseCase } from '@/application/useCases/appMenu/setAppMenuAutoHide';
 import { BrowserWindow } from '@/application/interfaces/browserWindow';
 import { AppWindows, createAppWindows, showWindow } from '@/infra/windows/appWindows';
-import { parseRestoreSet, selectProjectsToRestore, serializeRestoreSet, windowsRestoreStateKey } from '@/application/windows/windowRestore';
+import { parseRestoreSet, selectProjectsToRestore, windowsRestoreStateKey } from '@/application/windows/windowRestore';
 import { createAppStateSync } from '@/application/appStateSync/appStateSync';
 import { createAppStateSyncControllers } from '@/controllers/appStateSync';
 import { createWindowsControllers } from '@/controllers/windows';
@@ -281,11 +281,9 @@ if (!app.requestSingleInstanceLock()) {
     app.on('before-quit', evt => {
       if (!onCloseBackupDone) {
         evt.preventDefault();
-        // T023: the secondary windows open now (none has closed yet: quitting
-        // closes them only after this) are reopened on the next launch
-        const restoreSet = serializeRestoreSet(appWindows?.getProjectsToRestore() ?? []);
-        appDataStorage.setText(windowsRestoreStateKey, restoreSet)
-          .catch(err => logToFile('warn', `saving the windows to reopen failed: ${err}`))
+        // T023: freeze the windows to reopen (saved live) before quitting
+        // closes them, so a quit reopens every window that was open
+        (appWindows?.freezeRestoreSet() ?? Promise.resolve())
           // every window sends its pending edits first (T020), then the on-close backup
           .then(() => appWindows?.flushAll())
           .catch(() => undefined)
@@ -531,16 +529,19 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
 
+    // T023: the windows of the last session, read before any window opens (the
+    // set is saved live, so opening windows rewrites it)
+    const savedRestoreSet = await appDataStorage.getText(windowsRestoreStateKey).catch(() => undefined);
+
     const primaryWindow = await appWindows.openPrimary();
     initTrayUseCase(primaryWindow as unknown as BrowserWindow);
+    // Linux/macOS: the system shuts down (Windows: per window, see appWindows)
+    powerMonitor.on('shutdown', () => { void appWindows?.sessionEnded(); });
 
     // T023: reopen the secondary windows of the last session, after the primary
     try {
-      const [savedText, appDocText] = await Promise.all([
-        appDataStorage.getText(windowsRestoreStateKey),
-        lockedAppDataStorage.getText('app'),
-      ]);
-      const projectIds = selectProjectsToRestore(parseRestoreSet(savedText), appDocText);
+      const appDocText = await lockedAppDataStorage.getText('app');
+      const projectIds = selectProjectsToRestore(parseRestoreSet(savedRestoreSet), appDocText);
       if (projectIds.length > 0) {
         await appWindows.restoreProjectWindows(projectIds);
       }

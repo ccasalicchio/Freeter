@@ -159,12 +159,21 @@ MCP and ingest writes to widget data reload all windows, as before.
   Downloads and update-check pushes go to all windows. Find in page and the profile
   dialogs use the window that sent the request. Profile import reloads the other windows.
 - **Restore on launch (T023, `src/main/application/windows/windowRestore.ts`).**
-  - **Saving.** At the first `before-quit`, before any window has closed, main saves the
-    projects of the open secondary windows, in the order they were opened, under the
-    main-only `windows-restore` key. Each project's window geometry is already kept under
-    `window-prj-<projectId>`. A secondary window closed by hand is no longer open at quit,
-    so it is not reopened. Quitting through the tray or the app menu keeps the set; closing
-    the primary only hides it to the tray.
+  - **Saving, live.** Freeter is a tray app, so most sessions end with an OS shutdown,
+    not Quit. Main therefore saves the projects of the open secondary windows, in the order
+    they were opened, whenever a secondary window opens, closes by hand or switches
+    project (debounced 500 ms), under the main-only `windows-restore` key. Each project's
+    window geometry is already kept under `window-prj-<projectId>`. Closing the primary
+    only hides it to the tray.
+  - **Freezing.** At the first `before-quit` (Quit from the tray or the app menu), and when
+    the session ends, main saves the set at once and freezes it, so the windows that the
+    quit or the shutdown closes stay in it:
+    - Windows: `query-session-end` freezes the set. `session-end` keeps it frozen. A
+      `query-session-end` with no `session-end` within 60 s is taken as a cancelled
+      shutdown: the set unfreezes and catches up with windows closed by hand meanwhile.
+    - Linux/macOS: `powerMonitor`'s `shutdown`.
+  - **Reading.** Main reads the saved set before any window opens, since opening windows
+    rewrites it.
   - **Reopening.** After the primary window opens, main reopens the saved projects that
     still exist and are not archived. It skips the primary's persisted current project,
     because the primary reports its project only once its renderer has loaded.
@@ -174,6 +183,14 @@ MCP and ingest writes to widget data reload all windows, as before.
     `pickProjectToOpen`'s `opening` set (`reserveProjectsToOpen`), then opens them one by
     one. A File → New Window during the restore therefore picks another project, and
     a restored project is never opened twice.
+  - **Focus.** Once the restore is done, the primary gets the focus back, unless it is
+    hidden or minimized.
+- **The primary's own fallback.** The primary never lands on a project another window
+  shows or is opening. At load, its saved project may be gone or open elsewhere. When
+  another window deletes its project, the remote patch leaves it with no current project
+  (`lostProjectFallback: 'none'`). In both cases `ensureFreeCurrentProject` asks main for
+  the taken projects and switches to the first free one. A secondary window whose project
+  is deleted still closes.
 
 ## UX (delivered)
 
@@ -195,11 +212,10 @@ MCP and ingest writes to widget data reload all windows, as before.
     an entity had before a window edit made in the previous 5 s. That write is taken as
     stale.
   - **Profile import.** It replaces the state and is never rebased.
-- **A project deleted from another window.** When window 1 deletes the project that the
-  primary window shows, the primary falls back to the first remaining project, even when
-  another window shows it. A secondary window in that case closes.
-- **Restore after an OS shutdown.** On Windows, a shutdown or log-off closes the windows
-  without `before-quit`, so the set saved at the last regular quit is kept.
+- **A window still closing at quit.** A secondary window whose close is still sending its
+  last edits is still registered when the quit freezes the set, so it is reopened.
+- **The primary with no project.** When Save in the primary, or the primary's fallback,
+  finds every remaining project open elsewhere, the primary shows no project.
 
 ## Estimate (done in this sprint)
 
@@ -220,4 +236,3 @@ rule in Project Manager "Save" (T024), and per-window menu bars on Windows/Linux
 Still open:
 
 - live, unmount-free widget data refresh
-- the primary's fallback when another window deletes its project (see Known limits)

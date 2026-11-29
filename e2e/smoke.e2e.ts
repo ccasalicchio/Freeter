@@ -451,12 +451,21 @@ test('windows open at quit come back on the next launch; a window closed by hand
       BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Restore Three'))?.close();
     });
     await expect.poll(() => first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2);
+    // the set is saved live (most sessions of a tray app end with a shutdown, not Quit)
+    const savedNow = () => {
+      try {
+        return JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'windows-restore'), 'utf-8')).projectIds.length;
+      } catch {
+        return -1;
+      }
+    };
+    await expect.poll(savedNow, { message: 'the closed window left the saved set' }).toBe(1);
   } finally {
     // quits the app (the regular quit path, like the tray's or the app menu's Quit)
     await first.close();
   }
 
-  // the window still open at quit was saved to be reopened
+  // the window still open at quit is the one saved to be reopened
   const doc = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
   const projectId = (name: string) =>
     (Object.values(doc.obj.entities.projects) as { id: string; settings: { name: string } }[]).find(p => p.settings.name === name)?.id;
@@ -473,6 +482,8 @@ test('windows open at quit come back on the next launch; a window closed by hand
     await expect(restored.getByTestId('main-screen')).toBeVisible();
     await expect(currentProjectName(restored)).toHaveText('Restore Two');
     await expect(currentProjectName(page)).toHaveText('Restore One');
+    // the primary gets the focus back once the restore is done
+    await expect.poll(() => relaunched.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.getTitle() ?? '')).toBe('Freeter 3');
   } finally {
     await relaunched.close();
   }

@@ -3,8 +3,9 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { parseRestoreSet, projectsToRemember, selectProjectsToRestore, serializeRestoreSet } from '@/application/windows/windowRestore';
+import { createRestoreSetTracker, parseRestoreSet, projectsToRemember, selectProjectsToRestore, serializeRestoreSet } from '@/application/windows/windowRestore';
 import { createWindowRegistry, pickProjectToOpen, reserveProjectsToOpen } from '@/application/windows/windowRegistry';
+import { vi } from 'vitest';
 
 const appDoc = (opts: {
   projects?: Record<string, { settings: { isArchived?: boolean } }>;
@@ -95,5 +96,112 @@ describe('window restore on launch (T023)', () => {
       expect(pickProjectToOpen(registry, opening, '', ['P-C'])).toEqual({ open: 'P-C' });
       expect(reserveProjectsToOpen(registry, opening, ['P-C', 'P-D'])).toEqual(['P-D']);
     })
+  })
+})
+
+describe('restore set tracker: saved live (T023)', () => {
+  /** open windows, a fake clock and the saved texts */
+  function setup() {
+    let open: string[] = [];
+    let now = 0;
+    const timers = new Map<number, { at: number; fn: () => void }>();
+    let nextId = 1;
+    const saved: string[][] = [];
+    const tracker = createRestoreSetTracker({
+      getProjects: () => [...open],
+      save: async text => { saved.push(parseRestoreSet(text)); },
+      debounceMs: 500,
+      sessionEndCancelMs: 60_000,
+      setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+      clearTimeout: id => { timers.delete(id as number); },
+    });
+    const advance = async (ms: number) => {
+      now += ms;
+      for (const [id, t] of [...timers].sort((a, b) => a[1].at - b[1].at)) {
+        if (t.at <= now && timers.has(id)) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    return {
+      tracker, saved, advance,
+      openWindow: (id: string) => { open = [...open, id]; tracker.changed(); },
+      closeWindow: (id: string) => { open = open.filter(x => x !== id); tracker.changed(); },
+    };
+  }
+
+  it('saves the set as secondary windows open, debounced', async () => {
+    const { saved, advance, openWindow } = setup();
+    openWindow('P-B');
+    openWindow('P-C');
+    await advance(499);
+    expect(saved).toEqual([]);
+    await advance(1);
+    expect(saved).toEqual([['P-B', 'P-C']]);
+  })
+
+  it('a window closed by hand leaves the set', async () => {
+    const { saved, advance, openWindow, closeWindow } = setup();
+    openWindow('P-B');
+    openWindow('P-C');
+    await advance(500);
+    closeWindow('P-C');
+    await advance(500);
+    expect(saved.at(-1)).toEqual(['P-B']);
+  })
+
+  it('quitting saves the set at once and keeps it while the quit closes the windows', async () => {
+    const { tracker, saved, advance, openWindow, closeWindow } = setup();
+    openWindow('P-B');
+    openWindow('P-C');
+    await tracker.quitting();
+    expect(saved).toEqual([['P-B', 'P-C']]);
+    closeWindow('P-B');
+    closeWindow('P-C');
+    await advance(120_000);
+    expect(saved).toEqual([['P-B', 'P-C']]);
+    expect(tracker.isFrozen()).toBe(true);
+  })
+
+  it('a shutdown (session end) keeps the set while the windows close', async () => {
+    const { tracker, saved, advance, openWindow, closeWindow } = setup();
+    openWindow('P-B');
+    await tracker.sessionEnding();
+    closeWindow('P-B');
+    await tracker.sessionEnded();
+    await advance(120_000);
+    expect(saved).toEqual([['P-B']]);
+  })
+
+  it('a cancelled shutdown unfreezes the set, and catches up with windows closed meanwhile', async () => {
+    const { tracker, saved, advance, openWindow, closeWindow } = setup();
+    openWindow('P-B');
+    openWindow('P-C');
+    await tracker.sessionEnding();
+    closeWindow('P-C');
+    await advance(59_999);
+    expect(saved).toEqual([['P-B', 'P-C']]);
+    await advance(1);
+    expect(tracker.isFrozen()).toBe(false);
+    expect(saved.at(-1)).toEqual(['P-B']);
+  })
+
+  it('does not rewrite an unchanged set, and retries after a failed save', async () => {
+    let fail = true;
+    const save = vi.fn(async () => { if (fail) { throw new Error('disk'); } });
+    const onSaveError = vi.fn();
+    const tracker = createRestoreSetTracker({
+      getProjects: () => ['P-B'], save, debounceMs: 0, sessionEndCancelMs: 0,
+      setTimeout: () => 0, clearTimeout: () => undefined, onSaveError,
+    });
+    await tracker.flush();
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+    fail = false;
+    await tracker.flush();
+    await tracker.flush();
+    expect(save).toHaveBeenCalledTimes(2);
   })
 })
