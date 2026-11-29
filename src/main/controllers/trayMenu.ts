@@ -4,15 +4,19 @@
  */
 
 import { Controller } from '@/controllers/controller';
+import { IpcMainEvent } from '@/controllers/interfaces/ipcMain';
 import { IpcSetTrayMenuArgs, ipcSetTrayMenuChannel, IpcSetTrayMenuRes } from '@common/ipc/channels';
 import { SetTrayMenuUseCase } from '@/application/useCases/tray/setTrayMenu';
 
 type Deps = {
   setTrayMenuUseCase: SetTrayMenuUseCase;
+  /** T020: only the primary window owns the tray menu */
+  isTrayOwner?: (event: IpcMainEvent) => boolean;
 }
 
 export function createTrayMenuControllers({
   setTrayMenuUseCase,
+  isTrayOwner = () => true,
 }: Deps): [
     Controller<IpcSetTrayMenuArgs, IpcSetTrayMenuRes>,
   ] {
@@ -21,7 +25,7 @@ export function createTrayMenuControllers({
     handle: async (event, items) => {
       const win = event.getSenderBrowserWindow();
       const { sender } = event;
-      if (win) {
+      if (win && isTrayOwner(event)) {
         setTrayMenuUseCase(items, win, sender);
       }
     }

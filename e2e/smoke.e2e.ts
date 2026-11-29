@@ -7,7 +7,7 @@ import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync } from 'n
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { ElectronApplication, Page } from '@playwright/test';
-import { expect, showTopBar, test } from './fixtures';
+import { clickAppMenuItem, expect, showTopBar, test } from './fixtures';
 
 async function createProject(page: Page, name: string) {
   await page.getByRole('button', { name: 'Manage Projects' }).click();
@@ -339,4 +339,74 @@ test('plugins: enable the sample plugin after consent, add it, and it runs sandb
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByTestId('plugin-frame')).toHaveCount(0);
   await expect(page.getByText(/changed since you enabled it/)).toBeVisible();
+});
+
+test('File > New Window: two windows edit different projects, and both edits survive a reload', async ({ electronApp, page, profileDir }) => {
+  await createProject(page, 'Window One Project');
+  await createProject(page, 'Window Two Project');
+  // the primary window keeps showing the first project
+  await expect(currentProjectName(page)).toHaveText('Window One Project');
+
+  // a new window opens the first project no window shows
+  const [second] = await Promise.all([
+    electronApp.waitForEvent('window'),
+    clickAppMenuItem(electronApp, 'New Window'),
+  ]);
+  await second.waitForLoadState('domcontentloaded');
+  await expect(second.getByTestId('main-screen')).toBeVisible();
+  await expect(currentProjectName(second)).toHaveText('Window Two Project');
+  await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.getTitle()).sort()))
+    .toContain('Freeter 3 — Window Two Project');
+
+  // edit the app state (add a widget) and widget data (its text) in both windows
+  await second.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await addNoteWithText(second, 'edited-in-window-2');
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await addNoteWithText(page, 'edited-in-window-1');
+
+  await waitForPersisted(profileDir, 'edited-in-window-1', 'edited-in-window-2');
+  // both new widgets are in the saved app state (neither window overwrote the other)
+  await expect.poll(() => {
+    const doc = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
+    const widgets = Object.values(doc.obj.entities.widgets) as { type: string }[];
+    return widgets.filter(w => w.type === 'note').length;
+  }, { timeout: 20_000, message: 'both Note widgets saved' }).toBe(2);
+
+  // each window still shows its own project after a reload, with its edit
+  await page.reload();
+  await second.reload();
+  await expect(currentProjectName(page)).toHaveText('Window One Project');
+  await expect(currentProjectName(second)).toHaveText('Window Two Project');
+  await expect(page.getByText('edited-in-window-1')).toBeVisible();
+  await expect(second.getByText('edited-in-window-2')).toBeVisible();
+
+  // the primary window still persists its current project
+  const doc = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
+  const names = (Object.values(doc.obj.entities.projects) as { id: string; settings: { name: string } }[]);
+  expect(names.find(p => p.id === doc.obj.ui.projectSwitcher.currentProjectId)?.settings.name).toBe('Window One Project');
+
+  // an edit made right before closing the secondary window is not lost: the window sends it
+  // before it closes (closed at once, well inside the save debounce)
+  // ...including note text, which the Note widget saves on its own 3 s debounce
+  // after the reload the note is back in rendered view: switch it to the editor
+  await expect(async () => {
+    await second.getByTestId('widget-layout-item').first().hover();
+    await second.getByRole('button', { name: 'Switch to Editor' }).click({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  const secondEditor = second.locator('.cm-content:visible').first();
+  await secondEditor.click();
+  await second.keyboard.press('Control+End');
+  await second.keyboard.type(' +typed-right-before-close');
+  await second.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await addNoteWidget(second);
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Window Two Project'))?.close();
+  });
+  // closing the secondary window really closes it (the primary hides to the tray instead)
+  await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+  const afterClose = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
+  expect((Object.values(afterClose.obj.entities.widgets) as { type: string }[]).filter(w => w.type === 'note')).toHaveLength(3);
+  const widgetsDir = join(profileDir, 'freeter-data', 'widgets');
+  const noteTexts = readdirSync(widgetsDir).map(id => join(widgetsDir, id, 'note')).filter(existsSync).map(f => readFileSync(f, 'utf-8'));
+  expect(noteTexts).toContain('edited-in-window-2 +typed-right-before-close');
 });

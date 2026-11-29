@@ -36,7 +36,7 @@ function mockProvider(overrides: Partial<UpdateCheckProvider> = {}) {
     checkNow: jest.fn(async () => available),
     getStatus: jest.fn(async () => null as UpdateCheckResult | null),
     setConfig: jest.fn(async () => undefined),
-    onStatusChanged: jest.fn((l: (r: UpdateCheckResult) => void) => { listener = l; }),
+    onStatusChanged: jest.fn((l: (r: UpdateCheckResult) => void) => { listener = l; return () => { listener = null; }; }),
     ...overrides,
   };
   return { provider, push: (r: UpdateCheckResult) => listener?.(r) };

@@ -1,0 +1,210 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+import { BrowserWindow as ElectronBrowserWindow } from 'electron';
+import { DataStorage } from '@common/application/interfaces/dataStorage';
+import { setTextOnlyIfChanged } from '@common/infra/dataStorage/setTextOnlyIfChanged';
+import { withJson } from '@common/infra/dataStorage/withJson';
+import { windowStateDataStoragKey } from '@common/data/stateStorage';
+import { ipcAppStateFlushRequestChannel } from '@common/ipc/channels';
+import { WindowInfo } from '@common/base/windowInfo';
+import { createWindowStore } from '@/data/windowStore';
+import { createWindowStateStorage } from '@/data/windowStateStorage';
+import { createGetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
+import { createSetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
+import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
+import { createWindowRegistry, RegisteredWindow } from '@/application/windows/windowRegistry';
+import { createFlushCoordinator } from '@/application/windows/flushCoordinator';
+import { WindowStore } from '@/application/interfaces/store';
+import { logToFile } from '@/infra/logger/fileLog';
+
+interface Deps {
+  preload: string;
+  /** the renderer's index.html url */
+  url: string;
+  icon: string | undefined;
+  uaOriginal: string;
+  devTools: boolean;
+  /** main-process app DataStorage: window geometry is kept there, one key per window */
+  appDataStorage: DataStorage;
+  /** a Freeter window got the focus (app menu switch) */
+  onFocus: (webContentsId: number) => void;
+}
+
+const flushTimeoutMs = 2000;
+
+/** the key of a secondary window's geometry: per project, so a project's window reopens where it was */
+export const secondaryWindowStateKey = (projectId: string) => `window-prj-${projectId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+export function showWindow(win: ElectronBrowserWindow): void {
+  if (win.isDestroyed()) {
+    return;
+  }
+  if (!win.isVisible()) {
+    win.show();
+  }
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  win.focus();
+}
+
+/**
+ * Freeter's windows (T020, docs/multi-window-plan.md): the primary window and
+ * secondary per-project windows, their geometry, flush-before-close, and
+ * fan-out to all windows.
+ */
+export function createAppWindows({ preload, url, icon, uaOriginal, devTools, appDataStorage, onFocus }: Deps) {
+  const registry = createWindowRegistry<ElectronBrowserWindow>({
+    now: () => Date.now(),
+    isFocused: win => !win.isDestroyed() && win.isFocused()
+  });
+  const flusher = createFlushCoordinator({
+    send: (id, requestId) => {
+      const entry = registry.get(id);
+      if (!entry || entry.win.isDestroyed()) {
+        return false;
+      }
+      entry.win.webContents.send(ipcAppStateFlushRequestChannel, requestId);
+      return true;
+    },
+    timeoutMs: flushTimeoutMs,
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  const windowStateDataStorage = setTextOnlyIfChanged(withJson(appDataStorage));
+
+  function loadWindowStore(stateKey: string): Promise<WindowStore> {
+    return new Promise(resolve => {
+      const [store] = createWindowStore({
+        stateStorage: createWindowStateStorage(windowStateDataStorage, stateKey)
+      }, {
+        h: 0, w: 0, x: 0, y: 0, isFull: false, isMaxi: false, isMini: false
+      }, () => resolve(store));
+    });
+  }
+
+  async function openWindow(isPrimary: boolean, projectId: string): Promise<ElectronBrowserWindow> {
+    const windowStore = await loadWindowStore(isPrimary ? windowStateDataStoragKey : secondaryWindowStateKey(projectId));
+    logToFile('info', isPrimary ? 'creating app window' : 'creating a project window');
+    let id = -1;
+    const win = createRendererWindow(
+      preload,
+      url,
+      icon,
+      uaOriginal,
+      {
+        getWindowStateUseCase: createGetWindowStateUseCase({ windowStore }),
+        setWindowStateUseCase: createSetWindowStateUseCase({ windowStore })
+      },
+      {
+        devTools,
+        hideOnClose: isPrimary,
+        // a secondary window sends its last edits before it closes
+        beforeClose: isPrimary ? undefined : () => flusher.flush([id]),
+      }
+    );
+    id = win.webContents.id;
+    registry.add(id, win, isPrimary, isPrimary ? '' : projectId);
+    win.on('focus', () => {
+      registry.markFocused(id);
+      onFocus(id);
+    });
+    win.on('closed', () => registry.remove(id));
+    return win;
+  }
+
+  const liveEntries = () => registry.getAll().filter(e => !e.win.isDestroyed());
+
+  return {
+    registry,
+
+    openPrimary: () => openWindow(true, ''),
+
+    getPrimaryWindow: (): ElectronBrowserWindow | null => {
+      const win = registry.getPrimary()?.win;
+      return win && !win.isDestroyed() ? win : null;
+    },
+
+    getWindowInfo: (webContentsId: number): WindowInfo => registry.getWindowInfo(webContentsId),
+
+    /**
+     * Opens the project in a new window, or focuses the window showing it.
+     * With projectId '', the first of `candidateProjectIds` that no window shows.
+     */
+    async openProjectWindow(projectId: string, candidateProjectIds: readonly string[]): Promise<boolean> {
+      const target = projectId || registry.firstProjectInNoWindow(candidateProjectIds);
+      if (!target) {
+        return false;
+      }
+      const existing = registry.findByProject(target);
+      if (existing) {
+        showWindow(existing.win);
+        return true;
+      }
+      await openWindow(false, target);
+      return true;
+    },
+
+    setWindowProject(webContentsId: number, projectId: string, projectName: string): void {
+      const entry = registry.get(webContentsId);
+      if (!entry) {
+        return;
+      }
+      registry.setProject(webContentsId, projectId);
+      if (!entry.isPrimary && !entry.win.isDestroyed()) {
+        entry.win.setTitle(projectName ? `Freeter 3 — ${projectName}` : 'Freeter 3');
+      }
+    },
+
+    /** focuses the window (other than the sender) showing the project; false if there is none */
+    focusProjectWindow(projectId: string, exceptWebContentsId: number): boolean {
+      const entry = registry.findByProject(projectId, exceptWebContentsId);
+      if (!entry || entry.win.isDestroyed()) {
+        return false;
+      }
+      showWindow(entry.win);
+      return true;
+    },
+
+    /** the focused Freeter window, else the last focused one, else the primary */
+    getActiveWindow: (): ElectronBrowserWindow | null => {
+      const win = registry.getActive()?.win;
+      return win && !win.isDestroyed() ? win : null;
+    },
+
+    /** sends to the renderer of every window (except `exceptWebContentsId`); returns the ids sent to */
+    broadcast(channel: string, args: unknown[], exceptWebContentsId?: number): number[] {
+      const sentTo: number[] = [];
+      for (const entry of liveEntries()) {
+        if (entry.id !== exceptWebContentsId) {
+          entry.win.webContents.send(channel, ...args);
+          sentTo.push(entry.id);
+        }
+      }
+      return sentTo;
+    },
+
+    flushAll: (): Promise<void> => flusher.flush(liveEntries().map(e => e.id)),
+    flushDone: (requestId: number) => flusher.done(requestId),
+
+    /** reloads every window, after their pending edits were sent (when `flushFirst`) */
+    async reloadAll(flushFirst: boolean, exceptWebContentsId?: number): Promise<void> {
+      if (flushFirst) {
+        await flusher.flush(liveEntries().map(e => e.id));
+      }
+      for (const entry of liveEntries()) {
+        if (entry.id !== exceptWebContentsId) {
+          entry.win.webContents.reload();
+        }
+      }
+    },
+
+    isFreeterWindow: (win: ElectronBrowserWindow): boolean => registry.has(win),
+  }
+}
+
+export type AppWindows = ReturnType<typeof createAppWindows>;
+export type AppWindowEntry = RegisteredWindow<ElectronBrowserWindow>;

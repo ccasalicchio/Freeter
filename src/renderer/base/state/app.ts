@@ -6,6 +6,7 @@
 import { mapEntityCollection } from '@/base/entityCollection';
 import { createEntitiesState, EntitiesState } from '@/base/state/entities';
 import { createUiState, UiState } from '@/base/state/ui';
+import { Widget } from '@/base/widget';
 import { MigrateVersionedObject } from '@common/base/versionedObject';
 
 export const currentAppStateVersion = 2;
@@ -22,18 +23,21 @@ export function createAppState(): AppState {
   }
 }
 
+/** Fills a widget's settings with its type's defaults (types not registered keep their settings) */
+export function prepareWidgetSettings(widget: Widget, widgetTypes: EntitiesState['widgetTypes']): Widget {
+  const type = widgetTypes[widget.type];
+  if (type) {
+    return {
+      ...widget,
+      settings: type.createSettingsState(widget.settings)
+    }
+  }
+  return widget;
+}
+
 export function initAppStateWidgets(appState: AppState): AppState {
   const { widgets, widgetTypes } = appState.entities;
-  const updWidgets = mapEntityCollection(widgets, widget => {
-    const type = widgetTypes[widget.type];
-    if (type) {
-      return {
-        ...widget,
-        settings: type.createSettingsState(widget.settings)
-      }
-    }
-    return widget;
-  })
+  const updWidgets = mapEntityCollection(widgets, widget => prepareWidgetSettings(widget, widgetTypes))
 
   return {
     ...appState,
@@ -44,18 +48,26 @@ export function initAppStateWidgets(appState: AppState): AppState {
   }
 }
 
+/** The persisted part of the ui state (the rest is runtime-only) */
+export function getPersistentUiState(ui: UiState) {
+  const { copy, dragDrop, editMode, palette, plugins, memSaver, modalScreens, updateCheck, widgetDataRevs, worktable, ...persistentUi } = ui
+  return persistentUi;
+}
+
+/** A widget without its runtime-only fields */
+export function getPersistentWidget(widget: Widget) {
+  const { exposedApi, ...persistentWidget } = widget;
+  return persistentWidget
+}
+
 export function createPersistentAppState(appState: AppState) {
-  const { copy, dragDrop, editMode, palette, plugins, memSaver, modalScreens, updateCheck, worktable, ...persistentUi } = appState.ui
   const { widgetTypes, widgets, ...persistentEntities } = appState.entities;
   return {
     entities: {
       ...persistentEntities,
-      widgets: mapEntityCollection(widgets, widget => {
-        const { exposedApi, ...persistentWidget } = widget;
-        return persistentWidget
-      })
+      widgets: mapEntityCollection(widgets, getPersistentWidget)
     },
-    ui: persistentUi
+    ui: getPersistentUiState(appState.ui)
   }
 }
 

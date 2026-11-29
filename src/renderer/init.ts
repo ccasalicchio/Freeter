@@ -45,8 +45,15 @@ import { createAppStore } from '@/data/appStore';
 import { createAppState } from '@/base/state/app';
 import { entityStateActions } from '@/base/state/actions';
 import { createAppStateHook } from '@/ui/hooks/appState';
-import { createAppStateStorage } from '@/data/appStateStorage';
-import { createAppDataStorage } from '@/infra/dataStorage/appDataStorage';
+import { createSyncedAppStateStorage } from '@/data/syncedAppStateStorage';
+import { createAppStateSyncProvider } from '@/infra/appStateSyncProvider/appStateSyncProvider';
+import { createWindowProvider } from '@/infra/windowProvider/windowProvider';
+import { WindowProvider } from '@/application/interfaces/windowProvider';
+import { WindowInfo } from '@common/base/windowInfo';
+import { createInitWindowUseCase } from '@/application/useCases/windows/initWindow';
+import { createSwitchProjectInWindowUseCase } from '@/application/useCases/windows/switchProjectInWindow';
+import { createOpenProjectInNewWindowUseCase } from '@/application/useCases/windows/openProjectInNewWindow';
+import { createShowProjectSwitcherContextMenuUseCase } from '@/application/useCases/windows/showProjectSwitcherContextMenu';
 import { createOsContextMenuProvider } from '@/infra/contextMenuProvider/osContextMenuProvider';
 import { createClickContextMenuItemUseCase } from '@/application/useCases/contextMenu/clickContextMenuItem';
 import { createShowWidgetContextMenuUseCase } from '@/application/useCases/widget/showWidgetContextMenu';
@@ -179,7 +186,7 @@ function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRen
   return setTextOnlyIfChanged(withJson(dataStorage));
 }
 
-function createStore() {
+function createStore(windowInfo: WindowInfo, windowProvider: WindowProvider) {
   const { promise: appStoreReady, resolve } = Promise.withResolvers<boolean>();
 
   const firstRunState = createAppState();
@@ -198,14 +205,23 @@ function createStore() {
       }
     }
   };
-  const dataStorage = prepareDataStorageForRenderer(createAppDataStorage());
+  // T020: main owns the persisted state; this window sends it patches and
+  // merges the other windows' ones (docs/multi-window-plan.md)
+  const stateStorage = createSyncedAppStateStorage({
+    syncProvider: createAppStateSyncProvider(),
+    options: { windowLocal: windowInfo.isSecondary },
+    // a secondary window's project was deleted in another window
+    onLostCurrentProject: windowInfo.isSecondary ? () => windowProvider.closeWindow() : undefined,
+    log: msg => console.warn(msg),
+  });
   const [appStore, appStoreForUi] = createAppStore({
-    stateStorage: createAppStateStorage(
-      dataStorage,
-    )
+    stateStorage
   }, appState, () => {
+    stateStorage.attachStore(appStore);
     resolve(true);
   });
+  // best effort for renderer-initiated reloads (main-initiated ones flush first)
+  window.addEventListener('pagehide', () => { void stateStorage.flush(); });
 
   return {
     appStore,
@@ -214,7 +230,7 @@ function createStore() {
   } as const;
 }
 
-async function createUseCases(store: ReturnType<typeof createStore>) {
+async function createUseCases(store: ReturnType<typeof createStore>, windowInfo: WindowInfo, windowProvider: WindowProvider) {
   const deps = {
     appStore: store.appStore,
     idGenerator: uuidv4IdGenerator,
@@ -404,6 +420,12 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   const profileProvider = createProfileProvider();
   const closeCommandPaletteUseCase = createCloseCommandPaletteUseCase(deps);
   const openCommandPaletteUseCase = createOpenCommandPaletteUseCase(deps);
+  // T020: multiple windows
+  const openProjectInNewWindowUseCase = createOpenProjectInNewWindowUseCase({ ...deps, windowProvider, dialog: osDialogProvider });
+  const switchProjectInWindowUseCase = createSwitchProjectInWindowUseCase({ windowProvider, switchProjectUseCase });
+  const initWindowUseCase = createInitWindowUseCase({ ...deps, windowProvider, windowInfo, switchProjectUseCase });
+  // the switch every UI path (tray, command palette, ...) gets: one window per project
+  const switchProjectGuardedUseCase = (projectId: string) => { void switchProjectInWindowUseCase(projectId); };
   const initAppMenuUseCase = createInitAppMenuUseCase({
     ...deps,
     appMenu: appMenuProvider,
@@ -419,7 +441,8 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     openApplicationSettingsUseCase,
     openAboutUseCase,
     openAppManagerUseCase,
-    openProjectManagerUseCase
+    openProjectManagerUseCase,
+    openProjectInNewWindowUseCase,
   });
 
   const browserWindow = createBrowserWindowProvider();
@@ -432,7 +455,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   const initTrayMenuUseCase = createInitTrayMenuUseCase({
     ...deps,
     trayMenu: trayMenuProvider,
-    switchProjectUseCase,
+    switchProjectUseCase: switchProjectGuardedUseCase,
     showBrowserWindowUseCase,
   });
 
@@ -443,6 +466,11 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   })
 
   const showContextMenuUseCase = createShowContextMenuUseCase({ contextMenu: osContextMenuProvider })
+  const showProjectSwitcherContextMenuUseCase = createShowProjectSwitcherContextMenuUseCase({
+    ...deps,
+    showContextMenuUseCase,
+    openProjectInNewWindowUseCase
+  });
 
   const createWidgetSubCase = createCreateWidgetSubCase(deps);
   const addItemToWidgetListSubCase = createAddItemToWidgetListSubCase(deps);
@@ -521,6 +549,10 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   const openPluginsFolderUseCase = createOpenPluginsFolderUseCase({ pluginProvider, shellProvider });
 
   return {
+    initWindowUseCase,
+    openProjectInNewWindowUseCase,
+    switchProjectInWindowUseCase,
+    showProjectSwitcherContextMenuUseCase,
     dragWidgetFromWorktableLayoutUseCase,
     dragOverWorktableLayoutUseCase,
     dropOnWorktableLayoutUseCase,
@@ -542,7 +574,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     resizeLayoutItemUseCase,
     resizeLayoutItemStartUseCase,
     resizeLayoutItemEndUseCase,
-    switchProjectUseCase,
+    switchProjectUseCase: switchProjectGuardedUseCase,
     switchWorkflowUseCase,
     addWorkflowUseCase,
     renameWorkflowUseCase,
@@ -794,16 +826,25 @@ function createUI(stateHooks: ReturnType<typeof createUiHooks>, useCases: Awaite
 }
 
 export async function init() {
-  const store = createStore();
-  const useCases = await createUseCases(store);
+  const windowProvider = createWindowProvider();
+  const windowInfo: WindowInfo = await windowProvider.getWindowInfo().catch(() => ({ isSecondary: false, projectId: '' }));
+  const store = createStore(windowInfo, windowProvider);
+  const useCases = await createUseCases(store, windowInfo, windowProvider);
 
-  const { initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase, refreshPluginsUseCase } = useCases;
+  const {
+    initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase,
+    refreshPluginsUseCase, initWindowUseCase
+  } = useCases;
   store.appStoreReady.then(_ => {
+    initWindowUseCase();
     // after the persisted state is loaded, so the plugin widget types aren't overwritten
     void refreshPluginsUseCase();
-    initMainShortcutUseCase();
+    if (!windowInfo.isSecondary) {
+      // the primary window owns the tray menu and the main shortcut
+      initMainShortcutUseCase();
+      initTrayMenuUseCase();
+    }
     initAppMenuUseCase();
-    initTrayMenuUseCase();
     initMemSaverUseCase();
     void initUpdateCheckUseCase();
   })

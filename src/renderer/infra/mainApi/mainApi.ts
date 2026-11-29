@@ -4,6 +4,7 @@
  */
 
 import { RendererGlobals } from '@/infra/interfaces/globals';
+import { createRendererIpc } from '@/infra/mainApi/rendererIpc';
 
 declare global {
   interface Window {
@@ -16,4 +17,4 @@ if (!mainApi) {
   throw new Error('MainAPI unavailable');
 }
 
-export const { electronIpcRenderer } = mainApi;
+export const electronIpcRenderer = createRendererIpc(mainApi.electronIpcRenderer);

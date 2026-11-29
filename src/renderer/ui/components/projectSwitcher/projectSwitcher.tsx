@@ -27,6 +27,7 @@ export function createProjectSwitcherComponent({
       projects,
       noProjects,
       handleChange,
+      handleContextMenu,
     } = useProjectSwitcherViewModel();
 
     const currentSettings = projects.find(p => p.id === currentProjectId)?.settings;
@@ -51,6 +52,7 @@ export function createProjectSwitcherComponent({
         className={clsx(styles['project-switcher'], className)}
         disabled={noProjects}
         onChange={handleChange}
+        onContextMenu={handleContextMenu}
       >
         {
           noProjects

@@ -6,38 +6,9 @@
 import { RendererGlobals } from '@/infra/interfaces/globals';
 import { MainApi } from '@/infra/interfaces/mainApi';
 import { contextBridge, ipcRenderer as electronIpcRenderer } from 'electron';
+import { createPreloadMainApi } from '@/preload/mainApi';
 
-type IpcRendererListener = (...args: unknown[]) => void;
-type ElectronIpcRendererListener = (event: Electron.IpcRendererEvent, ...args: unknown[]) => void;
-const wrapperByListener = new WeakMap<IpcRendererListener, ElectronIpcRendererListener>();
-
-const mainApi: MainApi = {
-  electronIpcRenderer: {
-    invoke: electronIpcRenderer.invoke,
-
-    // Dropping Event in listener for security reason, to make ipcRenderer unaccessible
-    on: ((channel: string, listener: IpcRendererListener) => {
-      const wrappedListener: ElectronIpcRendererListener = (_, ...args) => listener(...args);
-      wrapperByListener.set(listener, wrappedListener);
-      return electronIpcRenderer.on(channel, (_, ...args) => listener(...args))
-    }) as MainApi['electronIpcRenderer']['on'],
-
-    // Dropping Event in listener for security reason, to make ipcRenderer unaccessible
-    once: ((channel: string, listener: IpcRendererListener) =>
-      electronIpcRenderer.once(channel, (_, ...args) => listener(...args))) as MainApi['electronIpcRenderer']['once'],
-
-    removeListener: ((channel: string, listener: IpcRendererListener) => {
-      const wrappedListener = wrapperByListener.get(listener);
-      if (wrappedListener) {
-        electronIpcRenderer.removeListener(channel, wrappedListener);
-        wrapperByListener.delete(listener);
-      }
-      return mainApi.electronIpcRenderer;
-    }) as MainApi['electronIpcRenderer']['removeListener'],
-
-    send: electronIpcRenderer.send,
-  }
-}
+const mainApi: MainApi = createPreloadMainApi(electronIpcRenderer);
 
 let apiRequested = false;
 

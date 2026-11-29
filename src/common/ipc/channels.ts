@@ -22,6 +22,8 @@ import { UpdateCheckConfig, UpdateCheckResult } from '@common/base/updateCheck';
 import { MessageBoxConfig, MessageBoxResult, OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig, SaveDialogResult, SaveFileDialogConfig } from '@common/base/dialog';
 import { FsListDirResult } from '@common/base/fsEntries';
 import { DownloadInfo, DownloadSavePolicy } from '@common/base/download';
+import { AppStatePatch } from '@common/base/appStatePatch';
+import { WindowInfo } from '@common/base/windowInfo';
 
 /** Get a text value from application-level data storage. */
 export const ipcAppDataStorageGetTextChannel = makeIpcChannelName('app-data-storage-get-text');
@@ -292,3 +294,55 @@ export type IpcUpdateSetConfigRes = void;
 /** main → renderer event: a (scheduled or manual) update check finished. */
 export const ipcUpdateStatusChangedChannel = makeIpcChannelName('update-status-changed');
 export type IpcUpdateStatusChangedArgs = [result: UpdateCheckResult];
+
+/**
+ * Multi-window app-state sync (T020, docs/multi-window-plan.md). Renderers
+ * never write the `app` key whole: they load it here and send entity-level
+ * patches, which main applies under one lock and broadcasts to the other
+ * windows. Patch results carry main's sequence number of the applied patch.
+ */
+export const ipcAppStateLoadChannel = makeIpcChannelName('app-state-load');
+export type IpcAppStateLoadArgs = [];
+export type IpcAppStateLoadRes = string | undefined;
+
+export const ipcAppStatePatchChannel = makeIpcChannelName('app-state-patch');
+export type IpcAppStatePatchArgs = [patch: AppStatePatch];
+/** the sequence number main gave the applied patch; -1 when rejected */
+export type IpcAppStatePatchRes = number;
+
+/** main → renderer: a patch another window made (already applied by main) */
+export const ipcAppStateRemotePatchChannel = makeIpcChannelName('app-state-remote-patch');
+export type IpcAppStateRemotePatchArgs = [seq: number, patch: AppStatePatch];
+
+/** main → renderer: send the pending patch now, then answer on the flush-done channel */
+export const ipcAppStateFlushRequestChannel = makeIpcChannelName('app-state-flush-request');
+export type IpcAppStateFlushRequestArgs = [requestId: number];
+
+export const ipcAppStateFlushDoneChannel = makeIpcChannelName('app-state-flush-done');
+export type IpcAppStateFlushDoneArgs = [requestId: number];
+export type IpcAppStateFlushDoneRes = void;
+
+/** main → renderer: another window changed this widget's data (remount to re-read it) */
+export const ipcWidgetDataChangedChannel = makeIpcChannelName('widget-data-changed');
+export type IpcWidgetDataChangedArgs = [widgetId: string];
+
+/** This window's role and the project it was opened for (secondary windows only) */
+export const ipcGetWindowInfoChannel = makeIpcChannelName('get-window-info');
+export type IpcGetWindowInfoArgs = [];
+export type IpcGetWindowInfoRes = WindowInfo;
+
+/** Opens a project in a new window, or focuses the window already showing it; '' = the first candidate no window shows */
+export const ipcOpenProjectWindowChannel = makeIpcChannelName('open-project-window');
+export type IpcOpenProjectWindowArgs = [projectId: string, candidateProjectIds: string[]];
+/** false when nothing was opened (no project left that isn't open in a window) */
+export type IpcOpenProjectWindowRes = boolean;
+
+/** Reports the project the sender window shows (main keeps one window per project) */
+export const ipcSetWindowProjectChannel = makeIpcChannelName('set-window-project');
+export type IpcSetWindowProjectArgs = [projectId: string, projectName: string];
+export type IpcSetWindowProjectRes = void;
+
+/** If another window shows the project, focuses it and returns true */
+export const ipcFocusProjectWindowChannel = makeIpcChannelName('focus-project-window');
+export type IpcFocusProjectWindowArgs = [projectId: string];
+export type IpcFocusProjectWindowRes = boolean;

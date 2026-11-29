@@ -4,7 +4,6 @@
  */
 
 import { BrowserWindowConstructorOptions, BrowserWindow as ElectronBrowserWindow, app } from 'electron';
-import { BrowserWindow } from '@/application/interfaces/browserWindow'
 import { logToFile } from '@/infra/logger/fileLog';
 import { GetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
 import { SetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
@@ -16,6 +15,18 @@ const minHeight = 600;
 const defaultWinParams = {
   width: 1200,
   height: 700,
+}
+
+// set once, on the first before-quit (not one listener per window)
+let isQuittingApp = false;
+let quitListenerAdded = false;
+function trackAppQuit() {
+  if (!quitListenerAdded) {
+    quitListenerAdded = true;
+    app.on('before-quit', () => {
+      isQuittingApp = true;
+    });
+  }
 }
 
 // urls requiring the original user-agent
@@ -39,8 +50,14 @@ export function createRendererWindow(
   },
   opts: {
     devTools?: boolean,
+    /**
+     * The primary window hides on close (tray). Other windows (T020) really
+     * close, after `beforeClose` (the app-state flush) has settled.
+     */
+    hideOnClose?: boolean,
+    beforeClose?: () => Promise<void>,
   }
-): BrowserWindow {
+): ElectronBrowserWindow {
   const { getWindowStateUseCase, setWindowStateUseCase } = deps;
   const { h, w, x, y, isFull, isMaxi, isMini } = getWindowStateUseCase();
   const setDefaultValues = h < minHeight || w < minWidth;
@@ -92,15 +109,25 @@ export function createRendererWindow(
     })
   }
 
-  let isQuittingApp = false;
-  app.on('before-quit', () => {
-    isQuittingApp = true;
-  });
+  trackAppQuit();
+  const hideOnClose = opts.hideOnClose ?? true;
+  let beforeCloseDone = false;
   win.on('close', e => {
-    if (!isQuittingApp) {
+    if (isQuittingApp) {
+      return;
+    }
+    if (hideOnClose) {
       // Hide, don't close
       win.hide();
       e.preventDefault();
+    } else if (opts.beforeClose && !beforeCloseDone) {
+      e.preventDefault();
+      opts.beforeClose().catch(() => undefined).finally(() => {
+        beforeCloseDone = true;
+        if (!win.isDestroyed()) {
+          win.close();
+        }
+      });
     }
   });
 

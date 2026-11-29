@@ -233,6 +233,11 @@ export interface UiState {
   shelf: ShelfState;
   /** not persisted: the last update-check result pushed by main */
   updateCheck: UpdateCheckState;
+  /**
+   * not persisted (T020): bumped when another window changed a widget's data,
+   * which remounts the widget here so it re-reads its data
+   */
+  widgetDataRevs?: Record<EntityId, number>;
   worktable: WorktableState;
 }
 

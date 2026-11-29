@@ -20,6 +20,7 @@ import { ToggleTopBarUseCase } from '@/application/useCases/toggleTopBar';
 import { SetProjectSwitcherPositionUseCase } from '@/application/useCases/projectSwitcher/setProjectSwitcherPosition';
 import { SetEditTogglePositionUseCase } from '@/application/useCases/setEditTogglePosition';
 import { OpenCommandPaletteUseCase } from '@/application/useCases/commandPalette/openCommandPalette';
+import { OpenProjectInNewWindowUseCase } from '@/application/useCases/windows/openProjectInNewWindow';
 
 const urlDownload = 'https://freeter.io/v2/download';
 const urlTwitter = 'https://twitter.com/FreeterApp';
@@ -43,6 +44,8 @@ type Deps = {
   openProjectManagerUseCase: OpenProjectManagerUseCase;
   openAppManagerUseCase: OpenAppManagerUseCase;
   openCommandPaletteUseCase: OpenCommandPaletteUseCase;
+  /** T020: File > New Window */
+  openProjectInNewWindowUseCase?: OpenProjectInNewWindowUseCase;
 }
 
 
@@ -62,6 +65,7 @@ export function createInitAppMenuUseCase({
   openProjectManagerUseCase,
   openAppManagerUseCase,
   openCommandPaletteUseCase,
+  openProjectInNewWindowUseCase,
 }: Deps) {
   const { isMac, isDevMode } = processProvider.getProcessInfo();
 
@@ -121,9 +125,18 @@ export function createInitAppMenuUseCase({
     ]
   }
 
+  const itemsNewWindow: MenuItem[] = openProjectInNewWindowUseCase
+    ? [{
+      accelerator: 'CmdOrCtrl+Shift+N',
+      label: 'New Window',
+      doAction: async () => { await openProjectInNewWindowUseCase(); }
+    }, itemSeparator]
+    : [];
+
   const menuFile: MenuItem = {
     label: '&File',
     submenu: [
+      ...itemsNewWindow,
       itemExportProfile,
       itemImportProfile,
       itemSeparator,

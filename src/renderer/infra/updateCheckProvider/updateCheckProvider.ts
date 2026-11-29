@@ -25,8 +25,7 @@ export function createUpdateCheckProvider(): UpdateCheckProvider {
       ipcUpdateSetConfigChannel,
       config
     ),
-    onStatusChanged: (listener) => {
-      electronIpcRenderer.on<IpcUpdateStatusChangedArgs>(ipcUpdateStatusChangedChannel, listener);
-    },
+    onStatusChanged: (listener) =>
+      electronIpcRenderer.on<IpcUpdateStatusChangedArgs>(ipcUpdateStatusChangedChannel, listener),
   }
 }
