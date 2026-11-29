@@ -21,6 +21,7 @@ import { describeUpdateCheckResult } from '@/base/updateCheck';
 import { RefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlugins';
 import { SetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
 import { OpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
+import { InstallPluginFromNpmUseCase, UninstallNpmPluginUseCase, UpdateNpmPluginUseCase } from '@/application/useCases/plugins/npmPlugins';
 
 type Deps = {
   useAppState: UseAppState;
@@ -37,6 +38,9 @@ type Deps = {
   refreshPluginsUseCase: RefreshPluginsUseCase;
   setPluginEnabledUseCase: SetPluginEnabledUseCase;
   openPluginsFolderUseCase: OpenPluginsFolderUseCase;
+  installPluginFromNpmUseCase: InstallPluginFromNpmUseCase;
+  updateNpmPluginUseCase: UpdateNpmPluginUseCase;
+  uninstallNpmPluginUseCase: UninstallNpmPluginUseCase;
 }
 
 export function createApplicationSettingsViewModelHook({
@@ -54,6 +58,9 @@ export function createApplicationSettingsViewModelHook({
   refreshPluginsUseCase,
   setPluginEnabledUseCase,
   openPluginsFolderUseCase,
+  installPluginFromNpmUseCase,
+  updateNpmPluginUseCase,
+  uninstallNpmPluginUseCase,
 }: Deps) {
   const appVersion = getAboutInfoUseCase().productInfo.version;
   const hotkeyOptions = getMainHotkeyOptionsUseCase();
@@ -113,10 +120,18 @@ export function createApplicationSettingsViewModelHook({
       void openPluginsFolderUseCase();
     }, []);
 
+    // npm actions apply at once too; the component shows the returned message
+    const onInstallPluginFromNpm = useCallback((name: string, version: string) => installPluginFromNpmUseCase(name, version), []);
+    const onUpdateNpmPlugin = useCallback((typeId: string) => updateNpmPluginUseCase(typeId), []);
+    const onUninstallNpmPlugin = useCallback((typeId: string) => uninstallNpmPluginUseCase(typeId), []);
+
     return {
       appConfig,
       appVersion,
       plugins,
+      onInstallPluginFromNpm,
+      onUpdateNpmPlugin,
+      onUninstallNpmPlugin,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,

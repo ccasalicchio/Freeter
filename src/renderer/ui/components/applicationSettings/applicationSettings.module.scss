@@ -90,3 +90,22 @@
 .plugins-error {
   color: var(--freeter-errorColor, #d9534f);
 }
+
+.plugins-npm-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
+.plugins-item-actions {
+  display: flex;
+  gap: 8px;
+}

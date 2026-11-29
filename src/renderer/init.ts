@@ -180,6 +180,7 @@ import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { createRefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlugins';
 import { createSetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
 import { createOpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
+import { createInstallPluginFromNpmUseCase, createUninstallNpmPluginUseCase, createUpdateNpmPluginUseCase } from '@/application/useCases/plugins/npmPlugins';
 import { createPluginWidgetType } from '@/ui/components/pluginHost/pluginWidgetType';
 
 function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRenderer {
@@ -551,6 +552,9 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   });
   const setPluginEnabledUseCase = createSetPluginEnabledUseCase({ pluginProvider, refreshPluginsUseCase });
   const openPluginsFolderUseCase = createOpenPluginsFolderUseCase({ pluginProvider, shellProvider });
+  const installPluginFromNpmUseCase = createInstallPluginFromNpmUseCase({ pluginProvider, refreshPluginsUseCase });
+  const updateNpmPluginUseCase = createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
+  const uninstallNpmPluginUseCase = createUninstallNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
 
   return {
     initWindowUseCase,
@@ -677,6 +681,9 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     refreshPluginsUseCase,
     setPluginEnabledUseCase,
     openPluginsFolderUseCase,
+    installPluginFromNpmUseCase,
+    updateNpmPluginUseCase,
+    uninstallNpmPluginUseCase,
   }
 }
 

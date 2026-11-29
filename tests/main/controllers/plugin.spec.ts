@@ -4,7 +4,7 @@
  */
 
 import * as channels from '@common/ipc/channels';
-import { createPluginControllers, pluginConsentMessage } from '@/controllers/plugin';
+import { createPluginControllers, pluginConsentMessage, pluginUninstallMessage } from '@/controllers/plugin';
 import { PluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { fixtureIpcMainEvent } from '@tests/infra/mocks/ipcMain';
 import { PluginInfo, PluginManifest } from '@common/base/plugin';
@@ -25,14 +25,29 @@ function setup() {
   const confirmEnable = jest.fn(async () => true);
   const ensureDir = jest.fn(async () => undefined);
   const pluginHttpBroker = { request: jest.fn(async () => ({ ok: true, status: 200, statusText: 'OK', url: 'https://api.example.com/', headers: {}, body: 'hi' })) };
-  const [listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl] = createPluginControllers({ pluginProvider, confirmEnable, ensureDir, pluginHttpBroker });
-  return { pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl };
+  const pluginInstaller = {
+    install: jest.fn(async () => ({ list: [info], message: 'Installed' })),
+    update: jest.fn(async () => ({ list: [info], message: 'Updated' })),
+    uninstall: jest.fn(async () => ({ list: [], message: 'Uninstalled' })),
+    cleanup: jest.fn(async () => undefined),
+  };
+  const confirmUninstall = jest.fn(async () => true);
+  const [listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl] = createPluginControllers({
+    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall,
+  });
+  return {
+    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall,
+    listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl,
+  };
 }
 
 describe('PluginControllers', () => {
   it('should not expose any channel returning plugin code', () => {
     expect(Object.keys(channels).filter(k => /^ipc.*Channel$/.test(k) && /plugin/i.test(k)).sort())
-      .toEqual(['ipcPluginsGetDirChannel', 'ipcPluginsHttpRequestChannel', 'ipcPluginsListChannel', 'ipcPluginsSetEnabledChannel']);
+      .toEqual([
+        'ipcPluginsGetDirChannel', 'ipcPluginsHttpRequestChannel', 'ipcPluginsListChannel',
+        'ipcPluginsNpmInstallChannel', 'ipcPluginsNpmUninstallChannel', 'ipcPluginsNpmUpdateChannel', 'ipcPluginsSetEnabledChannel',
+      ]);
     expect(Object.keys(channels)).not.toContain('ipcLoadPluginChannel');
   })
 
@@ -72,6 +87,26 @@ describe('PluginControllers', () => {
     expect(await httpCtrl.handle(fixtureIpcMainEvent(), 7 as unknown as string, { url: 'x' })).toEqual({ ok: false, error: 'invalid request' });
   })
 
+  it('should install, update and uninstall npm plugins through the installer', async () => {
+    const { npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl, pluginInstaller, confirmUninstall } = setup();
+    expect(npmInstallCtrl.channel).toBe(channels.ipcPluginsNpmInstallChannel);
+    expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), ' @acme/clock ', '1.0.0')).toEqual({ ok: true, list: [info], message: 'Installed' });
+    expect(pluginInstaller.install).toHaveBeenCalledWith('@acme/clock', '1.0.0');
+    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId)).toMatchObject({ ok: true, message: 'Updated' });
+    expect(pluginInstaller.update).toHaveBeenCalledWith(info.manifest.typeId);
+    expect(await npmUninstallCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId)).toMatchObject({ ok: true, message: 'Uninstalled' });
+    expect(pluginInstaller.uninstall).toHaveBeenCalledWith(info.manifest.typeId, confirmUninstall);
+  })
+
+  it('should return npm failures and malformed arguments as errors', async () => {
+    const { npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl, pluginInstaller } = setup();
+    pluginInstaller.install.mockRejectedValueOnce(new Error('integrity check failed'));
+    expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), 'x', '')).toEqual({ ok: false, error: 'integrity check failed' });
+    expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), 1 as unknown as string, '')).toEqual({ ok: false, error: 'invalid request' });
+    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), {} as unknown as string)).toEqual({ ok: false, error: 'invalid request' });
+    expect(await npmUninstallCtrl.handle(fixtureIpcMainEvent(), null as unknown as string)).toEqual({ ok: false, error: 'invalid request' });
+  })
+
   it('should return the plugins dir, creating it', async () => {
     const { getDirCtrl, ensureDir } = setup();
     expect(getDirCtrl.channel).toBe(channels.ipcPluginsGetDirChannel);
@@ -99,6 +134,13 @@ describe('pluginConsentMessage()', () => {
     expect(m.detail).toContain('https://api.example.com');
     expect(m.detail).toContain('https://cdn.example.org:8443');
     expect(m.detail).toMatch(/can be sent to these sites/);
+  })
+
+  it('should say what uninstalling deletes', () => {
+    const m = pluginUninstallMessage({ ...info, npm: { name: '@acme/freeter-clock', version: '2.1.0', publisher: 'alice', integrity: 'sha512-x' } });
+    expect(m.message).toContain('@acme/freeter-clock');
+    expect(m.detail).toContain(info.path);
+    expect(m.buttons).toEqual(['Uninstall', 'Cancel']);
   })
 
   it('should show the npm package, version and publisher of an npm-installed plugin', () => {

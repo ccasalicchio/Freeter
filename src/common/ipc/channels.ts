@@ -200,6 +200,24 @@ export const ipcPluginsHttpRequestChannel = makeIpcChannelName('plugins-http-req
 export type IpcPluginsHttpRequestArgs = [typeId: string, request: PluginHttpRequest];
 export type IpcPluginsHttpRequestRes = PluginHttpResult;
 
+/** Result of an npm install/update/uninstall: the new plugin list and a status message, or why it failed. */
+export type IpcPluginsNpmRes = { ok: true; list: PluginInfo[]; message: string } | { ok: false; error: string };
+
+/** Installs a plugin from npm (disabled; consent applies when it is enabled). */
+export const ipcPluginsNpmInstallChannel = makeIpcChannelName('plugins-npm-install');
+export type IpcPluginsNpmInstallArgs = [name: string, version: string];
+export type IpcPluginsNpmInstallRes = IpcPluginsNpmRes;
+
+/** Re-downloads the latest version of an npm-installed plugin (needs re-approval). */
+export const ipcPluginsNpmUpdateChannel = makeIpcChannelName('plugins-npm-update');
+export type IpcPluginsNpmUpdateArgs = [typeId: string];
+export type IpcPluginsNpmUpdateRes = IpcPluginsNpmRes;
+
+/** Deletes an npm-installed plugin's folder and approval (main asks the user first). */
+export const ipcPluginsNpmUninstallChannel = makeIpcChannelName('plugins-npm-uninstall');
+export type IpcPluginsNpmUninstallArgs = [typeId: string];
+export type IpcPluginsNpmUninstallRes = IpcPluginsNpmRes;
+
 export const ipcExportProfileChannel = makeIpcChannelName('export-profile');
 export type IpcExportProfileArgs = [];
 export type IpcExportProfileRes = boolean;

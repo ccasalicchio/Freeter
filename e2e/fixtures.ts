@@ -8,13 +8,25 @@ import type { Menu, MenuItem } from 'electron';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createServer } from 'node:http';
+import { makeTgz, packument, TarEntry } from '../tests/utils/tarball';
 
 const repoRoot = resolve(__dirname, '..');
 const mainEntry = join(repoRoot, 'dist', 'main', 'main.js');
 
+/** A local npm registry stub (FREETER_E2E_NPM_REGISTRY, honoured only in e2e mode). */
+export interface NpmRegistryStub {
+  origin: string;
+  /** publishes a version of a package; `integrity` overrides the computed dist.integrity (to simulate tampering) */
+  publish: (name: string, version: string, entries: TarEntry[], opts?: { publisher?: string; integrity?: string }) => void;
+  /** paths requested so far */
+  requests: string[];
+}
+
 type Fixtures = {
   /** Temp dir used as the app's whole profile (FREETER_E2E_USER_DATA); removed after the test */
   profileDir: string;
+  npmRegistry: NpmRegistryStub;
   electronApp: ElectronApplication;
   /** The main app window, with the renderer loaded */
   page: Page;
@@ -28,7 +40,48 @@ export const test = base.extend<Fixtures>({
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   },
 
-  electronApp: async ({ profileDir }, use) => {
+  // eslint-disable-next-line no-empty-pattern
+  npmRegistry: async ({}, use) => {
+    const versions = new Map<string, { version: string; tgz: Buffer; publisher?: string; integrity?: string }[]>();
+    const requests: string[] = [];
+    let origin = '';
+    const server = createServer((req, res) => {
+      const url = decodeURIComponent(req.url ?? '');
+      requests.push(url);
+      const tarball = /^\/(.+)\/-\/[^/]+-(\d+\.\d+\.\d+)\.tgz$/.exec(url);
+      if (tarball) {
+        const v = versions.get(tarball[1])?.find(x => x.version === tarball[2]);
+        if (v) {
+          res.setHeader('content-type', 'application/octet-stream');
+          res.end(v.tgz);
+          return;
+        }
+      } else {
+        const vs = versions.get(url.slice(1));
+        if (vs) {
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify(packument(origin, url.slice(1), vs)));
+          return;
+        }
+      }
+      res.statusCode = 404;
+      res.end('{"error":"Not found"}');
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+    origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await use({
+      origin,
+      requests,
+      publish: (name, version, entries, opts) => {
+        const list = versions.get(name) ?? [];
+        versions.set(name, [...list.filter(v => v.version !== version), { version, tgz: makeTgz(entries), ...opts }]);
+      },
+    });
+    server.closeAllConnections();
+    await new Promise<void>(r => server.close(() => r()));
+  },
+
+  electronApp: async ({ profileDir, npmRegistry }, use) => {
     const app = await electron.launch({
       args: [mainEntry, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
       cwd: repoRoot,
@@ -36,6 +89,8 @@ export const test = base.extend<Fixtures>({
         ...process.env,
         NODE_ENV: 'production',
         FREETER_E2E_USER_DATA: profileDir,
+        // e2e mode only: "Install from npm" talks to the local stub
+        FREETER_E2E_NPM_REGISTRY: npmRegistry.origin,
       },
     });
     await use(app);

@@ -102,13 +102,14 @@ import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
 import { createAutoBackup } from '@/infra/autoBackup/autoBackup';
 import { performHttpRequest } from '@/infra/httpRequest/httpRequest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
-import { createPluginControllers, pluginConsentMessage } from '@/controllers/plugin';
+import { createPluginControllers, pluginConsentMessage, pluginUninstallMessage } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { createPluginProtocolHandler } from '@/infra/pluginProvider/pluginProtocol';
 import { isPluginPermissionRequester, pluginSchemePrivileges } from '@/infra/pluginProvider/pluginSecurity';
 import { schemeFreeterPlugin } from '@common/base/plugin';
 import { createPluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
 import { resolvePluginE2eMode } from '@/infra/pluginProvider/pluginE2eMode';
+import { createPluginInstaller } from '@/infra/pluginProvider/pluginInstaller';
 import { mkdir } from 'node:fs/promises';
 import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
@@ -139,9 +140,11 @@ if (v2DataDirRoot && !existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
 // against a local server. Normal runs accept https origins only.
 const pluginE2e = resolvePluginE2eMode(process.env);
 const pluginOriginPolicy = { allowLoopbackHttp: pluginE2e.allowLoopbackHttp };
+const pluginInstallsFilePath = join(userDataDir, 'plugin-installs.json');
 const pluginProvider = createPluginProvider({
   pluginsDir: join(dataDirRoot, 'plugins'),
   approvalsFilePath: join(userDataDir, 'plugin-approvals.json'),
+  installsFilePath: pluginInstallsFilePath,
   originPolicy: pluginOriginPolicy,
 });
 
@@ -407,6 +410,29 @@ if (!app.requestSingleInstanceLock()) {
       updateCheckScheduler.configure({ checkAutomatically: true, includePrereleases: null });
     }
 
+    // plugin consent / uninstall prompts: native warning dialogs owned by main,
+    // parented to the window the user is in (multi-window), else the primary
+    const showPluginDialog = async ({ title, message, detail, buttons }: { title: string; message: string; detail: string; buttons: string[] }) => {
+      const opts = { type: 'warning' as const, title, message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true };
+      const win = (ElectronBrowserWindow.getFocusedWindow() ?? appWindows?.getPrimaryWindow() ?? null) as unknown as ElectronBrowserWindow | null;
+      const { response } = win && !win.isDestroyed()
+        ? await dialog.showMessageBox(win, opts)
+        : await dialog.showMessageBox(opts);
+      return response;
+    };
+    // "Install from npm" (Settings > Plugins); the registry is the public one
+    // unless e2e mode points it at a loopback stub (see pluginE2eMode)
+    const pluginInstaller = createPluginInstaller({
+      pluginsDir: pluginProvider.pluginsDir,
+      installsFilePath: pluginInstallsFilePath,
+      registryUrl: pluginE2e.npmRegistryUrl,
+      originPolicy: pluginOriginPolicy,
+      provider: pluginProvider,
+      request: performHttpRequest,
+      log: logToFile,
+    });
+    void pluginInstaller.cleanup();
+
     registerControllers(ipcMain, [
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),
       ...createWidgetDataStorageControllers({
@@ -448,6 +474,8 @@ if (!app.requestSingleInstanceLock()) {
       ...createSafeStorageControllers({ safeStorageEncryptUseCase, safeStorageDecryptUseCase }),
       ...createPluginControllers({
         pluginProvider,
+        pluginInstaller,
+        confirmUninstall: async info => (await showPluginDialog(pluginUninstallMessage(info))) === 0,
         pluginHttpBroker: createPluginHttpBroker({
           getApprovedOrigins: typeId => pluginProvider.getApprovedHttpOrigins(typeId),
           request: performHttpRequest,
@@ -455,16 +483,7 @@ if (!app.requestSingleInstanceLock()) {
           policy: pluginOriginPolicy,
         }),
         ensureDir: async dir => { await mkdir(dir, { recursive: true }); },
-        confirmEnable: async info => {
-          const { title, message, detail, buttons } = pluginConsentMessage(info);
-          const opts = { type: 'warning' as const, title, message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true };
-          // parent the consent dialog to the window the user is in (multi-window), else the primary
-          const win = (ElectronBrowserWindow.getFocusedWindow() ?? appWindows?.getPrimaryWindow() ?? null) as unknown as ElectronBrowserWindow | null;
-          const { response } = win && !win.isDestroyed()
-            ? await dialog.showMessageBox(win, opts)
-            : await dialog.showMessageBox(opts);
-          return response === 0;
-        },
+        confirmEnable: async info => (await showPluginDialog(pluginConsentMessage(info))) === 0,
       }),
       ...createProfileControllers({
         // an import replaces the state: locked, but never rebased on window patches

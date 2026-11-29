@@ -48,6 +48,9 @@ async function setup(
   const refreshPluginsUseCase = jest.fn(async () => undefined);
   const setPluginEnabledUseCase = jest.fn(async () => undefined);
   const openPluginsFolderUseCase = jest.fn(async () => undefined);
+  const installPluginFromNpmUseCase = jest.fn(async (_n: string, _v: string) => ({ ok: true, message: 'Installed x 1.0.0. Enable it to use it.' }));
+  const updateNpmPluginUseCase = jest.fn(async (_t: string) => ({ ok: false, message: 'integrity check failed' }));
+  const uninstallNpmPluginUseCase = jest.fn(async (_t: string) => ({ ok: true, message: 'Uninstalled x.' }));
   const getAboutInfoUseCase = jest.fn(() => ({
     productInfo: {
       version: opts?.appVersion ?? '3.0.0-alpha.1', builtAt: '', commitHash: '',
@@ -71,6 +74,9 @@ async function setup(
     refreshPluginsUseCase,
     setPluginEnabledUseCase,
     openPluginsFolderUseCase,
+    installPluginFromNpmUseCase,
+    updateNpmPluginUseCase,
+    uninstallNpmPluginUseCase,
   })
 
   const ApplicationSettings = createApplicationSettingsComponent({
@@ -93,6 +99,9 @@ async function setup(
     refreshPluginsUseCase,
     setPluginEnabledUseCase,
     openPluginsFolderUseCase,
+    installPluginFromNpmUseCase,
+    updateNpmPluginUseCase,
+    uninstallNpmPluginUseCase,
   }
 }
 
@@ -373,6 +382,40 @@ describe('<ApplicationSettings />', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
       expect(screen.getByTestId('plugin-item')).toHaveTextContent(/Changed since approval/);
       expect(screen.getByRole('checkbox', { name: 'Enable plugin Counter' })).not.toBeChecked();
+    })
+
+    it('should show the web access of each plugin', async () => {
+      await setup(stateWith([{ ...counter, manifest: { ...counter.manifest!, httpAllowedOrigins: ['https://api.example.com', 'https://b.example.com'] } }]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getByTestId('plugin-web-access')).toHaveTextContent('Web access: https://api.example.com, https://b.example.com');
+    })
+
+    it('should install from npm through the use case and show the outcome', async () => {
+      const { installPluginFromNpmUseCase } = await setup(stateWith([]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Install from npm…' }));
+      const install = screen.getByRole('button', { name: 'Install' });
+      expect(install).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('npm package'), { target: { value: '@acme/clock' } });
+      fireEvent.change(screen.getByLabelText('Version (optional)'), { target: { value: '1.0.0' } });
+      fireEvent.click(install);
+      expect(installPluginFromNpmUseCase).toHaveBeenCalledWith('@acme/clock', '1.0.0');
+      expect(await screen.findByText('Installed x 1.0.0. Enable it to use it.')).toBeInTheDocument();
+      expect(screen.getByLabelText('npm package')).toHaveValue('');
+    })
+
+    it('should offer Update and Uninstall for npm-installed plugins only, and show failures', async () => {
+      const npmPlugin: PluginInfo = { ...counter, npm: { name: 'freeter-plugin-counter', version: '1.2.3', publisher: 'alice', integrity: 'sha512-x' } };
+      const { updateNpmPluginUseCase, uninstallNpmPluginUseCase } = await setup(stateWith([npmPlugin, { ...counter, dir: 'b', manifest: { ...counter.manifest!, typeId: 'com.example.b', widgetName: 'B' } }]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getAllByTestId('plugin-item')[0]).toHaveTextContent('From npm: freeter-plugin-counter 1.2.3, published by alice');
+      expect(screen.queryByRole('button', { name: 'Update plugin B' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Update plugin Counter' }));
+      expect(updateNpmPluginUseCase).toHaveBeenCalledWith('io.freeter.example.counter');
+      expect(await screen.findByText('integrity check failed')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Uninstall plugin Counter' }));
+      expect(uninstallNpmPluginUseCase).toHaveBeenCalledWith('io.freeter.example.counter');
+      expect(await screen.findByText('Uninstalled x.')).toBeInTheDocument();
     })
 
     it('should open the plugins folder and reload the plugins', async () => {

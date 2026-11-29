@@ -9,9 +9,14 @@ import {
   ipcPluginsListChannel, IpcPluginsListArgs, IpcPluginsListRes,
   ipcPluginsSetEnabledChannel, IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes,
   ipcPluginsHttpRequestChannel, IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes,
+  ipcPluginsNpmInstallChannel, IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes,
+  ipcPluginsNpmUpdateChannel, IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes,
+  ipcPluginsNpmUninstallChannel, IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes,
+  IpcPluginsNpmRes,
 } from '@common/ipc/channels';
 import { PluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { PluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
+import { NpmInstallResult, PluginInstaller } from '@/infra/pluginProvider/pluginInstaller';
 import { PluginInfo, PluginManifest } from '@common/base/plugin';
 
 type Deps = {
@@ -20,6 +25,18 @@ type Deps = {
   confirmEnable: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>;
   ensureDir: (dir: string) => Promise<void>;
   pluginHttpBroker: PluginHttpBroker;
+  pluginInstaller: PluginInstaller;
+  /** asks the user (native dialog owned by main) to confirm deleting an npm-installed plugin */
+  confirmUninstall: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>;
+}
+
+async function npmResult(run: () => Promise<NpmInstallResult>): Promise<IpcPluginsNpmRes> {
+  try {
+    const { list, message } = await run();
+    return { ok: true, list, message };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'failed' };
+  }
 }
 
 export function createPluginControllers({
@@ -27,11 +44,16 @@ export function createPluginControllers({
   confirmEnable,
   ensureDir,
   pluginHttpBroker,
+  pluginInstaller,
+  confirmUninstall,
 }: Deps): [
     Controller<IpcPluginsListArgs, IpcPluginsListRes>,
     Controller<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>,
     Controller<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>,
     Controller<IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes>,
+    Controller<IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes>,
+    Controller<IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes>,
+    Controller<IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes>,
   ] {
   return [{
     channel: ipcPluginsListChannel,
@@ -62,7 +84,42 @@ export function createPluginControllers({
         return { ok: false, error: e instanceof Error ? e.message : 'request failed' };
       }
     }
+  }, {
+    channel: ipcPluginsNpmInstallChannel,
+    handle: async (_event, name, version) => {
+      if (typeof name !== 'string' || (version !== undefined && typeof version !== 'string')) {
+        return { ok: false, error: 'invalid request' };
+      }
+      return npmResult(() => pluginInstaller.install(name.trim(), version));
+    }
+  }, {
+    channel: ipcPluginsNpmUpdateChannel,
+    handle: async (_event, typeId) => {
+      if (typeof typeId !== 'string') {
+        return { ok: false, error: 'invalid request' };
+      }
+      return npmResult(() => pluginInstaller.update(typeId));
+    }
+  }, {
+    channel: ipcPluginsNpmUninstallChannel,
+    handle: async (_event, typeId) => {
+      if (typeof typeId !== 'string') {
+        return { ok: false, error: 'invalid request' };
+      }
+      return npmResult(() => pluginInstaller.uninstall(typeId, confirmUninstall));
+    }
   }]
+}
+
+/** The confirmation shown before an npm-installed plugin is deleted. */
+export function pluginUninstallMessage(info: PluginInfo & { manifest: PluginManifest }) {
+  return {
+    title: 'Uninstall Plugin',
+    message: `Uninstall the plugin "${info.manifest.widgetName}" (${info.npm?.name ?? info.manifest.name} ${info.manifest.version})?`,
+    detail: `Freeter deletes its folder (${info.path}) and its approval. Widgets of this plugin keep their settings and data, `
+      + 'and show "Unknown widget type" until you install it again.',
+    buttons: ['Uninstall', 'Cancel'],
+  };
 }
 
 /** The consent text shown before a plugin is enabled. */

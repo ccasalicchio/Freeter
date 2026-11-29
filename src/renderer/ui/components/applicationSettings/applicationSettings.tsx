@@ -49,6 +49,9 @@ export function createApplicationSettingsComponent({
       appConfig,
       appVersion,
       plugins,
+      onInstallPluginFromNpm,
+      onUpdateNpmPlugin,
+      onUninstallNpmPlugin,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,
@@ -65,6 +68,21 @@ export function createApplicationSettingsComponent({
       inactiveAfterOptions,
       activateOnProjectSwitchOptions
     } = useApplicationSettingsViewModel();
+
+    // Install from npm: a small inline form (native dialogs have no text input)
+    const [npmFormOpen, setNpmFormOpen] = useState(false);
+    const [npmName, setNpmName] = useState('');
+    const [npmVersion, setNpmVersion] = useState('');
+    const [npmBusy, setNpmBusy] = useState(false);
+    const [npmStatus, setNpmStatus] = useState<{ ok: boolean; message: string } | null>(null);
+    const runNpm = async (action: () => Promise<{ ok: boolean; message: string }>, busyText: string) => {
+      setNpmBusy(true);
+      setNpmStatus({ ok: true, message: busyText });
+      const res = await action();
+      setNpmBusy(false);
+      setNpmStatus(res.message ? res : null);
+      return res;
+    };
 
     if (!appConfig) {
       return null;
@@ -442,7 +460,31 @@ export function createApplicationSettingsComponent({
             <div className={styles['plugins-actions']}>
               <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>
               <button onClick={onReloadPluginsClick}>Reload Plugins</button>
+              <button onClick={() => setNpmFormOpen(!npmFormOpen)} aria-expanded={npmFormOpen}>Install from npm…</button>
             </div>
+            {npmFormOpen && <form
+              className={styles['plugins-npm-form']}
+              aria-label='Install from npm'
+              onSubmit={e => {
+                e.preventDefault();
+                if (npmName.trim() && !npmBusy) {
+                  void runNpm(() => onInstallPluginFromNpm(npmName, npmVersion), `Installing ${npmName.trim()}…`).then(res => {
+                    if (res.ok) {
+                      setNpmName('');
+                      setNpmVersion('');
+                    }
+                  });
+                }
+              }}
+            >
+              <label>{'npm package'}<input type='text' value={npmName} placeholder='freeter-plugin-example' spellCheck={false} onChange={e => setNpmName(e.target.value)} /></label>
+              <label>{'Version (optional)'}<input type='text' value={npmVersion} placeholder='latest' spellCheck={false} onChange={e => setNpmVersion(e.target.value)} /></label>
+              <button type='submit' disabled={npmBusy || !npmName.trim()}>Install</button>
+            </form>}
+            {npmFormOpen && <p className={styles['plugins-warning']}>
+              {'Freeter downloads the package from the npm registry, checks it against the registry\'s sha512, and installs only its package.json and its one bundle: no install scripts, no dependencies. npm packages are trust-on-install, so check the package and its publisher. The plugin is installed disabled.'}
+            </p>}
+            {npmStatus && <p role='status' className={clsx(!npmStatus.ok && styles['plugins-error'])} data-testid='plugin-npm-status'>{npmStatus.message}</p>}
           </SettingBlock>
           {plugins.length === 0
             ? <p>{'No plugins found. Copy a plugin folder into the plugins folder, then click Reload Plugins.'}</p>
@@ -462,6 +504,10 @@ export function createApplicationSettingsComponent({
                     ? 'Web access: none'
                     : `Web access: ${m.httpAllowedOrigins.join(', ')}`}</div>}
                   {p.npm && <div>{`From npm: ${p.npm.name} ${p.npm.version}, published by ${p.npm.publisher || 'unknown'}`}</div>}
+                  {p.npm && m && <div className={styles['plugins-item-actions']}>
+                    <button disabled={npmBusy} aria-label={`Update plugin ${label}`} onClick={() => void runNpm(() => onUpdateNpmPlugin(m.typeId), `Updating ${p.npm?.name}…`)}>Update</button>
+                    <button disabled={npmBusy} aria-label={`Uninstall plugin ${label}`} onClick={() => void runNpm(() => onUninstallNpmPlugin(m.typeId), `Uninstalling ${p.npm?.name}…`)}>Uninstall</button>
+                  </div>}
                   {p.error && <div className={styles['plugins-error']}>{p.error}</div>}
                   {m && p.status !== 'invalid' && <label>
                     <input

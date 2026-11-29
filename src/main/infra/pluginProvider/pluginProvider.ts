@@ -10,6 +10,7 @@ import { PluginInfo, PluginManifest } from '@common/base/plugin';
 import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { buildPluginFrame, PluginFrame } from '@/infra/pluginProvider/pluginFrame';
 import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
+import { readInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
 
 /** max size of a plugin's main bundle */
 export const maxPluginMainBytes = 2 * 1024 * 1024;
@@ -69,8 +70,10 @@ function isInside(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-export function createPluginProvider({ pluginsDir, approvalsFilePath, originPolicy = {} }: {
+export function createPluginProvider({ pluginsDir, approvalsFilePath, installsFilePath, originPolicy = {} }: {
   pluginsDir: string;
+  /** npm install records (see pluginInstallRecords); none when omitted */
+  installsFilePath?: string;
   /** e2e mode only: see PluginOriginPolicy */
   originPolicy?: PluginOriginPolicy;
   /** main-owned consent store; kept outside the data dir so profile imports, backups and MCP state writes never carry approvals */
@@ -173,7 +176,13 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath, originPoli
       }
     }
     const approvals = await readApprovals();
-    return scanned.map(s => {
+    const installs = installsFilePath ? (await readInstallRecords(installsFilePath)).installs : {};
+    const withNpm = scanned.map(s => {
+      const rec = Object.prototype.hasOwnProperty.call(installs, s.info.dir) ? installs[s.info.dir] : undefined;
+      // only while the folder still holds that package (a hand-replaced folder loses its npm label)
+      return rec && s.info.manifest?.name === rec.name ? { ...s, info: { ...s.info, npm: rec } } : s;
+    });
+    return withNpm.map(s => {
       const { info } = s;
       const id = info.manifest?.typeId;
       if (id && (byId.get(id) ?? 0) > 1) {

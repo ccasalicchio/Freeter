@@ -108,6 +108,23 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - **Widget plugins**: discovered in `<data dir>/plugins`, disabled until approved
   (code-hash re-approval on change), each running in a sandboxed frame with a
   minimal message API (see docs/plugins.md)
+- **Plugin network, theme and WebRTC hardening** (T026): brokered
+  `http.request` to the exact https origins a plugin declares
+  (`freeterWidget.http.allowedOrigins`, approved in the consent dialog and
+  covered by the approval hash). Main performs the request with Node fetch, so
+  no session cookies are sent. Redirects are re-checked on every hop and
+  credentials are dropped cross-origin. Limits: 1 MB, timeout, 60/min and 4
+  in flight per plugin. Requests are logged without bodies. Read-only theme
+  tokens (`--freeter-*`, `onThemeChange`). WebRTC: every RTC global is removed,
+  the bundle runs only in a realm where the SDK ran (this closes the nested
+  srcdoc bypass), and app windows use `disable_non_proxied_udp`
+- **Install plugins from npm** (T027): Settings → Plugins → Install from npm…
+  The metadata is validated, the tarball must be on the registry's origin, its
+  sha512 is checked before extraction, and a hand-written tar reader refuses
+  links, devices, traversal and oversize entries. Only `package.json` and the
+  bundle are written. No lifecycle scripts run and no dependencies are
+  installed. The plugin is installed disabled, and the consent dialog shows
+  the package, version and publisher. Update (needs re-approval) and Uninstall
 - Top-bar quick-actions toolbar (palette, apps, import/export, settings)
 - Click-hold-and-drag scrolling on all scrollable areas (tabs, shelf, lists)
 - **Secrets at rest** (#31): token/password settings of GitHub CI/PRs,
@@ -140,8 +157,9 @@ Sprints 1-6 are closed (reports in docs/sprints/); remaining items in
   code-signing certificate is bought. Silent auto-install stays out of scope until
   then; with signing in place it would also need an NSIS (or msi-wrapped)
   target and a migration path from the MSI
-- Plugin distribution as npm packages (Phase 10 remainder); plugin http
-  allow-list and theme tokens for plugin frames
+- Plugin follow-ups (after T026/T027): plugin signing or provenance checks
+  (npm installs are trust-on-install today), an in-app plugin catalogue/search,
+  and an update notice for npm-installed plugins (Update is manual today)
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and
 **[docs/developer-features-and-mcp-plan.md](docs/developer-features-and-mcp-plan.md)**

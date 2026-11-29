@@ -28,6 +28,25 @@ sandbox with a very small API.
 Enabling or disabling a plugin takes effect immediately, without restarting and
 without pressing OK.
 
+**Installing from npm.** In **Settings → Plugins**, click **Install from npm…**, enter
+the package name (for example `freeter-plugin-clock` or `@acme/freeter-clock`) and,
+optionally, an exact version. Leave the version empty to get the latest. Freeter
+downloads the package from the npm registry and installs it into the plugins folder
+**disabled**. Enable it as above. The consent warning also shows the npm package,
+version and publisher. npm packages are *trust-on-install*: Freeter checks that
+the download is exactly what the registry lists, not who wrote it. So check the
+package page and the publisher before you enable it. Plugins installed this way get
+two buttons:
+
+- **Update** downloads the latest version. Its code is new, so the plugin is
+  *Changed since approval* until you enable it again.
+- **Uninstall** asks first, then deletes the plugin folder, its approval and its
+  install record. Its widgets keep their settings and data and show "Unknown widget
+  type" until you install it again.
+
+Plugins you copied in by hand have no Update or Uninstall buttons. Manage their
+folders yourself.
+
 **Statuses.**
 
 - *Disabled*: the default for every plugin. Its code never runs.
@@ -61,7 +80,8 @@ only enable plugins from authors you trust.
 
 Your consent (the list of enabled plugins and their code hashes) is stored in
 `plugin-approvals.json` in the Freeter 3 user folder, for example
-`%APPDATA%\freeter3\plugin-approvals.json`. That file is outside `freeter-data`, so
+`%APPDATA%\freeter3\plugin-approvals.json`. Where npm-installed plugins came from is
+kept next to it, in `plugin-installs.json`. That file is outside `freeter-data`, so
 profile exports, imports, backups and AI (MCP) edits never carry approvals. AI
 clients can't create plugin widgets.
 
@@ -274,16 +294,92 @@ Storage limits:
   different OS process from the app page that holds the IPC bridge. The e2e suite
   asserts this.
 
+### Install from npm (how it's secured)
+
+The main process (`pluginInstaller.ts`, `npmRegistry.ts`, `tarReader.ts`) does it all,
+in this order:
+
+1. **Metadata.** `GET https://registry.npmjs.org/<name>` (a scoped name is requested
+   as `@scope%2fname`). The name must follow npm's rules and the version must be
+   exact semver; empty means `dist-tags.latest`. The metadata must name the same
+   package, and the chosen version entry must name the same package and version.
+   Responses are size-capped (10 MB), and redirects aren't followed.
+2. **Tarball.** `dist.tarball` must be on the registry's own origin, so the
+   metadata can't point the download elsewhere. `dist.integrity` must hold a
+   `sha512-` hash; a package with only a sha1 `shasum` is refused. The download
+   is capped at 10 MB.
+3. **Integrity before extraction.** The tarball's sha512 is compared, in constant
+   time, with `dist.integrity` before a byte of it is decompressed. A mismatch is
+   refused and logged.
+4. **Decompression** with `zlib.gunzipSync(..., { maxOutputLength })`, against gzip
+   bombs.
+5. **A hand-written ustar reader**, all in memory. It refuses the whole archive if
+   any entry is unsafe:
+   - entry types: symlinks, hardlinks, devices, FIFOs, GNU long names and global
+     PAX headers are refused (PAX `path` is honoured);
+   - paths: absolute paths, drive letters, `..` or `.` segments, backslashes, `:`
+     (NTFS alternate streams), control and Windows-reserved characters, device names
+     (`CON`, `NUL`, `COM1`…), trailing dots or spaces, and paths that collide
+     case-insensitively or as file vs. directory;
+   - structure: header checksums must match, base-256 sizes are refused, every
+     entry must sit under one root directory (`package/`, stripped), at most 1000
+     entries, 5 MB per file and 20 MB in all.
+6. **Validation** with the same manifest rules as any plugin. The package's
+   `package.json` must match the registry's name and version, and `main` must be
+   in the archive (at most 2 MB).
+7. **Only two files are written**: `package.json` and the `main` bundle, created
+   exclusively (`wx`) in a `.staging-<random>` dot directory under the plugins
+   folder (the scan skips dot directories). That directory is then renamed to
+   `<plugins>/<name>`, where `@scope/name` becomes `@scope__name`. An existing
+   folder is never overwritten, and a package whose `typeId` another plugin
+   already uses is refused. Update stages the new version, swaps the folders, and
+   restores the old one if the swap fails. Leftover staging folders are removed at
+   startup.
+8. **No npm lifecycle script runs and no dependency is installed**:
+   `scripts`, `dependencies`, `bin` and every other file in the package are
+   ignored. The plugin is then subject to the normal consent with the code hash.
+
+The install record (package, version, publisher from the version's `_npmUser.name`,
+integrity) is main-owned and stored in userData, outside the data folder. It is
+shown only while the folder still holds that package. The publisher name is
+stripped of control and bidi characters before it goes into the dialog.
+
+### Publishing a plugin to npm
+
+1. Build your plugin into **one self-contained bundle** (the `main` file). Freeter
+   installs nothing else, so bundle any libraries into it with esbuild, Rollup,
+   etc. Keep it under 2 MB.
+2. In `package.json`, keep `freeterPlugin: true` and the `freeterWidget` block. Add
+   `"files": ["index.js"]` (your bundle) so the package stays small, and the
+   `freeter-plugin` keyword so people can find it. Don't rely on `scripts`
+   (`install`/`postinstall` never run) or `dependencies` (never installed).
+3. Pick a name. Unscoped names work, as do scoped ones (`@you/freeter-clock`). The
+   folder name is derived from it and must fit `A-Z a-z 0-9 _ . @ -` (no `~`),
+   at most 100 characters.
+4. `npm publish` (add `--access public` for a scoped package). npm records the
+   tarball's sha512 in `dist.integrity`, which Freeter verifies. Consider
+   `npm publish --provenance` from CI so users can check where it was built.
+5. Each release needs a new version. Users press **Update** and re-approve your new
+   code. Changing `freeterWidget.typeId` in an update is refused, so keep it stable.
+
 ### e2e mode
 
 The e2e suite runs the production build with `FREETER_E2E_USER_DATA` set, which
 moves the whole profile, including the plugin approvals, into a temp dir. Only in
-that mode do plugins also accept `http://127.0.0.1:<port>` origins, so the suite can
-test the broker against a local server. The env var is honoured by packaged builds
-too, which is why the allowance is that narrow: IPv4 loopback, http, an explicit
-port. It can never act on the plugins approved in the user's real profile. The
-manifest parser and broker get this as an explicit policy argument and never read
-the environment themselves. Without the env var, only https origins are accepted.
+that mode:
+
+- plugins may also declare and use `http://127.0.0.1:<port>` origins, so the suite
+  can test the broker against a local server;
+- `FREETER_E2E_NPM_REGISTRY` may point "Install from npm" at a stub registry on
+  `http://127.0.0.1:<port>`. Otherwise it is ignored.
+
+Packaged builds honour these env vars too, which is why the allowances are this
+narrow: IPv4 loopback, http, an explicit port. The suite chose loopback http over a
+self-signed https certificate because trusting a test CA would need another
+process-wide override. Test mode can never act on the plugins approved in the
+user's real profile. The manifest parser, broker and installer get the allowances
+as explicit arguments and never read the environment themselves. Without the env
+var, only https origins and `https://registry.npmjs.org` are used.
 
 ### Testing your plugin
 

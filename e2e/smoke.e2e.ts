@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { createServer as createHttpServer, IncomingHttpHeaders, Server } from 'node:http';
 import { ElectronApplication, Page } from '@playwright/test';
 import { clickAppMenuItem, expect, showTopBar, test } from './fixtures';
+import { TarEntry } from '../tests/utils/tarball';
 
 async function createProject(page: Page, name: string) {
   await page.getByRole('button', { name: 'Manage Projects' }).click();
@@ -597,6 +598,88 @@ test('plugins: WebRTC hardening (no WebRTC in any realm plugin code runs in; no 
   // for comparison only (not asserted, it depends on the machine's interfaces): the default policy gathers candidates
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.webContents.setWebRTCIPHandlingPolicy('default')));
   console.log(`WebRTC candidates with the default policy: ${(await gather()).length}`);
+});
+
+test('plugins: install from npm (local registry stub), enable, update, refuse a tampered tarball, uninstall', async ({ electronApp, page, profileDir, npmRegistry }) => {
+  const counterCode = readFileSync(resolve(__dirname, '..', 'packages', 'create-freeter-plugin', 'examples', 'counter', 'index.js'), 'utf-8');
+  const pkg = (name: string, version: string) => ({
+    name, version, main: 'index.js', freeterPlugin: true,
+    scripts: { postinstall: 'node -e "require(\'fs\').writeFileSync(\'pwned\', \'1\')"' },
+    dependencies: { 'left-pad': '1.3.0' },
+    freeterWidget: { typeId: 'io.freeter.test.npm-demo', name: 'Npm Demo' },
+  });
+  const entries = (name: string, version: string): TarEntry[] => [
+    { path: 'package/package.json', data: JSON.stringify(pkg(name, version), null, 2) },
+    { path: 'package/index.js', data: counterCode },
+    { path: 'package/README.md', data: '# demo' },
+  ];
+  npmRegistry.publish('freeter-plugin-npm-demo', '1.0.0', entries('freeter-plugin-npm-demo', '1.0.0'), { publisher: 'e2e-publisher' });
+  npmRegistry.publish('freeter-plugin-tampered', '1.0.0', entries('freeter-plugin-tampered', '1.0.0'), {
+    integrity: 'sha512-' + Buffer.alloc(64, 7).toString('base64'),
+  });
+  const consentPrompts = await stubConsentDialog(electronApp);
+  const pluginsDir = join(profileDir, 'freeter-data', 'plugins');
+  const status = page.getByTestId('plugin-npm-status');
+  const install = async (name: string) => {
+    await page.getByLabel('npm package').fill(name);
+    await page.getByRole('button', { name: 'Install', exact: true }).click();
+  };
+
+  await openSettings(electronApp, page);
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('button', { name: 'Install from npm…' }).click();
+
+  // a tarball that doesn't match the registry's sha512 is refused, and nothing is written
+  await install('freeter-plugin-tampered');
+  await expect(status).toHaveText(/integrity check failed/);
+  expect(existsSync(join(pluginsDir, 'freeter-plugin-tampered'))).toBe(false);
+
+  // a good one is installed disabled, with only package.json and its bundle; no scripts ran
+  await install('freeter-plugin-npm-demo');
+  await expect(status).toHaveText('Installed freeter-plugin-npm-demo 1.0.0. Enable it to use it.');
+  const item = page.getByTestId('plugin-item');
+  await expect(item).toContainText('Npm Demo');
+  await expect(item).toContainText('Disabled');
+  await expect(item).toContainText('From npm: freeter-plugin-npm-demo 1.0.0, published by e2e-publisher');
+  expect(readdirSync(join(pluginsDir, 'freeter-plugin-npm-demo')).sort()).toEqual(['index.js', 'package.json']);
+  expect(existsSync(join(pluginsDir, 'freeter-plugin-npm-demo', 'pwned'))).toBe(false);
+  expect(readdirSync(pluginsDir).filter(n => n.startsWith('.'))).toEqual([]);
+  expect(await consentPrompts()).toEqual([]);
+
+  // normal consent, which names the npm package, version and publisher
+  const enable = page.getByRole('checkbox', { name: 'Enable plugin Npm Demo' });
+  await enable.click();
+  await expect(enable).toBeChecked();
+  const prompts = await consentPrompts();
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('Installed from npm: freeter-plugin-npm-demo 1.0.0, published by e2e-publisher');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await addPluginWidget(page, 'Npm Project', 'Npm Demo');
+  await expect(page.frameLocator('[data-testid="plugin-frame"]').getByTestId('counter-value')).toHaveText('0');
+
+  // Update re-downloads the latest version; its new code needs re-approval
+  npmRegistry.publish('freeter-plugin-npm-demo', '1.1.0', entries('freeter-plugin-npm-demo', '1.1.0'), { publisher: 'e2e-publisher' });
+  await openSettings(electronApp, page);
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('button', { name: 'Update plugin Npm Demo' }).click();
+  await expect(status).toHaveText('Updated freeter-plugin-npm-demo to 1.1.0. Review it and enable it again.');
+  await expect(item).toContainText('Changed since approval');
+  await expect(item).toContainText('From npm: freeter-plugin-npm-demo 1.1.0');
+  await expect(enable).not.toBeChecked();
+
+  // Uninstall (main asks; the stub answers the first button) deletes the folder and the approval
+  await page.getByRole('button', { name: 'Uninstall plugin Npm Demo' }).click();
+  await expect(status).toHaveText('Uninstalled freeter-plugin-npm-demo.');
+  await expect(item).toHaveCount(0);
+  expect(existsSync(join(pluginsDir, 'freeter-plugin-npm-demo'))).toBe(false);
+  const approvals = JSON.parse(readFileSync(join(profileDir, 'plugin-approvals.json'), 'utf-8'));
+  expect(approvals.approved).toEqual({});
+  expect((await consentPrompts()).at(-1)).toMatch(/Uninstall the plugin "Npm Demo"/);
+  // the app only ever talked to the stub registry
+  expect(npmRegistry.requests).toContain('/freeter-plugin-npm-demo/-/freeter-plugin-npm-demo-1.1.0.tgz');
+  const log = readFileSync(join(profileDir, 'freeter-data', 'logs', 'freeter.log'), 'utf-8');
+  expect(log).toContain('plugin npm install freeter-plugin-npm-demo@1.0.0 (publisher e2e-publisher)');
+  expect(log).toContain('integrity mismatch, refused');
 });
 
 test('File > New Window: two windows edit different projects, and both edits survive a reload', async ({ electronApp, page, profileDir }) => {
