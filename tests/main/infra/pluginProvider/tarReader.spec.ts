@@ -3,6 +3,9 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { checkArchivePath, readTar, tarLimits } from '@/infra/pluginProvider/tarReader';
 import { makeTar, paxData, TarEntry } from '@utils/tarball';
 
@@ -10,6 +13,13 @@ const ok = (entries: TarEntry[]) => readTar(makeTar(entries));
 const refused = (entries: TarEntry[]) => () => readTar(makeTar(entries));
 
 describe('readTar()', () => {
+  it('should read a real `npm pack` tarball (node-tar output) of the http-status example', () => {
+    const tgz = readFileSync(resolve(__dirname, 'fixtures/freeter-plugin-http-status-1.0.0.tgz'));
+    const files = readTar(gunzipSync(tgz));
+    expect([...files.keys()].sort()).toEqual(['index.js', 'package.json']);
+    expect(JSON.parse(files.get('package.json')!.toString('utf8')).freeterWidget.typeId).toBe('io.freeter.example.http-status');
+  })
+
   it('should read an npm-style archive, stripping the root directory', () => {
     const files = ok([
       { path: 'package/', type: '5' },

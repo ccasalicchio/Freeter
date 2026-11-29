@@ -258,9 +258,13 @@ Storage limits:
   over the port on connect and when they change: a `MutationObserver` watches the
   app's `<html>` style. Values with `;`, braces, `url(` or `@import` are dropped. The
   SDK sets them with `style.setProperty` (CSSOM, which CSP doesn't restrict).
-- **WebRTC.** CSP doesn't govern WebRTC: Chromium doesn't implement the CSP3
-  `webrtc` directive, and there is no Permissions-Policy feature for it. Freeter
-  layers three measures:
+- **WebRTC.** CSP doesn't govern WebRTC. The CSP3 draft defines a `webrtc`
+  directive, but Chromium doesn't implement it: it logs "Unrecognized
+  Content-Security-Policy directive". The evidence is third-party bug trackers
+  and references, not a Chromium statement: Mozilla bug 1783489, WebKit bug
+  255651 and centralcsp.com's `webrtc` page. No Permissions-Policy feature that
+  disables `RTCPeerConnection` was found as of writing. Freeter layers three
+  measures:
   1. The SDK client removes every `RTC*` global (`RTCPeerConnection`,
      `RTCDataChannel`, `RTCRtpSender`, …) before plugin code runs.
   2. *SDK-realm guard.* The CSP allows the hash of the plugin's bundle, so a plugin
@@ -275,14 +279,19 @@ Storage limits:
      are blocked by `frame-src 'none'`, workers by `worker-src 'none'`, popups by
      the sandbox, and `javascript:` URLs by `script-src`.
   3. *IP handling policy.* Every app window sets
-     `webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')`. It is a
-     renderer preference of the WebContents, and the e2e suite shows it covers the
-     out-of-process plugin frames: no ICE candidates are gathered there. This
-     blocks UDP (STUN, host candidates, UDP TURN) and local-IP exposure. Per
-     Electron's docs, WebRTC "should only use TCP to contact peers or servers
-     unless the proxy server supports UDP", so TURN over TCP/TLS to a server is
-     still possible. That is why this is defence in depth, not a block. Webpage
-     widgets are `<webview>`s with their own WebContents and keep the default.
+     `webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')`
+     ([Electron webContents docs](https://www.electronjs.org/docs/latest/api/web-contents)).
+     It is a renderer preference of the WebContents, and the e2e suite shows it
+     covers the out-of-process plugin frames. In a nested plugin realm where the
+     test drives the native API, 0 ICE candidates are gathered, against 1 when the
+     test switches the policy back to `default`. This blocks UDP (STUN, host
+     candidates, UDP TURN) and local-IP exposure. Electron's docs say that under
+     this policy WebRTC "should only use TCP to contact peers or servers unless the
+     proxy server supports UDP". So TURN over TCP/TLS to a server is presumably
+     still possible. That comes from the docs and hasn't been tested, which would
+     need a TURN server. That is why this is defence in depth, not a block.
+     Webpage widgets are `<webview>`s with their own WebContents and keep the
+     default.
 
   Remaining: if a future Chromium exposes WebRTC through a global the client
   doesn't know, layer 1 misses it until the client is updated. Layer 3 still
