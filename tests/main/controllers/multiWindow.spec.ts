@@ -50,9 +50,10 @@ describe('multi-window controllers (T020)', () => {
         openProjectWindow: vi.fn(async () => true),
         setWindowProject: vi.fn(),
         focusProjectWindow: vi.fn(() => true),
+        getOtherWindowsProjects: vi.fn(() => ['P-B']),
       };
-      const [info, open, setProject, focus] = createWindowsControllers(deps);
-      return { deps, info, open, setProject, focus };
+      const [info, open, setProject, focus, others] = createWindowsControllers(deps);
+      return { deps, info, open, setProject, focus, others };
     }
 
     it('window info is per sender', async () => {
@@ -81,6 +82,12 @@ describe('multi-window controllers (T020)', () => {
       expect(await focus.handle(eventFrom(4), '')).toBe(false);
       expect(await focus.handle(eventFrom(4), 'P-A')).toBe(true);
       expect(deps.focusProjectWindow).toHaveBeenCalledWith('P-A', 4);
+    })
+
+    it('other windows\' projects: excludes the sender', async () => {
+      const { deps, others } = setup();
+      expect(await others.handle(eventFrom(6))).toEqual(['P-B']);
+      expect(deps.getOtherWindowsProjects).toHaveBeenCalledWith(6);
     })
   })
 

@@ -53,6 +53,13 @@ describe('windowRegistry', () => {
     expect(registry.findByProject('P-X')).toBeUndefined();
   })
 
+  it('the projects the other windows show (T024)', () => {
+    const { registry } = setup();
+    expect(registry.projectsOfOtherWindows(2)).toEqual(['P-C']);
+    registry.setProject(1, 'P-A');
+    expect(registry.projectsOfOtherWindows(3)).toEqual(['P-A', 'P-B']);
+  })
+
   it('the first project no window shows', () => {
     const { registry } = setup();
     registry.setProject(1, 'P-A');

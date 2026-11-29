@@ -368,6 +368,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     cloneWorkflowSubCase,
     createWorkflowSubCase,
     deactivateWorkflowUseCase,
+    windowProvider,
+    windowInfo,
   });
   const switchProjectInProjectManagerUseCase = createSwitchProjectInProjectManagerUseCase(deps);
   const toggleDeletionInProjectManagerUseCase = createToggleDeletionInProjectManagerUseCase(deps);

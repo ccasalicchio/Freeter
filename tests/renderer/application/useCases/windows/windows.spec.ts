@@ -22,6 +22,7 @@ function mockWindowProvider(overrides: Partial<WindowProvider> = {}): WindowProv
     openProjectWindow: vi.fn(async () => true),
     setWindowProject: vi.fn(async () => undefined),
     focusProjectWindow: vi.fn(async () => false),
+    getOtherWindowsProjects: vi.fn(async () => []),
     onWidgetDataChanged: vi.fn(l => { provider.widgetDataListener = l; return () => undefined; }),
     closeWindow: vi.fn(),
     ...overrides,

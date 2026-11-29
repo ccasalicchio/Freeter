@@ -228,6 +228,23 @@ describe('AppState', () => {
       expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '' });
     })
 
+    it('gives a profile saved before "Reopen windows on startup" existed the setting on (T023)', () => {
+      const state = createAppState();
+      const { reopenWindowsOnStartup: _, ...oldAppConfig } = fixtureAppConfig();
+      const persistentState = {
+        ...createPersistentAppState(state),
+      };
+      persistentState.ui = {
+        ...persistentState.ui,
+        appConfig: oldAppConfig as unknown as PersistentAppState['ui']['appConfig'],
+      };
+
+      const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
+
+      expect(state.ui.appConfig.reopenWindowsOnStartup).toBe(true);
+      expect(gotState.ui.appConfig.reopenWindowsOnStartup).toBe(true);
+    })
+
     it('fills fields added to the saved update-check settings later', () => {
       const state = createAppState();
       const persistentState = {

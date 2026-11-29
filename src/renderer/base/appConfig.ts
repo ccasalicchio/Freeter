@@ -53,6 +53,8 @@ export interface AppConfig {
   uiTheme: string;
   autoBackup: AutoBackupConfig;
   launchAtStartup: boolean;
+  /** reopen the windows that were open at quit, on the next launch (T023) */
+  reopenWindowsOnStartup: boolean;
   mcp: McpConfig;
   shortcuts: ShortcutsConfig;
   /** per-variable overrides applied on top of the selected theme */

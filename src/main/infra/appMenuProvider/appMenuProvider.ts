@@ -7,29 +7,37 @@ import Electron from 'electron';
 import { AppMenuProvider } from '@/application/interfaces/appMenuProvider';
 import { createElectronMenuFromMenuItemsIpc } from '@/infra/utils/menu';
 import { IpcClickAppMenuActionArgs, ipcClickAppMenuActionChannel } from '@common/ipc/channels';
+import { createWindowMenus } from '@/application/windows/windowMenus';
 
 /**
- * The application menu is global, but each Freeter window (T020) builds its
- * own (its actions run in that window's renderer). The provider keeps every
- * window's menu and installs the focused window's one (`activate`, on focus),
- * so a menu click always reaches the window it was made in.
+ * Each Freeter window (T020) builds its own app menu, and its actions run in
+ * that window's renderer. On Windows/Linux every window gets its own menu bar
+ * (T025); on macOS the application menu is the focused window's menu
+ * (`activate`, on focus). See `createWindowMenus`.
  */
-export function createAppMenuProvider(): AppMenuProvider & { activate: (webContentsId: number) => void } {
+export function createAppMenuProvider(): AppMenuProvider & {
+  activate: (webContentsId: number) => void;
+  /** a window's menu (e2e tests click its items) */
+  getMenu: (webContentsId: number) => Electron.Menu | null;
+} {
   Electron.Menu.setApplicationMenu(null); // reset the default Electron menu
 
-  const menus = new Map<number, Electron.Menu | null>();
-  let installedFor: number | undefined;
-
-  const install = (id: number | undefined) => {
-    if (id === undefined || !menus.has(id)) {
-      return;
-    }
-    installedFor = id;
-    Electron.Menu.setApplicationMenu(menus.get(id) ?? null);
-  }
+  const windowMenus = createWindowMenus<Electron.Menu>({
+    perWindow: process.platform !== 'darwin',
+    setApplicationMenu: menu => Electron.Menu.setApplicationMenu(menu),
+    setWindowMenu: (id, menu) => {
+      const wc = Electron.webContents.fromId(id);
+      const win = wc && !wc.isDestroyed() ? Electron.BrowserWindow.fromWebContents(wc) : null;
+      if (win && !win.isDestroyed()) {
+        win.setMenu(menu);
+      }
+    },
+    getFocusedId: () => Electron.BrowserWindow.getFocusedWindow()?.webContents.id,
+  });
 
   return {
-    activate: (webContentsId) => install(webContentsId),
+    activate: (webContentsId) => windowMenus.activate(webContentsId),
+    getMenu: (webContentsId) => windowMenus.get(webContentsId),
     setMenu: (items, actionsTarget) => {
       const menu = items.length > 0
         ? createElectronMenuFromMenuItemsIpc(items, actionId => {
@@ -43,23 +51,10 @@ export function createAppMenuProvider(): AppMenuProvider & { activate: (webConte
         Electron.Menu.setApplicationMenu(menu);
         return;
       }
-      if (!menus.has(id)) {
-        (actionsTarget as unknown as Electron.WebContents).once?.('destroyed', () => {
-          menus.delete(id);
-          if (installedFor === id) {
-            installedFor = undefined;
-            install([...menus.keys()][0]);
-          }
-        });
+      if (!windowMenus.has(id)) {
+        (actionsTarget as unknown as Electron.WebContents).once?.('destroyed', () => windowMenus.remove(id));
       }
-      menus.set(id, menu);
-      const focusedId = Electron.BrowserWindow.getFocusedWindow()?.webContents.id;
-      const focusedHasMenu = focusedId !== undefined && menus.has(focusedId);
-      // install it when its window is focused; with no focused Freeter window,
-      // only refresh the installed one (or install the first one)
-      if (focusedHasMenu ? focusedId === id : (installedFor === undefined || installedFor === id)) {
-        install(id);
-      }
+      windowMenus.set(id, menu);
     },
     setAutoHide: (autoHide, windowTarget) => {
       const isVisible = !autoHide;

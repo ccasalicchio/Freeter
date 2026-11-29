@@ -15,7 +15,8 @@ import { createWindowStateStorage } from '@/data/windowStateStorage';
 import { createGetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
 import { createSetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
-import { createWindowRegistry, pickProjectToOpen, RegisteredWindow } from '@/application/windows/windowRegistry';
+import { createWindowRegistry, pickProjectToOpen, RegisteredWindow, reserveProjectsToOpen } from '@/application/windows/windowRegistry';
+import { projectsToRemember } from '@/application/windows/windowRestore';
 import { createFlushCoordinator } from '@/application/windows/flushCoordinator';
 import { WindowStore } from '@/application/interfaces/store';
 import { logToFile } from '@/infra/logger/fileLog';
@@ -157,6 +158,26 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
       return true;
     },
 
+    /**
+     * Reopens the secondary windows of the last session (T023), one by one,
+     * after reserving all their projects (a New Window request meanwhile skips them)
+     */
+    async restoreProjectWindows(projectIds: readonly string[]): Promise<void> {
+      const reserved = reserveProjectsToOpen(registry, opening, projectIds);
+      for (const projectId of reserved) {
+        try {
+          await openWindow(false, projectId);
+        } catch (err) {
+          logToFile('error', `reopening a project window failed: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          opening.delete(projectId);
+        }
+      }
+    },
+
+    /** the projects of the open secondary windows: what the next launch reopens (T023) */
+    getProjectsToRestore: (): string[] => projectsToRemember(liveEntries()),
+
     setWindowProject(webContentsId: number, projectId: string, projectName: string): void {
       const entry = registry.get(webContentsId);
       if (!entry) {
@@ -177,6 +198,10 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
       showWindow(entry.win);
       return true;
     },
+
+    /** the projects the windows other than the sender show, or are being opened for */
+    getOtherWindowsProjects: (exceptWebContentsId: number): string[] =>
+      [...new Set([...registry.projectsOfOtherWindows(exceptWebContentsId), ...opening])],
 
     /** the focused Freeter window, else the last focused one, else the primary */
     getActiveWindow: (): ElectronBrowserWindow | null => {

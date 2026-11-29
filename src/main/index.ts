@@ -51,6 +51,7 @@ import { createSetAppMenuUseCase } from '@/application/useCases/appMenu/setAppMe
 import { createSetAppMenuAutoHideUseCase } from '@/application/useCases/appMenu/setAppMenuAutoHide';
 import { BrowserWindow } from '@/application/interfaces/browserWindow';
 import { AppWindows, createAppWindows, showWindow } from '@/infra/windows/appWindows';
+import { parseRestoreSet, selectProjectsToRestore, serializeRestoreSet, windowsRestoreStateKey } from '@/application/windows/windowRestore';
 import { createAppStateSync } from '@/application/appStateSync/appStateSync';
 import { createAppStateSyncControllers } from '@/controllers/appStateSync';
 import { createWindowsControllers } from '@/controllers/windows';
@@ -108,7 +109,7 @@ import { createPluginProtocolHandler } from '@/infra/pluginProvider/pluginProtoc
 import { isPluginPermissionRequester, pluginSchemePrivileges } from '@/infra/pluginProvider/pluginSecurity';
 import { schemeFreeterPlugin } from '@common/base/plugin';
 import { mkdir } from 'node:fs/promises';
-import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
+import { resolveUserDataPaths, userDataOverrideEnvVar } from '@/infra/userDataPaths/userDataPaths';
 
 // the app's windows (T020: one primary window, plus per-project windows)
 let appWindows: AppWindows | null = null;
@@ -280,11 +281,19 @@ if (!app.requestSingleInstanceLock()) {
     app.on('before-quit', evt => {
       if (!onCloseBackupDone) {
         evt.preventDefault();
-        // every window sends its pending edits first (T020), then the on-close backup
-        (appWindows?.flushAll() ?? Promise.resolve()).catch(() => undefined).then(() => autoBackup.runOnCloseIfEnabled()).finally(() => {
-          onCloseBackupDone = true;
-          app.quit();
-        });
+        // T023: the secondary windows open now (none has closed yet: quitting
+        // closes them only after this) are reopened on the next launch
+        const restoreSet = serializeRestoreSet(appWindows?.getProjectsToRestore() ?? []);
+        appDataStorage.setText(windowsRestoreStateKey, restoreSet)
+          .catch(err => logToFile('warn', `saving the windows to reopen failed: ${err}`))
+          // every window sends its pending edits first (T020), then the on-close backup
+          .then(() => appWindows?.flushAll())
+          .catch(() => undefined)
+          .then(() => autoBackup.runOnCloseIfEnabled())
+          .finally(() => {
+            onCloseBackupDone = true;
+            app.quit();
+          });
       }
     });
     const widgetDataChangeNotifier = createWidgetDataChangeNotifier({
@@ -322,6 +331,14 @@ if (!app.requestSingleInstanceLock()) {
     const appMenuProvider = createAppMenuProvider();
     const setAppMenuUseCase = createSetAppMenuUseCase({ appMenuProvider });
     const setAppMenuAutoHideUseCase = createSetAppMenuAutoHideUseCase({ appMenuProvider })
+    // e2e tests only: a window's app menu (Electron has no getter for a
+    // BrowserWindow's own menu, and on Windows/Linux there is no application menu)
+    if (process.env[userDataOverrideEnvVar]) {
+      (globalThis as unknown as { freeterE2E: unknown }).freeterE2E = {
+        getWindowMenu: (webContentsId?: number) =>
+          appMenuProvider.getMenu(webContentsId ?? appWindows?.registry.getActive()?.id ?? -1),
+      };
+    }
 
     const setMainShortcutUseCase = createSetMainShortcutUseCase({ globalShortcutProvider });
 
@@ -489,6 +506,7 @@ if (!app.requestSingleInstanceLock()) {
         openProjectWindow: async (projectId, candidates) => !!appWindows && appWindows.openProjectWindow(projectId, candidates),
         setWindowProject: (id, projectId, name) => appWindows?.setWindowProject(id, projectId, name),
         focusProjectWindow: (projectId, exceptId) => !!appWindows?.focusProjectWindow(projectId, exceptId),
+        getOtherWindowsProjects: exceptId => appWindows?.getOtherWindowsProjects(exceptId) ?? [],
       }),
     ])
 
@@ -515,6 +533,20 @@ if (!app.requestSingleInstanceLock()) {
 
     const primaryWindow = await appWindows.openPrimary();
     initTrayUseCase(primaryWindow as unknown as BrowserWindow);
+
+    // T023: reopen the secondary windows of the last session, after the primary
+    try {
+      const [savedText, appDocText] = await Promise.all([
+        appDataStorage.getText(windowsRestoreStateKey),
+        lockedAppDataStorage.getText('app'),
+      ]);
+      const projectIds = selectProjectsToRestore(parseRestoreSet(savedText), appDocText);
+      if (projectIds.length > 0) {
+        await appWindows.restoreProjectWindows(projectIds);
+      }
+    } catch (err) {
+      logToFile('warn', `reopening the windows of the last session failed: ${err}`);
+    }
   }).catch(err => reportFatalError('startup', err));
 
 }

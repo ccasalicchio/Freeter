@@ -5,6 +5,7 @@
 
 import {
   IpcFocusProjectWindowArgs, ipcFocusProjectWindowChannel, IpcFocusProjectWindowRes,
+  IpcGetOtherWindowsProjectsArgs, ipcGetOtherWindowsProjectsChannel, IpcGetOtherWindowsProjectsRes,
   IpcGetWindowInfoArgs, ipcGetWindowInfoChannel, IpcGetWindowInfoRes,
   IpcOpenProjectWindowArgs, ipcOpenProjectWindowChannel, IpcOpenProjectWindowRes,
   IpcSetWindowProjectArgs, ipcSetWindowProjectChannel, IpcSetWindowProjectRes,
@@ -21,6 +22,7 @@ export function createWindowProvider(): WindowProvider {
     setWindowProject: (projectId, projectName) =>
       electronIpcRenderer.invoke<IpcSetWindowProjectArgs, IpcSetWindowProjectRes>(ipcSetWindowProjectChannel, projectId, projectName),
     focusProjectWindow: projectId => electronIpcRenderer.invoke<IpcFocusProjectWindowArgs, IpcFocusProjectWindowRes>(ipcFocusProjectWindowChannel, projectId),
+    getOtherWindowsProjects: () => electronIpcRenderer.invoke<IpcGetOtherWindowsProjectsArgs, IpcGetOtherWindowsProjectsRes>(ipcGetOtherWindowsProjectsChannel),
     onWidgetDataChanged: listener => electronIpcRenderer.on<IpcWidgetDataChangedArgs>(ipcWidgetDataChangedChannel, listener),
     closeWindow: () => window.close(),
   }

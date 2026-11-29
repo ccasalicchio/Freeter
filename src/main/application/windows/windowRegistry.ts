@@ -90,6 +90,10 @@ export function createWindowRegistry<W>(deps: { now: () => number; isFocused: (w
       }
       return list().find(e => e.id !== exceptId && e.projectId === projectId);
     },
+    /** the projects the windows other than `exceptId` show */
+    projectsOfOtherWindows(exceptId: number): string[] {
+      return list().filter(e => e.id !== exceptId && e.projectId !== '').map(e => e.projectId);
+    },
     /** the first of the projects no window shows */
     firstProjectInNoWindow(projectIds: readonly string[]): string | undefined {
       const shown = new Set(list().map(e => e.projectId));
@@ -124,4 +128,26 @@ export function pickProjectToOpen<W>(
   }
   opening.add(target);
   return { open: target };
+}
+
+/**
+ * Reserves, at once, every project the launch restore (T023) will open, so a
+ * "new window" request made while they open one by one skips them, and a
+ * restored project is never opened twice. Returns the projects reserved (the
+ * ones no window shows or is opening); the caller releases each in `opening`
+ * once its window is registered.
+ */
+export function reserveProjectsToOpen<W>(
+  registry: Pick<WindowRegistry<W>, 'firstProjectInNoWindow' | 'findByProject'>,
+  opening: Set<string>,
+  projectIds: readonly string[]
+): string[] {
+  const reserved: string[] = [];
+  for (const id of projectIds) {
+    const pick = id ? pickProjectToOpen(registry, opening, id, []) : null;
+    if (pick && 'open' in pick) {
+      reserved.push(pick.open);
+    }
+  }
+  return reserved;
 }
