@@ -127,6 +127,22 @@ export function createApplicationSettingsComponent({
           </SettingBlock>
 
           <SettingBlock
+            titleForId='reopen-windows-on-startup'
+            title='Windows'
+            moreInfo='When Freeter starts, reopen the project windows that were open when you quit it. A window you close yourself is not reopened.'
+          >
+            <div>
+              <label>
+                <input type='checkbox' id='reopen-windows-on-startup' checked={appConfig.reopenWindowsOnStartup} onChange={_ => updateSettings({
+                  ...appConfig,
+                  reopenWindowsOnStartup: !appConfig.reopenWindowsOnStartup
+                })} />
+                {' Reopen windows on startup'}
+              </label>
+            </div>
+          </SettingBlock>
+
+          <SettingBlock
             titleForId='updates-check-automatically'
             title='Updates'
             moreInfo={`Freeter checks GitHub Releases for a newer version on startup and every 6 hours, and shows a notice when one is out. Nothing is downloaded or installed automatically: Download opens the release page, and you run the installer yourself. You have ${appVersion}.`}

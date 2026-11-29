@@ -19,6 +19,7 @@ const appConfig: AppConfig = {
     onClose: false
   },
   launchAtStartup: false,
+  reopenWindowsOnStartup: true,
   mcp: { enabled: false, port: 39587, token: '', allowExternal: false, allowActions: false },
   shortcuts: { projectSwitch: 'ctrl', workflowSwitch: 'alt', editModeToggle: 'ctrl+e' },
   themeOverrides: {},

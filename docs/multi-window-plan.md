@@ -101,6 +101,12 @@ the other. So each project is open in at most one window:
 - "Open in New Window" on a project that is already open focuses its window.
 - File → New Window opens the first non-archived project that no window shows. If every
   project is already open, a message box says so.
+- Project Manager "Save" (T024). When Save has to pick a new current project, because
+  the window's current project was deleted or is missing, it takes the nearest project
+  on the list that no other window shows or is opening (`get-other-windows-projects`).
+  It looks at the deleted project's place, then after it, then before it. If every
+  remaining project is open elsewhere, a secondary window closes, after sending its last
+  edits, and the primary shows no project.
 - Main tracks which project each window shows, as reported by the renderer.
 
 This also keeps a workflow's widgets, and so their data files, in one window. The
@@ -137,15 +143,54 @@ MCP and ingest writes to widget data reload all windows, as before.
   project the window shows now.
 - **Global shortcut** (show/hide toggle): it acts on the focused Freeter window, else the
   last-focused one, else the primary. Only the primary registers it.
-- **App menu.** The application menu is global, so main keeps each window's menu and
-  installs the focused window's menu. Clicks therefore reach the window they were made in.
-  `browser-window-created` no longer strips the menu from Freeter windows, only from
-  webview popups.
+- **App menu.** Each window builds its own menu, and its clicks reach that window's
+  renderer. Each renderer drives only its own menu, so the labels show that window's
+  state, such as Edit Mode (T025, `src/main/application/windows/windowMenus.ts`):
+  - **Windows/Linux.** Every window has its own menu bar, set with `win.setMenu`. Main
+    never sets the application menu there, because Electron applies the application menu
+    to every window, which would show one window's menu in all of them.
+  - **macOS.** There is one menu bar, so main installs the focused window's menu as the
+    application menu.
+  - `browser-window-created` no longer strips the menu from Freeter windows, only from
+    webview popups.
+  - e2e tests read a window's menu through a hook that main sets only when
+    `FREETER_E2E_USER_DATA` is set, because Electron has no getter for a window's own menu.
 - **MCP / ingest `reloadRenderer`.** Flush all windows, then reload all of them.
   Downloads and update-check pushes go to all windows. Find in page and the profile
   dialogs use the window that sent the request. Profile import reloads the other windows.
-- **Not implemented:** restoring all windows on the next launch (optional). Only the
-  primary window opens at start-up.
+- **Restore on launch (T023, `src/main/application/windows/windowRestore.ts`).**
+  - **Saving, live.** Freeter is a tray app, so most sessions end with an OS shutdown,
+    not Quit. Main therefore saves the projects of the open secondary windows, in the order
+    they were opened, whenever a secondary window opens, closes by hand or switches
+    project (debounced 500 ms), under the main-only `windows-restore` key. Each project's
+    window geometry is already kept under `window-prj-<projectId>`. Closing the primary
+    only hides it to the tray.
+  - **Freezing.** At the first `before-quit` (Quit from the tray or the app menu), and when
+    the session ends, main saves the set at once and freezes it, so the windows that the
+    quit or the shutdown closes stay in it:
+    - Windows: `query-session-end` freezes the set. `session-end` keeps it frozen. A
+      `query-session-end` with no `session-end` within 60 s is taken as a cancelled
+      shutdown: the set unfreezes and catches up with windows closed by hand meanwhile.
+    - Linux/macOS: `powerMonitor`'s `shutdown`.
+  - **Reading.** Main reads the saved set before any window opens, since opening windows
+    rewrites it.
+  - **Reopening.** After the primary window opens, main reopens the saved projects that
+    still exist and are not archived. It skips the primary's persisted current project,
+    because the primary reports its project only once its renderer has loaded.
+  - **Setting.** Settings → General → "Reopen windows on startup" (`appConfig.reopenWindowsOnStartup`,
+    on by default; a profile without the key counts as on).
+  - **No race with New Window.** The restore reserves all its projects at once in
+    `pickProjectToOpen`'s `opening` set (`reserveProjectsToOpen`), then opens them one by
+    one. A File → New Window during the restore therefore picks another project, and
+    a restored project is never opened twice.
+  - **Focus.** Once the restore is done, the primary gets the focus back, unless it is
+    hidden or minimized.
+- **The primary's own fallback.** The primary never lands on a project another window
+  shows or is opening. At load, its saved project may be gone or open elsewhere. When
+  another window deletes its project, the remote patch leaves it with no current project
+  (`lostProjectFallback: 'none'`). In both cases `ensureFreeCurrentProject` asks main for
+  the taken projects and switches to the first free one. A secondary window whose project
+  is deleted still closes.
 
 ## UX (delivered)
 
@@ -167,12 +212,10 @@ MCP and ingest writes to widget data reload all windows, as before.
     an entity had before a window edit made in the previous 5 s. That write is taken as
     stale.
   - **Profile import.** It replaces the state and is never rebased.
-- **Project Manager "Save"** may switch a window to a project that is open elsewhere.
-  The project switcher, the tray menu and the project hotkeys all focus the other window
-  instead. Project Manager does not.
-- **Menu bar on Windows/Linux.** The installed application menu is the focused window's,
-  so every window's menu bar shows that window's menu state, such as the Edit Mode
-  label.
+- **A window still closing at quit.** A secondary window whose close is still sending its
+  last edits is still registered when the quit freezes the set, so it is reopened.
+- **The primary with no project.** When Save in the primary, or the primary's fallback,
+  finds every remaining project open elsewhere, the primary shows no project.
 
 ## Estimate (done in this sprint)
 
@@ -187,9 +230,9 @@ MCP and ingest writes to widget data reload all windows, as before.
 | e2e and the check suite | 0.5 d |
 | **Total** | **about 4 d** (under the 1-week cap, so it shipped in one piece) |
 
-Phase 2 candidates:
+Phase 2 (sprint 7, done): restore open windows on launch (T023), the one-window-per-project
+rule in Project Manager "Save" (T024), and per-window menu bars on Windows/Linux (T025).
 
-- restore open windows on launch
-- per-window menu-bar state on Windows/Linux
-- enforce one window per project in Project Manager "Save" as well
+Still open:
+
 - live, unmount-free widget data refresh

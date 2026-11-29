@@ -39,8 +39,10 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 
 **Theming & icons**
 - 8 themes + Auto (match OS, the default); Theme Editor (per-color overrides)
-- Icon gallery: ~224 glyphs (IcoMoon-Free, Tabler, Bootstrap) with preset +
-  custom colors, used by link tiles, App Launcher and project icons
+- Icon gallery: 3,249 glyphs - 225 bundled (IcoMoon-Free, Tabler, Bootstrap) plus
+  3,024 Phosphor (1,512 icons x regular/fill, lazily loaded chunk, `ph-<name>` ids);
+  search by name/tag/category, set filter, virtualized grid, preset + custom
+  colors; used by link tiles, App Launcher, webhook buttons and project icons
 - Projects: optional Root Folder (Browse…) and logo/icon (gallery or custom
   image, root-relative paths supported), shown at the project switcher
 
@@ -109,7 +111,10 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs
 - **Multiple windows**: File → New Window / Open in New Window; each window shows
   its own project, the main process owns persistence (entity-level patches,
-  no lost writes across windows; see docs/multi-window-plan.md)
+  no lost writes across windows; see docs/multi-window-plan.md). The windows
+  open at quit reopen on the next launch (Settings → General, on by default),
+  every project switch including Project Manager "Save" keeps one window per
+  project, and on Windows/Linux each window has its own menu bar
 - **Widget plugins**: discovered in `<data dir>/plugins`, disabled until approved
   (code-hash re-approval on change), each running in a sandboxed frame with a
   minimal message API (see docs/plugins.md)
@@ -217,7 +222,7 @@ For the complete v2.7.1 feature inventory see **[README.md → Current Features]
 - **Code highlighting** — new dedicated Code Snippet widget with 13+ languages and 10 themes
 - **Password vault** — local password manager backed by the OS Keychain via Electron `safeStorage`
 - **Modern browser widget** — address bar, find-in-page, downloads, zoom, mute, reader mode
-- **Themes & icons** — 8 built-in themes, theme editor, ~7000 Phosphor icons, OS auto-theme
+- **Themes & icons** — 8 built-in themes, theme editor, 3,000+ Phosphor glyphs (1,512 icons, regular + fill), OS auto-theme
 - **JSON backup/restore** — human-readable, diff-friendly profile export with merge support
 - **New widgets** — Calendar, RSS, System Monitor, Clipboard History, Kanban, API Client, Media
 - **Command palette** — `Ctrl+P` to jump to any project, workflow, widget or action

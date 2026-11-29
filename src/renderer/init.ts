@@ -50,6 +50,7 @@ import { createAppStateSyncProvider } from '@/infra/appStateSyncProvider/appStat
 import { createWindowProvider } from '@/infra/windowProvider/windowProvider';
 import { WindowProvider } from '@/application/interfaces/windowProvider';
 import { WindowInfo } from '@common/base/windowInfo';
+import { createEnsureFreeCurrentProjectUseCase } from '@/application/useCases/windows/ensureFreeCurrentProject';
 import { createInitWindowUseCase } from '@/application/useCases/windows/initWindow';
 import { createSwitchProjectInWindowUseCase } from '@/application/useCases/windows/switchProjectInWindow';
 import { createOpenProjectInNewWindowUseCase } from '@/application/useCases/windows/openProjectInNewWindow';
@@ -186,7 +187,7 @@ function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRen
   return setTextOnlyIfChanged(withJson(dataStorage));
 }
 
-function createStore(windowInfo: WindowInfo, windowProvider: WindowProvider) {
+function createStore(windowInfo: WindowInfo, windowProvider: WindowProvider, onPrimaryLostCurrentProject: () => void) {
   const { promise: appStoreReady, resolve } = Promise.withResolvers<boolean>();
 
   const firstRunState = createAppState();
@@ -209,9 +210,11 @@ function createStore(windowInfo: WindowInfo, windowProvider: WindowProvider) {
   // merges the other windows' ones (docs/multi-window-plan.md)
   const stateStorage = createSyncedAppStateStorage({
     syncProvider: createAppStateSyncProvider(),
-    options: { windowLocal: windowInfo.isSecondary },
-    // a secondary window's project was deleted in another window
-    onLostCurrentProject: windowInfo.isSecondary ? () => windowProvider.closeWindow() : undefined,
+    // the primary picks its fallback project itself (one no other window shows)
+    options: { windowLocal: windowInfo.isSecondary, lostProjectFallback: windowInfo.isSecondary ? 'first' : 'none' },
+    // this window's project was deleted in another window: a secondary window
+    // closes, the primary switches to a project no other window shows
+    onLostCurrentProject: windowInfo.isSecondary ? () => windowProvider.closeWindow() : onPrimaryLostCurrentProject,
     log: msg => console.warn(msg),
   });
   const [appStore, appStoreForUi] = createAppStore({
@@ -368,6 +371,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     cloneWorkflowSubCase,
     createWorkflowSubCase,
     deactivateWorkflowUseCase,
+    windowProvider,
+    windowInfo,
   });
   const switchProjectInProjectManagerUseCase = createSwitchProjectInProjectManagerUseCase(deps);
   const toggleDeletionInProjectManagerUseCase = createToggleDeletionInProjectManagerUseCase(deps);
@@ -423,7 +428,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   // T020: multiple windows
   const openProjectInNewWindowUseCase = createOpenProjectInNewWindowUseCase({ ...deps, windowProvider, dialog: osDialogProvider });
   const switchProjectInWindowUseCase = createSwitchProjectInWindowUseCase({ windowProvider, switchProjectUseCase });
-  const initWindowUseCase = createInitWindowUseCase({ ...deps, windowProvider, windowInfo, switchProjectUseCase });
+  const ensureFreeCurrentProjectUseCase = createEnsureFreeCurrentProjectUseCase({ ...deps, windowProvider, switchProjectUseCase });
+  const initWindowUseCase = createInitWindowUseCase({ ...deps, windowProvider, windowInfo, switchProjectUseCase, ensureFreeCurrentProjectUseCase });
   // the switch every UI path (tray, command palette, ...) gets: one window per project
   const switchProjectGuardedUseCase = (projectId: string) => { void switchProjectInWindowUseCase(projectId); };
   const initAppMenuUseCase = createInitAppMenuUseCase({
@@ -550,6 +556,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
 
   return {
     initWindowUseCase,
+    ensureFreeCurrentProjectUseCase,
     openProjectInNewWindowUseCase,
     switchProjectInWindowUseCase,
     showProjectSwitcherContextMenuUseCase,
@@ -828,8 +835,11 @@ function createUI(stateHooks: ReturnType<typeof createUiHooks>, useCases: Awaite
 export async function init() {
   const windowProvider = createWindowProvider();
   const windowInfo: WindowInfo = await windowProvider.getWindowInfo().catch(() => ({ isSecondary: false, projectId: '' }));
-  const store = createStore(windowInfo, windowProvider);
+  // bound once the use cases exist (the store is created before them)
+  let onPrimaryLostCurrentProject = () => { /* not ready yet */ };
+  const store = createStore(windowInfo, windowProvider, () => onPrimaryLostCurrentProject());
   const useCases = await createUseCases(store, windowInfo, windowProvider);
+  onPrimaryLostCurrentProject = () => { void useCases.ensureFreeCurrentProjectUseCase(); };
 
   const {
     initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase,

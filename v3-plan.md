@@ -150,8 +150,8 @@ Themes stored as JSON token-override files; users can author and share.
 
 ### Icon library
 
-Replace per-widget single SVG with **Phosphor Icons** (~7000 icons, MIT):
-- Searchable grid icon picker in widget settings
+Replace per-widget single SVG with **Phosphor Icons** (MIT; 1,512 icons x 6 weights, regular + fill shipped = 3,024 glyphs, lazily loaded):
+- Searchable, virtualized grid icon picker in widget settings (name/tag/category search, icon-set filter)
 - Custom icon upload (drag PNG/SVG)
 - Per-project accent color (color picker)
 - All v2 SVG icons remapped to equivalent Phosphor icons

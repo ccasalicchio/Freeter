@@ -173,6 +173,15 @@ describe('appStateSync (renderer)', () => {
       expect(res.local.ui.projectSwitcher.currentProjectId).toBe('P-A');
     })
 
+    it('the primary leaves no current project when another window deleted it (it picks a free one itself)', () => {
+      const base = switchProject(baseState(), 'P-B');
+      const { ['P-B']: _removed, ...rest } = base.entities.projects;
+      const patch = diffAppState(base, { ...base, entities: { ...base.entities, projects: rest }, ui: { ...base.ui, projectSwitcher: { ...base.ui.projectSwitcher, projectIds: ['P-A'] } } }, secondary)!;
+      const res = rebaseOnRemotePatch(base, base, patch, { ...primary, lostProjectFallback: 'none' });
+      expect(res.lostCurrentProject).toBe(true);
+      expect(res.local.ui.projectSwitcher.currentProjectId).toBe('');
+    })
+
     it('keeps the local runtime fields of a remote widget', () => {
       const widget = fixtureWidgetA();
       const exposedApi = { fn: () => 1 };

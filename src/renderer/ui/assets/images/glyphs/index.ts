@@ -2,7 +2,8 @@
  * Copyright: (c) 2024, Alex Kaul
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  *
- * Icon sets: IcoMoon-Free (GPL), Tabler Icons (MIT), Bootstrap Icons (MIT).
+ * Icon sets: IcoMoon-Free (GPL), Tabler Icons (MIT), Bootstrap Icons (MIT),
+ * Phosphor Icons (MIT, lazy loaded - see phosphor.ts).
  */
 
 import imBellSvg from './bell.svg';
@@ -231,7 +232,10 @@ import bsRocketTakeoffFillSvg from './bootstrap/rocket-takeoff-fill.svg';
 import bsStarFillSvg from './bootstrap/star-fill.svg';
 import bsTrophyFillSvg from './bootstrap/trophy-fill.svg';
 
-export interface Glyph { id: string; name: string; set: string; svg: string }
+import { isPhosphorGlyphId, PHOSPHOR_SET } from './phosphor';
+
+/** svg is a sprite symbol id; keywords are extra search terms (Phosphor tags/categories) */
+export interface Glyph { id: string; name: string; set: string; svg: string; keywords?: string[] }
 
 export const glyphs: Glyph[] = [
   { id: 'bell', name: 'Bell', set: 'IcoMoon', svg: imBellSvg },
@@ -465,3 +469,20 @@ export const glyphsById = Object.fromEntries(glyphs.map(g => [g.id, g]));
 
 export const glyphSets = [...new Set(glyphs.map(g => g.set))];
 
+/** the static (bundled) icon sets; Phosphor is added lazily by the gallery */
+export const glyphSetFilters = [...glyphSets, PHOSPHOR_SET];
+
+/**
+ * The sprite symbol id to render for a glyph id, or undefined when unknown. Bundled glyph ids
+ * (IcoMoon `rocket`, Tabler `tb-*`, Bootstrap `bs-*`) are resolved from the catalog; `ph-*` ids
+ * are Phosphor glyphs whose symbol is injected by SvgIcon once the lazy chunk is loaded.
+ */
+export function getGlyphSvg(glyphId: string | undefined): string | undefined {
+  if (!glyphId) {
+    return undefined;
+  }
+  if (Object.prototype.hasOwnProperty.call(glyphsById, glyphId)) {
+    return glyphsById[glyphId].svg;
+  }
+  return isPhosphorGlyphId(glyphId) ? glyphId : undefined;
+}

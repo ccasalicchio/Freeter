@@ -7,7 +7,7 @@ import { ProjectSwitcherViewModelHook } from '@/ui/components/projectSwitcher/pr
 import clsx from 'clsx';
 import styles from './projectSwitcher.module.scss';
 import { SvgIcon } from '@/ui/components/basic/svgIcon';
-import { glyphsById } from '@/ui/assets/images/glyphs';
+import { getGlyphSvg } from '@/ui/assets/images/glyphs';
 import { resolveImageSrc } from '@/base/imageSrc';
 
 type Deps = {
@@ -32,7 +32,7 @@ export function createProjectSwitcherComponent({
 
     const currentSettings = projects.find(p => p.id === currentProjectId)?.settings;
     const currentIcon = currentSettings?.icon;
-    const currentGlyph = currentIcon && !currentIcon.image ? glyphsById[currentIcon.glyph] : undefined;
+    const currentGlyphSvg = currentIcon && !currentIcon.image ? getGlyphSvg(currentIcon.glyph) : undefined;
     // local logo paths (absolute or root-folder-relative) are served via the app protocol
     const iconImageSrc = resolveImageSrc(currentIcon?.image || '', currentSettings?.rootFolder);
 
@@ -40,9 +40,9 @@ export function createProjectSwitcherComponent({
       {iconImageSrc && (
         <img src={iconImageSrc} alt='' className={styles['project-icon']} />
       )}
-      {currentGlyph && (
+      {currentGlyphSvg && (
         <SvgIcon
-          svg={currentGlyph.svg}
+          svg={currentGlyphSvg}
           className={styles['project-icon']}
           style={currentIcon?.color ? { color: currentIcon.color, fill: currentIcon.color } : undefined}
         />

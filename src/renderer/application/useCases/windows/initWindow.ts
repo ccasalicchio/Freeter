@@ -6,6 +6,7 @@
 import { AppStore } from '@/application/interfaces/store';
 import { WindowProvider } from '@/application/interfaces/windowProvider';
 import { SwitchProjectUseCase } from '@/application/useCases/projectSwitcher/switchProject';
+import { EnsureFreeCurrentProjectUseCase } from '@/application/useCases/windows/ensureFreeCurrentProject';
 import { WindowInfo } from '@common/base/windowInfo';
 
 type Deps = {
@@ -13,6 +14,7 @@ type Deps = {
   windowProvider: WindowProvider;
   windowInfo: WindowInfo;
   switchProjectUseCase: SwitchProjectUseCase;
+  ensureFreeCurrentProjectUseCase: EnsureFreeCurrentProjectUseCase;
 }
 
 /**
@@ -20,9 +22,11 @@ type Deps = {
  * a secondary window switches to the project it was opened for (closing if
  * that project is gone); every window reports the project it shows to main
  * (one window per project) and remounts widgets whose data another window
- * changed.
+ * changed. The primary window's saved project may be gone, or open in
+ * another window (e.g. one the launch restore opened): it then falls back to a
+ * project no other window shows.
  */
-export function createInitWindowUseCase({ appStore, windowProvider, windowInfo, switchProjectUseCase }: Deps) {
+export function createInitWindowUseCase({ appStore, windowProvider, windowInfo, switchProjectUseCase, ensureFreeCurrentProjectUseCase }: Deps) {
   return function initWindowUseCase(): void {
     if (windowInfo.isSecondary) {
       const { projectId } = windowInfo;
@@ -31,6 +35,8 @@ export function createInitWindowUseCase({ appStore, windowProvider, windowInfo, 
         return;
       }
       switchProjectUseCase(projectId);
+    } else {
+      void ensureFreeCurrentProjectUseCase();
     }
 
     appStore.subscribe(

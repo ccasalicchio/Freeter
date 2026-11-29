@@ -4,6 +4,7 @@
  */
 
 import { AppStore } from '@/application/interfaces/store';
+import { WindowProvider } from '@/application/interfaces/windowProvider';
 import { DeactivateWorkflowUseCase } from '@/application/useCases/memSaver/deactivateWorkflow';
 import { deactivateWorkflowSubCase } from '@/application/useCases/memSaver/subs/deactivateWorkflow';
 import { deleteProjectsSubCase } from '@/application/useCases/project/subs/deleteProjects';
@@ -12,24 +13,37 @@ import { setCurrentProjectSubCase } from '@/application/useCases/projectSwitcher
 import { CloneWorkflowSubCase } from '@/application/useCases/workflow/subs/cloneWorkflow';
 import { CreateWorkflowSubCase } from '@/application/useCases/workflow/subs/createWorkflow';
 import { EntityId } from '@/base/entity';
+import { nearestFreeProjectId } from '@/base/windowProjects';
 import { addManyToEntityCollection, addOneToEntityCollection, getOneFromEntityCollection, removeManyFromEntityCollection, updateOneInEntityCollection } from '@/base/entityCollection';
 import { findIdIndexOnList } from '@/base/entityList';
 import { entityStateActions, modalScreensStateActions } from '@/base/state/actions';
 import { generateWorkflowName } from '@/base/workflow';
+import { WindowInfo } from '@common/base/windowInfo';
 
 type Deps = {
   appStore: AppStore;
   cloneWorkflowSubCase: CloneWorkflowSubCase;
   createWorkflowSubCase: CreateWorkflowSubCase;
   deactivateWorkflowUseCase: DeactivateWorkflowUseCase;
+  windowProvider: Pick<WindowProvider, 'getOtherWindowsProjects' | 'closeWindow'>;
+  windowInfo: WindowInfo;
 }
+
 export function createSaveChangesInProjectManagerUseCase({
   appStore,
   cloneWorkflowSubCase,
   createWorkflowSubCase,
   deactivateWorkflowUseCase,
+  windowProvider,
+  windowInfo,
 }: Deps) {
   const useCase = async () => {
+    if (appStore.get().ui.modalScreens.data.projectManager.projects === null) {
+      return;
+    }
+    // a project shows in one window at most: when Save has to pick a new
+    // current project, it skips the projects other windows show
+    const taken = new Set(await windowProvider.getOtherWindowsProjects());
     let state = appStore.get();
     const prevProjects = state.entities.projects;
     const { deleteProjectIds, projectIds, projects, duplicateProjectIds } = state.ui.modalScreens.data.projectManager;
@@ -84,6 +98,9 @@ export function createSaveChangesInProjectManagerUseCase({
           state.entities.projects,
           state.entities.workflows
         )
+        const nextCurrentProjectId = taken.has(updCurrentProjectId)
+          ? nearestFreeProjectId(updProjectIdsList, findIdIndexOnList(updProjectIdsList, updCurrentProjectId), taken)
+          : updCurrentProjectId;
         state = {
           ...state,
           ui: {
@@ -100,7 +117,7 @@ export function createSaveChangesInProjectManagerUseCase({
             workflows: removeManyFromEntityCollection(state.entities.workflows, delWorkflowIds)
           },
         };
-        state = setCurrentProjectSubCase(updCurrentProjectId, deactivateWorkflowUseCase, state);
+        state = setCurrentProjectSubCase(nextCurrentProjectId, deactivateWorkflowUseCase, state);
 
         // Deactivate deleted workflows in MemSaver
         let memSaver = state.ui.memSaver;
@@ -159,9 +176,14 @@ export function createSaveChangesInProjectManagerUseCase({
       }
 
       if (findIdIndexOnList(state.ui.projectSwitcher.projectIds, state.ui.projectSwitcher.currentProjectId) < 0) {
-        state = setCurrentProjectSubCase(state.ui.projectSwitcher.projectIds[0] || '', deactivateWorkflowUseCase, state);
+        state = setCurrentProjectSubCase(nearestFreeProjectId(state.ui.projectSwitcher.projectIds, 0, taken), deactivateWorkflowUseCase, state);
       }
       appStore.set(state);
+      // every remaining project shows in another window: a secondary window
+      // closes (its last edits are sent first); the primary shows no project
+      if (windowInfo.isSecondary && state.ui.projectSwitcher.currentProjectId === '' && state.ui.projectSwitcher.projectIds.length > 0) {
+        windowProvider.closeWindow();
+      }
     }
   }
 
