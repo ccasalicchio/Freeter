@@ -814,6 +814,24 @@ Research of Notion, Obsidian, Franz, Station, Wavebox, Rambox, Coda, Dasheroo, D
 
 ---
 
+## Installing Freeter 3 (pre-release)
+
+Freeter 3 pre-releases are published as **GitHub Releases** of this fork:
+<https://github.com/ccasalicchio/Freeter/releases>. On Windows, download
+`Freeter3-<version>-win-x64.msi`; it installs per user, side by side with Freeter 1.x/2.x,
+and keeps its own data in `%APPDATA%\freeter3`.
+
+**The installers are not code-signed yet.** Windows SmartScreen shows "Windows protected
+your PC" the first time: choose **More info → Run anyway**. macOS Gatekeeper likewise
+needs right-click → **Open** the first time. Only install builds downloaded from the
+releases page above. Installing a newer pre-release over an older one upgrades in place
+(Windows lists every 3.0.0 pre-release as version 3.0.0.0).
+
+Freeter 3 checks GitHub for newer releases and shows a notice (Settings → General →
+Updates); it never downloads or installs anything by itself.
+
+---
+
 ## Building from Source
 
 ```bash
