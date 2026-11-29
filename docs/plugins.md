@@ -42,9 +42,12 @@ a notice instead of running. If you delete a plugin folder, its widgets show
 "Unknown widget type" until you put the folder back.
 
 **What a plugin can do.** It can draw inside its own widget, read the settings you
-gave that widget, and store data for that widget. It has no network access and no
-access to files, programs, the terminal, the clipboard, other widgets, saved
-secrets, the MCP server, or the rest of the Freeter window.
+gave that widget, and store data for that widget. It has no access to files,
+programs, the terminal, the clipboard, other widgets, saved secrets, the MCP
+server, or the rest of the Freeter window. It can't make web requests (fetch, XHR,
+WebSocket) or load remote content. The sandbox can't rule out every way of sending
+out what the plugin can see, which is only its own settings and data. WebRTC is the
+known example. So only enable plugins from authors you trust.
 
 Your consent (the list of enabled plugins and their code hashes) is stored in
 `plugin-approvals.json` in the Freeter 3 user folder, for example
@@ -149,9 +152,14 @@ Storage limits:
   undeclared parameters (such as a `widgetId`) or unknown methods are refused.
   Requests must also pass the size and rate limits above.
 - **WebRTC.** CSP doesn't govern WebRTC, so the SDK client removes the
-  `RTCPeerConnection` constructors before your code runs. This is best effort.
-  Assume a determined plugin could still send out what it can see, which is only
-  its own settings and data.
+  `RTCPeerConnection` constructors before your code runs. Frames a plugin nests
+  get their own opaque origin, so the plugin can't reach their globals. This is
+  still best effort: assume a determined plugin could send out what it can see,
+  which is only its own settings and data. DNS prefetch hints are a similar
+  low-bandwidth residual.
+- **Process.** Chromium isolates sandboxed iframes, so the plugin frame runs in a
+  different OS process from the app page that holds the IPC bridge. The e2e suite
+  asserts this.
 
 ### Testing your plugin
 

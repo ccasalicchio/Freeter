@@ -286,6 +286,38 @@ test('plugins: enable the sample plugin after consent, add it, and it runs sandb
     origin: 'null', parentAccess: 'blocked', fetchResult: 'blocked', rtc: 'undefined', api: 'object',
   });
 
+  const nested = await pluginFrame!.evaluate(async () => {
+    const probeFrame = async (setup: (f: HTMLIFrameElement) => void) => {
+      const f = document.createElement('iframe');
+      setup(f);
+      document.body.appendChild(f);
+      await new Promise(r => setTimeout(r, 300));
+      try {
+        const w = f.contentWindow as unknown as Record<string, unknown> | null;
+        return w ? typeof w.RTCPeerConnection : 'nowindow';
+      } catch (e) {
+        return 'blocked: ' + String(e).slice(0, 60);
+      }
+    };
+    return {
+      blank: await probeFrame(() => undefined),
+      srcdoc: await probeFrame(f => { f.srcdoc = '<p>x</p>'; }),
+      aboutBlank: await probeFrame(f => { f.src = 'about:blank'; }),
+    };
+  });
+  const procs = await electronApp.evaluate(({ webContents }) => {
+    const wc = webContents.getAllWebContents().find(w => w.getURL().startsWith('freeter-file'));
+    return wc ? wc.mainFrame.framesInSubtree.map(f => [f.url, f.osProcessId, f.processId]) : [];
+  });
+  // frames the plugin nests get their own opaque origin: their (unpatched) globals are out of reach
+  for (const v of Object.values(nested)) {
+    expect(v).toMatch(/^blocked: SecurityError/);
+  }
+  // the sandboxed plugin frame runs in another OS process than the app page (which holds the IPC bridge)
+  const appProc = procs.find(([url]) => String(url).startsWith('freeter-file://'));
+  const pluginProc = procs.find(([url]) => String(url).startsWith('freeter-plugin://'));
+  expect(appProc && pluginProc).toBeTruthy();
+  expect(pluginProc![1]).not.toBe(appProc![1]);
   // the frame can't navigate itself: to another plugin frame URL (allowed by the app CSP)
   // the main-process guard cancels it and the plugin keeps running...
   const logText = () => readFileSync(join(profileDir, 'freeter-data', 'logs', 'freeter.log'), 'utf-8');

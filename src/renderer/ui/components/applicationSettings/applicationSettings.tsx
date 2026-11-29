@@ -437,7 +437,7 @@ export function createApplicationSettingsComponent({
             moreInfo='A plugin is a folder with a package.json (freeterPlugin: true) in the plugins folder. Plugins are disabled until you enable them here. Enabling or disabling a plugin applies at once.'
           >
             <p className={styles['plugins-warning']}>
-              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can only read its own widget settings and store data for its own widgets: no network, files, or system access. Only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
+              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can read its own widget settings and store data for its own widgets, but can\'t access files, programs, other widgets or saved secrets, and can\'t make web requests. The sandbox can\'t rule out every way of sending data out (such as WebRTC), so only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
             </p>
             <div className={styles['plugins-actions']}>
               <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>

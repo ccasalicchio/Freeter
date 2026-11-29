@@ -54,9 +54,10 @@ export function pluginConsentMessage(info: PluginInfo & { manifest: PluginManife
   return {
     title: 'Enable Plugin',
     message: `Enable the plugin "${m.widgetName}" (${m.name} ${m.version})?`,
-    detail: 'Plugins are third-party code. Freeter runs this plugin in a sandbox: it can only read its own widget settings '
-      + 'and keep data for its own widgets, with no network, file, or system access. '
-      + 'Still, only enable plugins from authors you trust.\n\n'
+    detail: 'Plugins are third-party code. Freeter runs this plugin in a sandbox: it can read its own widget settings '
+      + 'and keep data for its own widgets, but it can\'t access your files, programs, other widgets or saved secrets, '
+      + 'and it can\'t make web requests or load remote content. The sandbox can\'t fully rule out every way of sending data out '
+      + '(such as WebRTC), so only enable plugins from authors you trust.\n\n'
       + `Location: ${info.path}\n`
       + `Code fingerprint (SHA-256): ${info.hash ?? ''}\n\n`
       + 'If the plugin\'s files change, it is disabled again until you re-approve it.',

@@ -133,8 +133,10 @@ Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
   code-signing certificate). Silent auto-install stays out of scope until
   then; with signing in place it would also need an NSIS (or msi-wrapped)
   target and a migration path from the MSI
-- Remaining roadmap phases that have not shipped: multi-window and plugin
-  discovery (Phase 10)
+- Remaining roadmap phases that have not shipped: multi-window (Phase 10).
+  Plugin discovery shipped in T021 (sandboxed widget plugins, see
+  [docs/plugins.md](docs/plugins.md)); distributing plugins as npm packages is
+  still open
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and
 **[docs/developer-features-and-mcp-plan.md](docs/developer-features-and-mcp-plan.md)**

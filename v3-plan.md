@@ -428,22 +428,40 @@ v2 preserved: Browser App / Webpages modes, 21 built-in engines, custom URL temp
 
 ### Widget package contract
 
-```ts
-export const widgetType: WidgetType<MySettings> = {
-  id: 'com.example.my-widget',       // reverse-domain unique ID
-  name: 'My Widget',
-  minSize: { w: 2, h: 2 },
-  maxSize: { w: 12, h: 12 },
-  settingsEditorComp: { type: 'react', Comp: MySettingsComp },
-  widgetComp: { type: 'react', Comp: MyWidgetComp },
-  createSettingsState,
+> **Implemented in T021 (sprint 6), with a deliberate change** from the original
+> sketch, in which `main` exported a React `WidgetType` that ran inside the app
+> renderer. That would have given plugin code full app privileges: the preload IPC
+> bridge, every widget's DOM, and decrypted secrets. Instead, a plugin declares its
+> widget in `package.json` and its code runs in a sandboxed frame. See
+> [docs/plugins.md](docs/plugins.md).
+
+```json
+{
+  "name": "my-plugin", "version": "1.0.0", "main": "index.js",
+  "freeterPlugin": true,
+  "freeterWidget": {
+    "typeId": "com.example.my-widget",
+    "name": "My Widget", "minW": 2, "minH": 2,
+    "settings": [{ "key": "label", "label": "Label", "type": "string", "default": "Hi" }]
+  }
 }
 ```
 
+`main` is one script bundle. It renders into `#root` and talks to Freeter only through
+`window.freeterPlugin`, which offers its own settings and per-widget storage. Types and
+a sample are in `packages/create-freeter-plugin`.
+
 ### Plugin discovery
 
-Scan `~/.freeter/plugins/` for directories with `package.json` containing `"freeterPlugin": true`.
-Load via Electron sandboxed renderer using a plugin host iframe.
+Freeter scans `<freeter3 data>/plugins/` (for example `%APPDATA%\freeter3\freeter-data\plugins`)
+for directories whose `package.json` contains `"freeterPlugin": true`, and validates each
+manifest strictly. Every plugin is disabled until the user enables it in
+**Settings → Plugins**, after a warning. The consent is tied to a SHA-256 of
+`package.json` plus the `main` bundle, so a changed plugin is disabled until it is
+re-approved. Enabled plugins are served over `freeter-plugin://` into an
+`<iframe sandbox="allow-scripts">`, which has an opaque origin and runs in its own
+process. The frame has a hash-only script CSP, no network, a main-process navigation
+guard and no permissions. It talks to its widget host over a per-widget `MessagePort`.
 
 ---
 
