@@ -6,6 +6,7 @@
 import type { StorybookConfig } from '@storybook/react-vite';
 import { mergeConfig } from 'vite';
 import createSvgSpritePlugin from 'vite-plugin-svg-sprite';
+import { phosphorPlugin } from '../tools/phosphorPlugin';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +50,8 @@ const config: StorybookConfig = {
         include: ['**/icons/*.svg', '**/appIcons/*.svg', '**/glyphs/**/*.svg'],
         symbolId: 'icon-[name]-[hash]',
       }),
+      // the icon gallery's lazily loaded Phosphor icon chunks (same as electron.vite.config.ts)
+      phosphorPlugin({ coreDir: path.resolve(root, 'node_modules/@phosphor-icons/core') }),
     ],
     css: {
       modules: {
