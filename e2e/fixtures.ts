@@ -1,0 +1,90 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+import { test as base, expect, _electron as electron, ElectronApplication, Page } from '@playwright/test';
+import type { Menu, MenuItem } from 'electron';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const repoRoot = resolve(__dirname, '..');
+const mainEntry = join(repoRoot, 'dist', 'main', 'main.js');
+
+type Fixtures = {
+  /** Temp dir used as the app's whole profile (FREETER_E2E_USER_DATA); removed after the test */
+  profileDir: string;
+  electronApp: ElectronApplication;
+  /** The main app window, with the renderer loaded */
+  page: Page;
+};
+
+export const test = base.extend<Fixtures>({
+  // eslint-disable-next-line no-empty-pattern
+  profileDir: async ({}, use) => {
+    const dir = mkdtempSync(join(tmpdir(), 'freeter-e2e-'));
+    await use(dir);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  },
+
+  electronApp: async ({ profileDir }, use) => {
+    const app = await electron.launch({
+      args: [mainEntry, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        FREETER_E2E_USER_DATA: profileDir,
+      },
+    });
+    await use(app);
+    await app.close();
+  },
+
+  page: async ({ electronApp }, use) => {
+    const page = await electronApp.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+    // the main screen is rendered once the renderer has loaded the app state
+    await expect(page.getByTestId('main-screen')).toBeVisible();
+    await use(page);
+  },
+});
+
+export { expect };
+
+/**
+ * Clicks an item of the native application menu by its label (ignoring '&' mnemonics).
+ * Native menus are not part of the page, so this is done from the main process; the
+ * click is forwarded to the renderer exactly like a real one. Waits for the menu, which
+ * the renderer installs after it has initialised.
+ */
+export async function clickAppMenuItem(electronApp: ElectronApplication, label: string): Promise<void> {
+  await expect.poll(() => electronApp.evaluate(({ Menu }, wanted) => {
+    const norm = (s: string) => s.replace(/&/g, '');
+    const find = (menu: Menu | null): MenuItem | undefined => {
+      for (const item of menu?.items ?? []) {
+        if (norm(item.label) === wanted) {
+          return item;
+        }
+        const nested = find(item.submenu ?? null);
+        if (nested) {
+          return nested;
+        }
+      }
+      return undefined;
+    };
+    const item = find(Menu.getApplicationMenu());
+    item?.click();
+    return !!item;
+  }, label), { message: `app menu item "${label}"` }).toBe(true);
+}
+
+/** The quick-actions toolbar (Settings, Export Profile, ...) lives in the top bar, which is hidden by default. */
+export async function showTopBar(electronApp: ElectronApplication, page: Page): Promise<void> {
+  const toolbar = page.getByRole('toolbar', { name: 'Quick Actions' });
+  if (!await toolbar.isVisible()) {
+    await clickAppMenuItem(electronApp, 'Show Top Bar');
+  }
+  await expect(toolbar).toBeVisible();
+}

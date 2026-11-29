@@ -99,18 +99,19 @@ import { performHttpRequest } from '@/infra/httpRequest/httpRequest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { createPluginControllers } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
+import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
 let appWindow: BrowserWindow | null = null; // ref to the app window
 
 // Distinct app identity so Freeter 3 runs side-by-side with Freeter 1.x/2.x:
 // its own userData dir (cache, single-instance lock) and its own data dir.
 app.setName('Freeter 3');
-app.setPath('userData', join(app.getPath('appData'), 'freeter3'));
+// FREETER_E2E_USER_DATA (e2e tests only) moves the whole profile elsewhere.
+const { userDataDir, dataDirRoot, v2DataDirRoot } = resolveUserDataPaths(app.getPath('appData'));
+app.setPath('userData', userDataDir);
 
-const dataDirRoot = join(app.getPath('appData'), 'freeter3', 'freeter-data');
-const v2DataDirRoot = join(app.getPath('appData'), 'freeter2', 'freeter-data');
 // one-time migration: adopt existing v2/imported data on first run
-if (!existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
+if (v2DataDirRoot && !existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
   try {
     cpSync(v2DataDirRoot, dataDirRoot, { recursive: true });
   } catch {
