@@ -54,4 +54,4 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] B008 create_widget could not create the monitoring widget types — PR #38
 - [x] B009 Preload `removeListener` never removes listeners (listeners leak) — PR #45
 - [x] B010 New Window race: quick double request opened the same project twice — PR #50
-- [ ] B011 (S4, flaky test) an mcpServerActions webhook test can fail with "fetch failed" under full-suite load
+- [x] B011 (S4, flaky test) the MCP server specs could fail with "fetch failed" under full-suite load: the free port they picked could be taken before the server bound it, and nothing verified the server was theirs. Fixed by `startMcpTestServer` (handshake-verified start with retry on a new port), `closeAllConnections` in `stop()` and a 30 s timeout for the main project

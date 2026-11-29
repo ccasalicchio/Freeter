@@ -3,9 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import net from 'node:net';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { startMcpTestServer } from './startMcpTestServer';
 import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { createObjectManager } from '@common/base/objectManager';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
@@ -84,37 +82,6 @@ function fixtureAppJson(mcp: Record<string, unknown>) {
   });
 }
 
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForListening(port: number): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    const ok = await new Promise<boolean>(resolve => {
-      const sock = net.connect(port, '127.0.0.1');
-      sock.once('connect', () => {
-        sock.destroy();
-        resolve(true);
-      });
-      sock.once('error', () => resolve(false));
-    });
-    if (ok) {
-      return;
-    }
-    if (attempt >= 100) {
-      throw new Error(`MCP test server did not start listening on port ${port}`);
-    }
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AppObj = any;
 
@@ -158,13 +125,7 @@ async function setup(mcp: Record<string, unknown> = { allowActions: true }, appl
     execCmdLines: deps.execCmdLines,
     undoMaxBytes: opts.undoMaxBytes,
   });
-  const port = await getFreePort();
-  server.start({ enabled: true, port, token: mcpToken, allowActions: applied });
-  await waitForListening(port);
-  const client = new Client({ name: 'test', version: '1.0.0' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${mcpToken}` } }
-  }));
+  const { client } = await startMcpTestServer(server, { enabled: true, token: mcpToken, allowActions: applied }, mcpToken);
   const outputs: string[] = [];
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await client.callTool({ name, arguments: args });
