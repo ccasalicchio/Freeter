@@ -2,43 +2,54 @@
 
 Pending work, verified against the code and git on 2026-11-27. Sources:
 ROADMAP.md (pending section), docs/mcp-actions-plan.md, docs/monitoring-integrations-plan.md,
-docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section is stale
-(2026-08-12) and is itself a backlog item.
+docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section was stale
+(2026-08-12); refreshed in sprint 1.
 
 ## Release hygiene
 - [x] Merge upgrade/v3-roadmap into master — already done via PRs #19-#28 (2026-08-12..14); filed in error from a stale local ref
-- [ ] Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache)
-- [ ] Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused)
+- [x] Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache) — PR #29
+- [x] Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused) — PR #42 — shipped as a notify-only update check (MSI can't be auto-updated; builds unsigned)
 - [ ] MSI code signing (blocked: needs purchased certificate)
 
 ## Security
-- [ ] Secret widget settings: `secretSettings` keys stored as `enc:v1:` ciphertext, encrypted in the settings-commit use case and in MCP update_widget (the widget safeStorage API itself already exists)
-- [ ] Migrate token fields in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat to secretSettings + decrypt-on-use (alert-inbox excluded: generated ingest secret matched in main)
-- [ ] Profile export excludes decrypted secrets (exports encrypted blob, documented as non-portable)
+- [x] Secret widget settings: `secretSettings` keys stored as `enc:v1:` ciphertext, encrypted in the settings-commit use case and in MCP update_widget (the widget safeStorage API itself already exists) — PR #31
+- [x] Migrate token fields in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat to secretSettings + decrypt-on-use (alert-inbox excluded: generated ingest secret matched in main) — PR #31
+- [x] Profile export excludes decrypted secrets (exports encrypted blob, documented as non-portable) — PR #33
 
 ## MCP Phase 3 — opt-in action execution
-- [ ] Settings -> AI "Allow AI to trigger actions" toggle (default off), checked per call
-- [ ] MCP tools: freeter_trigger_webhook, freeter_open_link, freeter_show_notification, freeter_backup_now
-- [ ] MCP tool: freeter_run_commander with per-widget "AI may run this" opt-in
+- [x] Settings -> AI "Allow AI to trigger actions" toggle (default off), checked per call — PR #35
+- [x] MCP tools: freeter_trigger_webhook, freeter_open_link, freeter_show_notification, freeter_backup_now — PR #35
+- [x] MCP tool: freeter_run_commander with per-widget "AI may run this" opt-in — PR #37
 
 ## MCP Phase 4 — quality of life
-- [ ] MCP tools: freeter_get_app_info, freeter_set_theme
-- [ ] MCP tool: freeter_read_monitors (status of all monitor-type widgets)
-- [ ] MCP undo hardening: persist stack to disk + conflict guard (hash compare)
+- [x] MCP tools: freeter_get_app_info, freeter_set_theme — PR #32
+- [x] MCP tool: freeter_read_monitors (status of all monitor-type widgets) — PR #35
+- [x] MCP undo hardening: persist stack to disk + conflict guard (hash compare) — PR #37
 
 ## Monitoring long tail (Phase D)
-- [ ] Loki logs tail widget (LogQL query_range, tail-follow)
-- [x] Uptime Kuma + Healthchecks.io status tiles (branch `feat/uptime-tiles`)
-- [ ] InfluxDB v2 (Flux) stat widget
+- [x] Loki logs tail widget (LogQL query_range, tail-follow) — PR #38
+- [x] Uptime Kuma + Healthchecks.io status tiles — PR #36
+- [x] InfluxDB v2 (Flux) stat widget — PR #38
 
 ## Developer widgets
-- [ ] Code Snippet "Run" via configured interpreter (dev plan A6)
+- [x] Code Snippet "Run" via configured interpreter (dev plan A6) — PR #39
 
 ## Browser widget (Phase 6 remainder)
-- [ ] Browser widget downloads panel
-- [ ] Browser widget reader mode
+- [x] Browser widget downloads panel — PR #40
+- [x] Browser widget reader mode — PR #40
 
 ## Application (Phase 9-11 remainder)
 - [ ] Multi-window (open a project in its own window)
 - [ ] Plugin discovery (Phase 10)
-- [ ] Make Playwright E2E real for Electron (currently non-functional scaffolding)
+- [x] Make Playwright E2E real for Electron (currently non-functional scaffolding) — PR #41
+
+## Defects (found during sprints 1-5)
+- [x] B001 CI and Build red since 2026-08-13 (lockfile, lint, typecheck) — PR #30
+- [x] B002 Freeter 1 importer: searches lose their engine — PR #34
+- [x] B003 Freeter 1 re-import duplicates projects; re-sync by name instead — PR #34
+- [x] B004 Freeter 1 importer: notes rendered as Markdown hide password characters — PR #34
+- [x] B005 (S1) Profile export / auto-backups contained no widget data — PR #33
+- [x] B006 get_widget masked secrets by key name only — PR #35
+- [x] B007 MCP could retarget a webhook/link/commander and then trigger it — PR #37
+- [x] B008 create_widget could not create the monitoring widget types — PR #38
+- [ ] B009 Preload `removeListener` never removes listeners (listeners leak)
