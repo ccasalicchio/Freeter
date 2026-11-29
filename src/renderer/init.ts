@@ -375,11 +375,11 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
 
   // notify-only update check (main queries GitHub Releases; nothing is installed)
   const updateCheckProvider = createUpdateCheckProvider();
-  const initUpdateCheckUseCase = createInitUpdateCheckUseCase({ appStore, updateCheckProvider });
-  const checkForUpdatesNowUseCase = createCheckForUpdatesNowUseCase({ appStore, updateCheckProvider });
+  const initUpdateCheckUseCase = createInitUpdateCheckUseCase({ appStore: store.appStore, updateCheckProvider });
+  const checkForUpdatesNowUseCase = createCheckForUpdatesNowUseCase({ appStore: store.appStore, updateCheckProvider });
   const applyUpdatesConfigUseCase = createApplyUpdatesConfigUseCase({ updateCheckProvider });
-  const openUpdateReleasePageUseCase = createOpenUpdateReleasePageUseCase({ appStore, shellProvider });
-  const dismissUpdateNoticeUseCase = createDismissUpdateNoticeUseCase({ appStore });
+  const openUpdateReleasePageUseCase = createOpenUpdateReleasePageUseCase({ appStore: store.appStore, shellProvider });
+  const dismissUpdateNoticeUseCase = createDismissUpdateNoticeUseCase({ appStore: store.appStore });
 
   const getMainHotkeyOptionsUseCase = createGetMainHotkeyOptionsUseCase({
     ...deps,
