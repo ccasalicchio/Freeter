@@ -8,7 +8,7 @@
   "freeterPlugin": true,
   "freeterWidget": {
     "typeId": "io.freeter.example.http-status",
-    "name": "HTTP Status (Sample)",
+    "name": "HTTP Status (Sample Plugin)",
     "description": "Shows the reply of a URL on an allowed origin.",
     "minW": 2,
     "minH": 2,

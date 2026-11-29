@@ -122,7 +122,7 @@ export function createApplicationSettingsViewModelHook({
 
     // npm actions apply at once too; the component shows the returned message
     const onInstallPluginFromNpm = useCallback((name: string, version: string) => installPluginFromNpmUseCase(name, version), []);
-    const onUpdateNpmPlugin = useCallback((typeId: string) => updateNpmPluginUseCase(typeId), []);
+    const onUpdateNpmPlugin = useCallback((typeId: string, version: string) => updateNpmPluginUseCase(typeId, version), []);
     const onUninstallNpmPlugin = useCallback((typeId: string) => uninstallNpmPluginUseCase(typeId), []);
 
     return {

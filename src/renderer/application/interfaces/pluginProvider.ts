@@ -20,8 +20,8 @@ export interface PluginProvider {
   httpRequest: (typeId: string, request: PluginHttpRequest) => Promise<PluginHttpResult>;
   /** installs a plugin from npm (disabled until the user enables it) */
   npmInstall: (name: string, version: string) => Promise<PluginNpmResult>;
-  /** re-downloads the latest version of an npm-installed plugin */
-  npmUpdate: (typeId: string) => Promise<PluginNpmResult>;
+  /** re-downloads an npm-installed plugin: latest ('') or an exact newer version */
+  npmUpdate: (typeId: string, version: string) => Promise<PluginNpmResult>;
   /** deletes an npm-installed plugin (main asks the user first) */
   npmUninstall: (typeId: string) => Promise<PluginNpmResult>;
 }

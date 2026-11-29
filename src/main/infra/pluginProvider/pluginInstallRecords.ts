@@ -26,7 +26,10 @@ export async function readInstallRecords(filePath: string): Promise<PluginInstal
       const installs: Record<string, PluginNpmInfo> = {};
       for (const [dir, r] of Object.entries(parsed.installs as Record<string, Partial<PluginNpmInfo>>)) {
         if (r && typeof r.name === 'string' && typeof r.version === 'string' && typeof r.integrity === 'string') {
-          installs[dir] = { name: r.name, version: r.version, integrity: r.integrity, publisher: typeof r.publisher === 'string' ? r.publisher : '' };
+          installs[dir] = {
+            name: r.name, version: r.version, integrity: r.integrity, publisher: typeof r.publisher === 'string' ? r.publisher : '',
+            ...(typeof r.previousPublisher === 'string' ? { previousPublisher: r.previousPublisher } : {}),
+          };
         }
       }
       return { version: 1, installs };

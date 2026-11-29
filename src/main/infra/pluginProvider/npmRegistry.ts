@@ -25,6 +25,52 @@ export function isExactSemver(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 140 && reExactSemver.test(v);
 }
 
+/**
+ * Semver 2.0 precedence of two exact versions: <0, 0 or >0. A prerelease is
+ * lower than its release (1.0.0-beta < 1.0.0); prerelease identifiers compare
+ * numerically when numeric, otherwise as ASCII, and numeric ones are lower;
+ * build metadata is ignored.
+ */
+export function compareSemver(a: string, b: string): number {
+  const parse = (v: string) => {
+    const base = v.split('+')[0];
+    const dash = base.indexOf('-');
+    const core = dash < 0 ? base : base.slice(0, dash);
+    const pre = dash < 0 ? '' : base.slice(dash + 1);
+    return { nums: core.split('.').map(Number), pre: pre ? pre.split('.') : [] };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < 3; i++) {
+    if (x.nums[i] !== y.nums[i]) {
+      return x.nums[i] < y.nums[i] ? -1 : 1;
+    }
+  }
+  if (x.pre.length === 0 || y.pre.length === 0) {
+    return x.pre.length === y.pre.length ? 0 : x.pre.length === 0 ? 1 : -1;
+  }
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i];
+    const q = y.pre[i];
+    if (p === undefined || q === undefined) {
+      return p === undefined ? -1 : 1;
+    }
+    if (p === q) {
+      continue;
+    }
+    const pn = /^\d+$/.test(p);
+    const qn = /^\d+$/.test(q);
+    if (pn && qn) {
+      return Number(p) < Number(q) ? -1 : 1;
+    }
+    if (pn !== qn) {
+      return pn ? -1 : 1;
+    }
+    return p < q ? -1 : 1;
+  }
+  return 0;
+}
+
 /** `<registry>/<name>`, a scoped name as `@scope%2fname` (as the npm CLI requests it) */
 export function npmMetadataUrl(registryUrl: string, name: string): string {
   return `${registryUrl.replace(/\/+$/, '')}/${name.replace('/', '%2f')}`;

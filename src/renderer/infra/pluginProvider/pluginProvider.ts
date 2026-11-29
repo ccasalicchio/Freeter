@@ -33,8 +33,8 @@ export function createPluginProvider(): PluginProvider {
       const args: IpcPluginsNpmInstallArgs = [name, version];
       return electronIpcRenderer.invoke<IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes>(ipcPluginsNpmInstallChannel, ...args);
     },
-    npmUpdate: typeId => {
-      const args: IpcPluginsNpmUpdateArgs = [typeId];
+    npmUpdate: (typeId, version) => {
+      const args: IpcPluginsNpmUpdateArgs = [typeId, version];
       return electronIpcRenderer.invoke<IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes>(ipcPluginsNpmUpdateChannel, ...args);
     },
     npmUninstall: typeId => {

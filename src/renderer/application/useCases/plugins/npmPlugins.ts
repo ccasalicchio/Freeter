@@ -36,9 +36,12 @@ export function createInstallPluginFromNpmUseCase({ pluginProvider, refreshPlugi
   return (name: string, version: string) => apply(pluginProvider.npmInstall(name.trim(), version.trim()), refreshPluginsUseCase);
 }
 
-/** Re-downloads the latest version of an npm-installed plugin; its new code needs re-approval. */
+/**
+ * Re-downloads an npm-installed plugin: the latest, or the exact newer
+ * `version` the user typed. Main never downgrades; the new code needs re-approval.
+ */
 export function createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase }: Deps) {
-  return (typeId: string) => apply(pluginProvider.npmUpdate(typeId), refreshPluginsUseCase);
+  return (typeId: string, version = '') => apply(pluginProvider.npmUpdate(typeId, version.trim()), refreshPluginsUseCase);
 }
 
 /** Deletes an npm-installed plugin and its approval (main asks the user first). */

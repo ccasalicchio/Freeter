@@ -14,7 +14,7 @@ import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
 import { readTar, tarLimits } from '@/infra/pluginProvider/tarReader';
 import {
-  isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, resolveNpmPackage, ResolvedNpmPackage, verifyIntegrity,
+  compareSemver, isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, resolveNpmPackage, ResolvedNpmPackage, verifyIntegrity,
 } from '@/infra/pluginProvider/npmRegistry';
 import { readInstallRecords, writeInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
 
@@ -49,8 +49,11 @@ export interface NpmInstallResult {
 
 export interface PluginInstaller {
   install: (name: string, version?: string) => Promise<NpmInstallResult>;
-  /** re-downloads the latest version of an npm-installed plugin */
-  update: (typeId: string) => Promise<NpmInstallResult>;
+  /**
+   * Re-downloads an npm-installed plugin: the latest version, or the exact
+   * `version` asked for. Never a lower version than the installed one.
+   */
+  update: (typeId: string, version?: string) => Promise<NpmInstallResult>;
   /** deletes an npm-installed plugin's folder, its approval and its install record (after `confirm`) */
   uninstall: (typeId: string, confirm: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>) => Promise<NpmInstallResult>;
   /** removes staging/backup dot-dirs an interrupted install or update left behind */
@@ -189,10 +192,13 @@ export function createPluginInstaller({
     }
   }
 
-  async function record(dir: string, f: Fetched | undefined) {
+  async function record(dir: string, f: Fetched | undefined, previousPublisher?: string) {
     const recs = await readInstallRecords(installsFilePath);
     if (f) {
-      recs.installs[dir] = { name: f.pkg.name, version: f.pkg.version, publisher: f.pkg.publisher, integrity: f.pkg.integrity };
+      recs.installs[dir] = {
+        name: f.pkg.name, version: f.pkg.version, publisher: f.pkg.publisher, integrity: f.pkg.integrity,
+        ...(previousPublisher !== undefined ? { previousPublisher } : {}),
+      };
     } else {
       delete recs.installs[dir];
     }
@@ -261,13 +267,31 @@ export function createPluginInstaller({
       return { list: await provider.list(), message: `Installed ${name} ${f.pkg.version}. Enable it to use it.` };
     }),
 
-    update: (typeId) => serial(async () => {
+    update: (typeId, version) => serial(async () => {
+      const ver = version?.trim() || undefined;
+      if (ver !== undefined && !isExactSemver(ver)) {
+        throw new Error('version must be an exact version such as 1.2.3 (or empty for the latest)');
+      }
       const current = findNpmPlugin(await provider.list(), typeId);
       const npm = current.npm!;
-      const f = await fetchPlugin(npm.name);
-      if (f.pkg.version === npm.version && f.pkg.integrity === npm.integrity) {
-        return { list: await provider.list(), message: `${npm.name} is up to date (${npm.version}).` };
+      if (ver !== undefined && compareSemver(ver, npm.version) < 0) {
+        throw new Error(`refusing to downgrade ${npm.name}: ${ver} is older than the installed ${npm.version}`);
       }
+      const f = await fetchPlugin(npm.name, ver);
+      const cmp = compareSemver(f.pkg.version, npm.version);
+      if (cmp < 0) {
+        throw new Error(`refusing to downgrade ${npm.name}: the registry's latest is ${f.pkg.version}, older than the installed ${npm.version}`);
+      }
+      if (cmp === 0) {
+        if (f.pkg.integrity === npm.integrity) {
+          return { list: await provider.list(), message: `${npm.name} is up to date (${npm.version}).` };
+        }
+        // npm never lets a version be republished: different bytes for the same version are suspicious
+        throw new Error(`the registry lists different contents for ${npm.name} ${npm.version} than were installed: refused`);
+      }
+      // compared with the publisher of the version the user last approved (sticky until they approve again)
+      const approvedPublisher = npm.previousPublisher ?? npm.publisher;
+      const publisherChanged = f.pkg.publisher !== approvedPublisher;
       if (f.manifest.typeId !== typeId) {
         throw new Error(`the new version changes the widget type id (to "${f.manifest.typeId}"): uninstall and install it instead`);
       }
@@ -284,9 +308,13 @@ export function createPluginInstaller({
         throw e;
       }
       await fs.rm(old, { recursive: true, force: true });
-      await record(current.dir, f);
-      log('info', `plugin npm update ${npm.name} ${npm.version} -> ${f.pkg.version} (publisher ${f.pkg.publisher || 'unknown'}); needs re-approval`);
-      return { list: await provider.list(), message: `Updated ${npm.name} to ${f.pkg.version}. Review it and enable it again.` };
+      await record(current.dir, f, publisherChanged ? approvedPublisher : undefined);
+      const changeNote = publisherChanged
+        ? ` Publisher changed from ${approvedPublisher || 'unknown'} to ${f.pkg.publisher || 'unknown'}: this can mean the package was taken over.`
+        : '';
+      log(publisherChanged ? 'warn' : 'info', `plugin npm update ${npm.name} ${npm.version} -> ${f.pkg.version} (publisher ${f.pkg.publisher || 'unknown'}`
+        + `${publisherChanged ? `, was ${approvedPublisher || 'unknown'}` : ''}); needs re-approval`);
+      return { list: await provider.list(), message: `Updated ${npm.name} to ${f.pkg.version}. Review it and enable it again.${changeNote}` };
     }),
 
     uninstall: (typeId, confirm) => serial(async () => {

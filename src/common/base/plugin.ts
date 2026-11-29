@@ -100,6 +100,12 @@ export interface PluginNpmInfo {
   publisher: string;
   /** dist.integrity (sha512 SRI) of the installed tarball */
   integrity: string;
+  /**
+   * Set when an update brought a different publisher than the one of the
+   * version the user last approved: that publisher. The consent dialog warns
+   * (possible account takeover); cleared once the user approves the plugin.
+   */
+  previousPublisher?: string;
 }
 
 /** The URL of a plugin's frame. The hash makes a re-approved version a new URL. */

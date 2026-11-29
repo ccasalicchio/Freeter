@@ -208,9 +208,9 @@ export const ipcPluginsNpmInstallChannel = makeIpcChannelName('plugins-npm-insta
 export type IpcPluginsNpmInstallArgs = [name: string, version: string];
 export type IpcPluginsNpmInstallRes = IpcPluginsNpmRes;
 
-/** Re-downloads the latest version of an npm-installed plugin (needs re-approval). */
+/** Re-downloads an npm-installed plugin: the latest, or an exact newer version ('' = latest). Never downgrades; needs re-approval. */
 export const ipcPluginsNpmUpdateChannel = makeIpcChannelName('plugins-npm-update');
-export type IpcPluginsNpmUpdateArgs = [typeId: string];
+export type IpcPluginsNpmUpdateArgs = [typeId: string, version: string];
 export type IpcPluginsNpmUpdateRes = IpcPluginsNpmRes;
 
 /** Deletes an npm-installed plugin's folder and approval (main asks the user first). */

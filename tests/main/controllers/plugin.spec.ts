@@ -92,8 +92,10 @@ describe('PluginControllers', () => {
     expect(npmInstallCtrl.channel).toBe(channels.ipcPluginsNpmInstallChannel);
     expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), ' @acme/clock ', '1.0.0')).toEqual({ ok: true, list: [info], message: 'Installed' });
     expect(pluginInstaller.install).toHaveBeenCalledWith('@acme/clock', '1.0.0');
-    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId)).toMatchObject({ ok: true, message: 'Updated' });
-    expect(pluginInstaller.update).toHaveBeenCalledWith(info.manifest.typeId);
+    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId, '')).toMatchObject({ ok: true, message: 'Updated' });
+    expect(pluginInstaller.update).toHaveBeenCalledWith(info.manifest.typeId, '');
+    await npmUpdateCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId, '2.0.0');
+    expect(pluginInstaller.update).toHaveBeenLastCalledWith(info.manifest.typeId, '2.0.0');
     expect(await npmUninstallCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId)).toMatchObject({ ok: true, message: 'Uninstalled' });
     expect(pluginInstaller.uninstall).toHaveBeenCalledWith(info.manifest.typeId, confirmUninstall);
   })
@@ -103,7 +105,8 @@ describe('PluginControllers', () => {
     pluginInstaller.install.mockRejectedValueOnce(new Error('integrity check failed'));
     expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), 'x', '')).toEqual({ ok: false, error: 'integrity check failed' });
     expect(await npmInstallCtrl.handle(fixtureIpcMainEvent(), 1 as unknown as string, '')).toEqual({ ok: false, error: 'invalid request' });
-    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), {} as unknown as string)).toEqual({ ok: false, error: 'invalid request' });
+    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), {} as unknown as string, '')).toEqual({ ok: false, error: 'invalid request' });
+    expect(await npmUpdateCtrl.handle(fixtureIpcMainEvent(), 'com.a.b', 2 as unknown as string)).toEqual({ ok: false, error: 'invalid request' });
     expect(await npmUninstallCtrl.handle(fixtureIpcMainEvent(), null as unknown as string)).toEqual({ ok: false, error: 'invalid request' });
   })
 
@@ -141,6 +144,20 @@ describe('pluginConsentMessage()', () => {
     expect(m.message).toContain('@acme/freeter-clock');
     expect(m.detail).toContain(info.path);
     expect(m.buttons).toEqual(['Uninstall', 'Cancel']);
+    expect(m.defaultId).toBe(1);
+  })
+
+  it('should lead with a takeover warning when the publisher changed, with decline as the default', () => {
+    const m = pluginConsentMessage({ ...info, npm: { name: '@acme/freeter-clock', version: '2.2.0', publisher: 'mallory', previousPublisher: 'alice', integrity: 'sha512-x' } });
+    expect(m.message.startsWith('⚠ Publisher changed from alice to mallory — this can mean the package was taken over.')).toBe(true);
+    expect(m.buttons).toEqual(['Enable Anyway', 'Cancel']);
+    expect(m.buttons[m.defaultId]).toBe('Cancel');
+    expect(m.cancelId).toBe(m.defaultId);
+    const unflagged = pluginConsentMessage({ ...info, npm: { name: 'x', version: '1.0.0', publisher: 'alice', integrity: 'sha512-x' } });
+    expect(unflagged.message).not.toMatch(/Publisher changed/);
+    expect(unflagged.buttons[unflagged.defaultId]).toBe('Cancel');
+    expect(pluginConsentMessage({ ...info, npm: { name: 'x', version: '1.0.0', publisher: 'bob', previousPublisher: '', integrity: 'sha512-x' } }).message)
+      .toMatch(/^⚠ Publisher changed from unknown to bob/);
   })
 
   it('should show the npm package, version and publisher of an npm-installed plugin', () => {

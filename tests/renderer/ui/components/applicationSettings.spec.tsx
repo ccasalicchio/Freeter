@@ -49,7 +49,7 @@ async function setup(
   const setPluginEnabledUseCase = jest.fn(async () => undefined);
   const openPluginsFolderUseCase = jest.fn(async () => undefined);
   const installPluginFromNpmUseCase = jest.fn(async (_n: string, _v: string) => ({ ok: true, message: 'Installed x 1.0.0. Enable it to use it.' }));
-  const updateNpmPluginUseCase = jest.fn(async (_t: string) => ({ ok: false, message: 'integrity check failed' }));
+  const updateNpmPluginUseCase = jest.fn(async (_t: string, _v?: string) => ({ ok: false, message: 'integrity check failed' }));
   const uninstallNpmPluginUseCase = jest.fn(async (_t: string) => ({ ok: true, message: 'Uninstalled x.' }));
   const getAboutInfoUseCase = jest.fn(() => ({
     productInfo: {
@@ -411,11 +411,21 @@ describe('<ApplicationSettings />', () => {
       expect(screen.getAllByTestId('plugin-item')[0]).toHaveTextContent('From npm: freeter-plugin-counter 1.2.3, published by alice');
       expect(screen.queryByRole('button', { name: 'Update plugin B' })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Update plugin Counter' }));
-      expect(updateNpmPluginUseCase).toHaveBeenCalledWith('io.freeter.example.counter');
+      expect(updateNpmPluginUseCase).toHaveBeenCalledWith('io.freeter.example.counter', '');
       expect(await screen.findByText('integrity check failed')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Update version for Counter'), { target: { value: '2.0.0' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Update plugin Counter' }));
+      expect(updateNpmPluginUseCase).toHaveBeenLastCalledWith('io.freeter.example.counter', '2.0.0');
+      await screen.findByText('integrity check failed');
       fireEvent.click(screen.getByRole('button', { name: 'Uninstall plugin Counter' }));
       expect(uninstallNpmPluginUseCase).toHaveBeenCalledWith('io.freeter.example.counter');
       expect(await screen.findByText('Uninstalled x.')).toBeInTheDocument();
+    })
+
+    it('should warn about a publisher change on the plugin item', async () => {
+      await setup(stateWith([{ ...counter, status: 'changed', npm: { name: 'freeter-plugin-counter', version: '1.3.0', publisher: 'mallory', previousPublisher: 'alice', integrity: 'sha512-x' } }]));
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.getByTestId('plugin-publisher-changed')).toHaveTextContent('Publisher changed from alice to mallory — this can mean the package was taken over.');
     })
 
     it('should open the plugins folder and reload the plugins', async () => {

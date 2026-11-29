@@ -4,7 +4,8 @@
  */
 
 import {
-  isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, pickSha512Integrity, resolveNpmPackage, sanitizeDisplayText, verifyIntegrity,
+  compareSemver, isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, pickSha512Integrity, resolveNpmPackage,
+  sanitizeDisplayText, verifyIntegrity,
 } from '@/infra/pluginProvider/npmRegistry';
 import { packument, sha512Integrity } from '@utils/tarball';
 
@@ -92,6 +93,22 @@ describe('resolveNpmPackage()', () => {
     expect(p).not.toContain('\u0007');
     expect(p.length).toBe(100);
     expect(sanitizeDisplayText(42)).toBe('');
+  })
+})
+
+describe('compareSemver()', () => {
+  it('should order versions by semver precedence, prereleases included', () => {
+    const ordered = ['1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0-rc.1', '1.0.0', '1.0.1', '1.2.0', '1.10.0', '2.0.0-0', '2.0.0'];
+    for (let i = 0; i < ordered.length; i++) {
+      for (let j = 0; j < ordered.length; j++) {
+        expect(Math.sign(compareSemver(ordered[i], ordered[j]))).toBe(Math.sign(i - j));
+      }
+    }
+  })
+
+  it('should ignore build metadata', () => {
+    expect(compareSemver('1.0.0+build.1', '1.0.0+build.2')).toBe(0);
+    expect(compareSemver('1.0.0-beta+x', '1.0.0')).toBeLessThan(0);
   })
 })
 

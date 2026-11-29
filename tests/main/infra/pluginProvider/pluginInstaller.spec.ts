@@ -201,6 +201,75 @@ describe('PluginInstaller.update() / uninstall()', () => {
     expect(readdirSync(pluginsDir)).toEqual(['@acme__freeter-clock']);
   })
 
+  it('should never downgrade: an older registry latest is refused, naming both versions', async () => {
+    publish([{ version: '2.0.0' }]);
+    await installer.install(name);
+    publish([{ version: '1.5.0' }, { version: '2.0.0' }], '1.5.0');
+    await expect(installer.update(typeId)).rejects.toThrow('refusing to downgrade @acme/freeter-clock: the registry\'s latest is 1.5.0, older than the installed 2.0.0');
+    expect((await provider.list())[0].manifest?.version).toBe('2.0.0');
+  })
+
+  it('should treat a prerelease as older than its release', async () => {
+    publish([{ version: '1.0.0' }]);
+    await installer.install(name);
+    publish([{ version: '1.0.0' }, { version: '1.0.0-beta.3' }], '1.0.0-beta.3');
+    await expect(installer.update(typeId)).rejects.toThrow(/latest is 1.0.0-beta.3, older than the installed 1.0.0/);
+  })
+
+  it('should update to an explicit newer version (also above latest), and refuse an explicit older one before downloading', async () => {
+    publish([{ version: '1.0.0' }]);
+    await installer.install(name);
+    publish([{ version: '1.0.0' }, { version: '2.0.0-beta.1' }], '1.0.0');
+    const { list } = await installer.update(typeId, '2.0.0-beta.1');
+    expect(list[0].manifest?.version).toBe('2.0.0-beta.1');
+    // latest (1.0.0) is now below the installed beta: Update without a version refuses
+    await expect(installer.update(typeId)).rejects.toThrow(/latest is 1.0.0, older than the installed 2.0.0-beta.1/);
+    const before = requests.length;
+    await expect(installer.update(typeId, '1.0.0')).rejects.toThrow('refusing to downgrade @acme/freeter-clock: 1.0.0 is older than the installed 2.0.0-beta.1');
+    expect(requests.length).toBe(before);
+    await expect(installer.update(typeId, '^3')).rejects.toThrow(/exact version/);
+  })
+
+  it('should refuse different contents for the installed version', async () => {
+    publish([{ version: '1.0.0' }]);
+    await installer.install(name);
+    publish([{ version: '1.0.0', entries: pluginTarEntries(pluginPkg('1.0.0'), 'other code') }]);
+    await expect(installer.update(typeId)).rejects.toThrow(/different contents for @acme\/freeter-clock 1.0.0/);
+  })
+
+  it('should flag a publisher change until the user approves the new code', async () => {
+    publish([{ version: '1.0.0', publisher: 'alice' }]);
+    await installer.install(name);
+    await provider.setEnabled(typeId, true, allow);
+    publish([{ version: '1.0.0' }, { version: '1.1.0', publisher: 'mallory' }]);
+    const res = await installer.update(typeId);
+    expect(res.message).toMatch(/Publisher changed from alice to mallory: this can mean the package was taken over/);
+    expect(res.list[0].npm).toMatchObject({ publisher: 'mallory', previousPublisher: 'alice' });
+    expect(logs.join()).toMatch(/publisher mallory, was alice/);
+    // a further update before approval keeps comparing with alice (the approved publisher)
+    publish([{ version: '1.0.0' }, { version: '1.1.0', publisher: 'mallory' }, { version: '1.2.0', publisher: 'mallory' }]);
+    expect((await installer.update(typeId)).list[0].npm).toMatchObject({ publisher: 'mallory', previousPublisher: 'alice' });
+    // declining keeps the flag; approving clears it
+    await provider.setEnabled(typeId, true, deny);
+    expect((await provider.list())[0].npm?.previousPublisher).toBe('alice');
+    await provider.setEnabled(typeId, true, allow);
+    expect((await provider.list())[0].npm?.previousPublisher).toBeUndefined();
+    // same publisher afterwards: no flag
+    publish([{ version: '1.2.0', publisher: 'mallory' }, { version: '1.3.0', publisher: 'mallory' }]);
+    const r2 = await installer.update(typeId);
+    expect(r2.message).not.toMatch(/Publisher changed/);
+    expect(r2.list[0].npm?.previousPublisher).toBeUndefined();
+  })
+
+  it('should clear the flag when an update returns to the approved publisher', async () => {
+    publish([{ version: '1.0.0', publisher: 'alice' }]);
+    await installer.install(name);
+    publish([{ version: '1.0.0' }, { version: '1.1.0', publisher: 'mallory' }]);
+    await installer.update(typeId);
+    publish([{ version: '1.1.0', publisher: 'mallory' }, { version: '1.2.0', publisher: 'alice' }]);
+    expect((await installer.update(typeId)).list[0].npm?.previousPublisher).toBeUndefined();
+  })
+
   it('should refuse an update that changes the typeId, keeping the installed version', async () => {
     publish([{ version: '1.0.0' }]);
     await installer.install(name);

@@ -94,11 +94,11 @@ export function createPluginControllers({
     }
   }, {
     channel: ipcPluginsNpmUpdateChannel,
-    handle: async (_event, typeId) => {
-      if (typeof typeId !== 'string') {
+    handle: async (_event, typeId, version) => {
+      if (typeof typeId !== 'string' || (version !== undefined && typeof version !== 'string')) {
         return { ok: false, error: 'invalid request' };
       }
-      return npmResult(() => pluginInstaller.update(typeId));
+      return npmResult(() => pluginInstaller.update(typeId, version));
     }
   }, {
     channel: ipcPluginsNpmUninstallChannel,
@@ -119,6 +119,8 @@ export function pluginUninstallMessage(info: PluginInfo & { manifest: PluginMani
     detail: `Freeter deletes its folder (${info.path}) and its approval. Widgets of this plugin keep their settings and data, `
       + 'and show "Unknown widget type" until you install it again.',
     buttons: ['Uninstall', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
   };
 }
 
@@ -136,10 +138,20 @@ export function pluginConsentMessage(info: PluginInfo & { manifest: PluginManife
     ? `Installed from npm: ${info.npm.name} ${info.npm.version}, published by ${info.npm.publisher || 'unknown'}. `
       + 'npm packages are trust-on-install: Freeter checked the download against the registry, not the author.\n'
     : '';
+  const prev = info.npm?.previousPublisher;
+  const publisherWarning = info.npm && prev !== undefined && prev !== info.npm.publisher
+    ? `⚠ Publisher changed from ${prev || 'unknown'} to ${info.npm.publisher || 'unknown'} — this can mean the package was taken over.`
+    : '';
   return {
     title: 'Enable Plugin',
-    message: `Enable the plugin "${m.widgetName}" (${m.name} ${m.version})?`,
-    detail: 'Plugins are third-party code. Freeter runs this plugin in a sandbox: it can read its own widget settings '
+    // the warning leads the dialog's main (bold) text
+    message: publisherWarning
+      ? `${publisherWarning}\n\nEnable the plugin "${m.widgetName}" (${m.name} ${m.version}) anyway?`
+      : `Enable the plugin "${m.widgetName}" (${m.name} ${m.version})?`,
+    detail: (publisherWarning
+      ? 'Only enable it if you know why the publisher changed (for example, the project announced a new maintainer).\n\n'
+      : '')
+      + 'Plugins are third-party code. Freeter runs this plugin in a sandbox: it can read its own widget settings '
       + 'and keep data for its own widgets, but it can\'t access your files, programs, other widgets or saved secrets, '
       + network
       + 'The sandbox can\'t fully rule out every way of sending data out '
@@ -148,6 +160,9 @@ export function pluginConsentMessage(info: PluginInfo & { manifest: PluginManife
       + `Location: ${info.path}\n`
       + `Code fingerprint (SHA-256): ${info.hash ?? ''}\n\n`
       + 'If the plugin\'s files change, it is disabled again until you re-approve it.',
-    buttons: ['Enable', 'Cancel'],
+    buttons: publisherWarning ? ['Enable Anyway', 'Cancel'] : ['Enable', 'Cancel'],
+    // declining (Cancel) is the default button, and Esc cancels
+    defaultId: 1,
+    cancelId: 1,
   };
 }

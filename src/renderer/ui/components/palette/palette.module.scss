@@ -4,6 +4,9 @@
  */
 
 .palette {
+  // the sections drop down out of flow (see .palette-section), so the palette
+  // is only as wide as its tabs and opening a section never moves them
+  position: relative;
   background-color: var(--freeter-paletteBackground);
   // border: 1px solid var(--freeter-paletteBorder);
 }
@@ -36,18 +39,34 @@
   .palette-tab {
     padding: 10px 12px;
   }
+  // the tab bar palette sits at the right edge: grow to the left
+  .palette-section {
+    right: 0;
+  }
 }
 .pos-top-bar {
   .palette-tab {
     padding: 22px 16px;
   }
+  // the top bar palette sits at the left edge: grow to the right
+  .palette-section {
+    left: 0;
+  }
 }
 
+// Out of flow: a section sized by its content used to widen the palette, which
+// shifted the tabs from under the pointer, closed the section, and so on (the
+// hover menu flickered with long widget names). It is at least as wide as the
+// tabs, grows with its content up to a cap, and long names are truncated.
 .palette-section {
+  position: absolute;
+  top: 100%;
   box-sizing: border-box;
   overflow-x: hidden;
   overflow-y:auto;
-  width: 100%;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   z-index:0;
   max-height: 500px;
   display: none;
@@ -103,9 +122,13 @@ $sections: 'add', 'paste';
 
 .palette-item-name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
-  line-height: 14px;
-  margin-top: 2px;
+  // taller than the font, so overflow:hidden doesn't clip descenders
+  line-height: 18px;
 }
 
 .palette-item-icon {

@@ -412,8 +412,10 @@ if (!app.requestSingleInstanceLock()) {
 
     // plugin consent / uninstall prompts: native warning dialogs owned by main,
     // parented to the window the user is in (multi-window), else the primary
-    const showPluginDialog = async ({ title, message, detail, buttons }: { title: string; message: string; detail: string; buttons: string[] }) => {
-      const opts = { type: 'warning' as const, title, message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true };
+    const showPluginDialog = async ({ title, message, detail, buttons, defaultId, cancelId }: {
+      title: string; message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number;
+    }) => {
+      const opts = { type: 'warning' as const, title, message, detail, buttons, defaultId, cancelId, noLink: true };
       const win = (ElectronBrowserWindow.getFocusedWindow() ?? appWindows?.getPrimaryWindow() ?? null) as unknown as ElectronBrowserWindow | null;
       const { response } = win && !win.isDestroyed()
         ? await dialog.showMessageBox(win, opts)

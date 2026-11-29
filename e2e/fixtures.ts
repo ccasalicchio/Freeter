@@ -19,6 +19,8 @@ export interface NpmRegistryStub {
   origin: string;
   /** publishes a version of a package; `integrity` overrides the computed dist.integrity (to simulate tampering) */
   publish: (name: string, version: string, entries: TarEntry[], opts?: { publisher?: string; integrity?: string }) => void;
+  /** sets dist-tags.latest (default: the last published version) */
+  setLatest: (name: string, version: string) => void;
   /** paths requested so far */
   requests: string[];
 }
@@ -44,6 +46,7 @@ export const test = base.extend<Fixtures>({
   npmRegistry: async ({}, use) => {
     const versions = new Map<string, { version: string; tgz: Buffer; publisher?: string; integrity?: string }[]>();
     const requests: string[] = [];
+    const latest = new Map<string, string>();
     let origin = '';
     const server = createServer((req, res) => {
       const url = decodeURIComponent(req.url ?? '');
@@ -60,7 +63,7 @@ export const test = base.extend<Fixtures>({
         const vs = versions.get(url.slice(1));
         if (vs) {
           res.setHeader('content-type', 'application/json');
-          res.end(JSON.stringify(packument(origin, url.slice(1), vs)));
+          res.end(JSON.stringify(packument(origin, url.slice(1), vs, latest.get(url.slice(1)))));
           return;
         }
       }
@@ -75,7 +78,9 @@ export const test = base.extend<Fixtures>({
       publish: (name, version, entries, opts) => {
         const list = versions.get(name) ?? [];
         versions.set(name, [...list.filter(v => v.version !== version), { version, tgz: makeTgz(entries), ...opts }]);
+        latest.delete(name);
       },
+      setLatest: (name, version) => { latest.set(name, version); },
     });
     server.closeAllConnections();
     await new Promise<void>(r => server.close(() => r()));

@@ -124,7 +124,12 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   links, devices, traversal and oversize entries. Only `package.json` and the
   bundle are written. No lifecycle scripts run and no dependencies are
   installed. The plugin is installed disabled, and the consent dialog shows
-  the package, version and publisher. Update (needs re-approval) and Uninstall
+  the package, version and publisher. Update (latest or an exact newer
+  version; never a downgrade; needs re-approval; a publisher change is flagged
+  as a possible takeover, with Cancel as the default) and Uninstall
+- Add Widget palette: the hover menu drops down out of flow and truncates long
+  widget names with an ellipsis and a tooltip (a long name used to make it
+  flicker and become unusable)
 - Top-bar quick-actions toolbar (palette, apps, import/export, settings)
 - Click-hold-and-drag scrolling on all scrollable areas (tabs, shelf, lists)
 - **Secrets at rest** (#31): token/password settings of GitHub CI/PRs,

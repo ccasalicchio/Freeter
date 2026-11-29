@@ -372,13 +372,8 @@ async function enablePlugin(electronApp: ElectronApplication, page: Page, widget
 async function addPluginWidget(page: Page, projectName: string, widgetName: string) {
   await createProject(page, projectName);
   await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
-  // the palette tabs open on hover: start from a neutral pointer position, and retry
-  // if the layout is still settling (another tab's panel can cover the target)
-  await expect(async () => {
-    await page.mouse.move(1, 1);
-    await page.getByText('Add Widget', { exact: true }).hover({ timeout: 2000 });
-    await page.getByTestId('palette-add').getByText(widgetName, { exact: true }).click({ timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
+  await page.getByText('Add Widget', { exact: true }).hover();
+  await page.getByTestId('palette-add').getByText(widgetName, { exact: true }).click();
   await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
 }
 
@@ -429,14 +424,37 @@ test('plugins: http.request goes through the broker to allowed origins only, and
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
 
     const consentPrompts = await stubConsentDialog(electronApp);
-    await enablePlugin(electronApp, page, 'HTTP Status (Sample)', async () => {
+    await enablePlugin(electronApp, page, 'HTTP Status (Sample Plugin)', async () => {
       await expect(page.getByTestId('plugin-web-access')).toHaveText(`Web access: ${srv.origin}`);
     });
     const prompts = await consentPrompts();
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain(`It can send web requests, through Freeter, only to:\n  • ${srv.origin}`);
 
-    await addPluginWidget(page, 'Http Project', 'HTTP Status (Sample)');
+    // a long widget name (27 characters) used to make the Add Widget hover menu
+    // flicker: opening it widened the palette and moved the tab from under the pointer
+    await createProject(page, 'Http Project');
+    await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+    const addTab = page.getByText('Add Widget', { exact: true });
+    const tabBox = await addTab.boundingBox();
+    await addTab.hover();
+    const longItem = page.getByTestId('palette-add').getByText('HTTP Status (Sample Plugin)', { exact: true });
+    await expect(longItem).toBeVisible();
+    await expect(longItem).toHaveAttribute('title', 'HTTP Status (Sample Plugin)');
+    // the open menu doesn't move the tab, and stays open while the pointer rests on the tab
+    expect(await addTab.boundingBox()).toEqual(tabBox);
+    await page.waitForTimeout(500);
+    await expect(longItem).toBeVisible();
+    expect(await addTab.boundingBox()).toEqual(tabBox);
+    // a name longer than the menu's max width is cut with an ellipsis, not widening anything
+    const clipped = await longItem.evaluate(el => {
+      const s = getComputedStyle(el);
+      return { overflow: s.overflow, textOverflow: s.textOverflow, whiteSpace: s.whiteSpace };
+    });
+    expect(clipped).toEqual({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+    // plain hover-and-click, no retries
+    await longItem.click();
+    await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
     const frame = page.frameLocator('[data-testid="plugin-frame"]');
     await expect(frame.getByTestId('http-body')).toHaveText('hello from the test server');
     await expect(frame.getByTestId('http-status')).toHaveText('200 OK');
@@ -533,7 +551,8 @@ test('plugins: WebRTC hardening (no WebRTC in any realm plugin code runs in; no 
   mkdirSync(pluginDir, { recursive: true });
   writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
     name: 'rtc-probe', version: '1.0.0', freeterPlugin: true,
-    freeterWidget: { typeId: 'io.freeter.test.rtc-probe', name: 'RTC Probe' },
+    // a 58-character name: also proves the palette truncates names that don't fit
+    freeterWidget: { typeId: 'io.freeter.test.rtc-probe', name: 'RTC Probe With A Deliberately Long Widget Name For Palette' },
   }));
   writeFileSync(join(pluginDir, 'index.js'), [
     '(function () {',
@@ -549,8 +568,26 @@ test('plugins: WebRTC hardening (no WebRTC in any realm plugin code runs in; no 
     '})();',
   ].join('\n'));
   await stubConsentDialog(electronApp);
-  await enablePlugin(electronApp, page, 'RTC Probe');
-  await addPluginWidget(page, 'Rtc Project', 'RTC Probe');
+  const probeName = 'RTC Probe With A Deliberately Long Widget Name For Palette';
+  await enablePlugin(electronApp, page, probeName);
+  await createProject(page, 'Rtc Project');
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  const addTab = page.getByText('Add Widget', { exact: true });
+  const tabBox = await addTab.boundingBox();
+  await addTab.hover();
+  const probeItem = page.getByTestId('palette-add').getByText(probeName, { exact: true });
+  await expect(probeItem).toBeVisible();
+  const fit = await probeItem.evaluate(el => ({
+    truncated: el.scrollWidth > el.clientWidth,
+    menuWidth: (el.closest('ul') as HTMLElement).getBoundingClientRect().width,
+    title: el.getAttribute('title'),
+  }));
+  expect(fit.truncated).toBe(true);
+  expect(fit.menuWidth).toBeLessThanOrEqual(320);
+  expect(fit.title).toBe(probeName);
+  expect(await addTab.boundingBox()).toEqual(tabBox);
+  await probeItem.click();
+  await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
   await expect(page.frameLocator('[data-testid="plugin-frame"]').getByText('rtc probe')).toBeVisible();
   const pluginFrame = page.frames().find(f => f.url().startsWith('freeter-plugin://'))!;
   expect(await pluginFrame.evaluate(() => typeof (window as unknown as Record<string, unknown>).RTCPeerConnection)).toBe('undefined');
@@ -658,14 +695,39 @@ test('plugins: install from npm (local registry stub), enable, update, refuse a 
   await expect(page.frameLocator('[data-testid="plugin-frame"]').getByTestId('counter-value')).toHaveText('0');
 
   // Update re-downloads the latest version; its new code needs re-approval
-  npmRegistry.publish('freeter-plugin-npm-demo', '1.1.0', entries('freeter-plugin-npm-demo', '1.1.0'), { publisher: 'e2e-publisher' });
+  // ...published by someone else: a possible account takeover, flagged until re-approved
+  npmRegistry.publish('freeter-plugin-npm-demo', '1.1.0', entries('freeter-plugin-npm-demo', '1.1.0'), { publisher: 'new-owner' });
   await openSettings(electronApp, page);
   await page.getByRole('tab', { name: 'Plugins' }).click();
   await page.getByRole('button', { name: 'Update plugin Npm Demo' }).click();
-  await expect(status).toHaveText('Updated freeter-plugin-npm-demo to 1.1.0. Review it and enable it again.');
+  await expect(status).toHaveText('Updated freeter-plugin-npm-demo to 1.1.0. Review it and enable it again. '
+    + 'Publisher changed from e2e-publisher to new-owner: this can mean the package was taken over.');
   await expect(item).toContainText('Changed since approval');
   await expect(item).toContainText('From npm: freeter-plugin-npm-demo 1.1.0');
+  await expect(page.getByTestId('plugin-publisher-changed')).toHaveText('⚠ Publisher changed from e2e-publisher to new-owner — this can mean the package was taken over.');
   await expect(enable).not.toBeChecked();
+  // re-enabling: the consent dialog leads with the warning, Cancel is the default button
+  const dialogOpts = () => electronApp.evaluate(() => (globalThis as unknown as { lastDialog?: unknown }).lastDialog);
+  await electronApp.evaluate(({ dialog }) => {
+    const prev = dialog.showMessageBox;
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      (globalThis as unknown as { lastDialog?: unknown }).lastDialog = args[args.length - 1];
+      return (prev as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as unknown as typeof dialog.showMessageBox;
+  });
+  await enable.click();
+  await expect(enable).toBeChecked();
+  const opts = await dialogOpts() as { message: string; buttons: string[]; defaultId: number; cancelId: number };
+  expect(opts.message).toMatch(/^⚠ Publisher changed from e2e-publisher to new-owner — this can mean the package was taken over\./);
+  expect(opts.buttons[opts.defaultId]).toBe('Cancel');
+  expect(opts.cancelId).toBe(opts.defaultId);
+  // approved: the warning is acknowledged
+  await expect(page.getByTestId('plugin-publisher-changed')).toHaveCount(0);
+
+  // never downgrade: the stub's latest goes back to 1.0.0
+  npmRegistry.setLatest('freeter-plugin-npm-demo', '1.0.0');
+  await page.getByRole('button', { name: 'Update plugin Npm Demo' }).click();
+  await expect(status).toHaveText('refusing to downgrade freeter-plugin-npm-demo: the registry\'s latest is 1.0.0, older than the installed 1.1.0');
 
   // Uninstall (main asks; the stub answers the first button) deletes the folder and the approval
   await page.getByRole('button', { name: 'Uninstall plugin Npm Demo' }).click();

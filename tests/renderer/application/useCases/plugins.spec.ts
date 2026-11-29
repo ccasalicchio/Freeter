@@ -73,6 +73,9 @@ describe('plugin use cases', () => {
     const { appStore, refreshPluginsUseCase, pluginProvider } = await setup();
     const res = await createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase })('io.freeter.example.counter');
     expect(res).toEqual({ ok: false, message: 'integrity check failed' });
+    expect(pluginProvider.npmUpdate).toHaveBeenCalledWith('io.freeter.example.counter', '');
+    await createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase })('io.freeter.example.counter', ' 2.0.0 ');
+    expect(pluginProvider.npmUpdate).toHaveBeenLastCalledWith('io.freeter.example.counter', '2.0.0');
     expect(appStore.get().ui.plugins.loaded).toBe(false);
     (pluginProvider.npmUpdate as jest.Mock).mockRejectedValueOnce(new Error('ipc down'));
     expect(await createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase })('x')).toEqual({ ok: false, message: 'ipc down' });

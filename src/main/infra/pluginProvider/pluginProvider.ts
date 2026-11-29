@@ -10,7 +10,7 @@ import { PluginInfo, PluginManifest } from '@common/base/plugin';
 import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { buildPluginFrame, PluginFrame } from '@/infra/pluginProvider/pluginFrame';
 import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
-import { readInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
+import { readInstallRecords, writeInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
 
 /** max size of a plugin's main bundle */
 export const maxPluginMainBytes = 2 * 1024 * 1024;
@@ -218,6 +218,14 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath, installsFi
         if (await confirm({ ...info, manifest })) {
           approvals.approved[typeId] = { hash: info.hash as string, dir: info.dir, version: manifest.version };
           await writeApprovals(approvals);
+          // the user approved the code of the new publisher: the change is acknowledged
+          if (installsFilePath && info.npm?.previousPublisher !== undefined) {
+            const recs = await readInstallRecords(installsFilePath);
+            if (recs.installs[info.dir]) {
+              delete recs.installs[info.dir].previousPublisher;
+              await writeInstallRecords(installsFilePath, recs);
+            }
+          }
         }
       }
       return (await scan()).map(s => s.info);

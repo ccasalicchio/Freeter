@@ -38,8 +38,19 @@ the download is exactly what the registry lists, not who wrote it. So check the
 package page and the publisher before you enable it. Plugins installed this way get
 two buttons:
 
-- **Update** downloads the latest version. Its code is new, so the plugin is
-  *Changed since approval* until you enable it again.
+- **Update** downloads the latest version, or the exact version you type in the
+  box next to it (it may be above "latest", such as a beta). Its code is new, so
+  the plugin is *Changed since approval* until you enable it again. Update never
+  goes to a lower version (semver order, so `1.0.0-beta` is lower than `1.0.0`). If
+  the registry's latest is older than what you have, it refuses and names both
+  versions. A version the registry now lists with different contents than you
+  installed is refused too.
+- **Publisher change.** If the new version was published by a different npm user
+  than the version you last approved, the plugin shows "⚠ Publisher changed from
+  X to Y — this can mean the package was taken over". The consent warning then
+  leads with that line, its buttons are **Enable Anyway** / **Cancel**, and Cancel
+  is the default. The warning stays until you approve the new code, even across
+  further updates.
 - **Uninstall** asks first, then deletes the plugin folder, its approval and its
   install record. Its widgets keep their settings and data and show "Unknown widget
   type" until you install it again.
@@ -349,7 +360,8 @@ in this order:
    ignored. The plugin is then subject to the normal consent with the code hash.
 
 The install record (package, version, publisher from the version's `_npmUser.name`,
-integrity) is main-owned and stored in userData, outside the data folder. It is
+integrity, and the previously approved publisher while a publisher change is
+unacknowledged) is main-owned and stored in userData, outside the data folder. It is
 shown only while the folder still holds that package. The publisher name is
 stripped of control and bidi characters before it goes into the dialog.
 

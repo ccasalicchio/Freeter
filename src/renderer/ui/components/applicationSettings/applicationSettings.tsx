@@ -75,6 +75,8 @@ export function createApplicationSettingsComponent({
     const [npmVersion, setNpmVersion] = useState('');
     const [npmBusy, setNpmBusy] = useState(false);
     const [npmStatus, setNpmStatus] = useState<{ ok: boolean; message: string } | null>(null);
+    // per npm plugin: the exact version to update to ('' = latest)
+    const [updateVersions, setUpdateVersions] = useState<Record<string, string>>({});
     const runNpm = async (action: () => Promise<{ ok: boolean; message: string }>, busyText: string) => {
       setNpmBusy(true);
       setNpmStatus({ ok: true, message: busyText });
@@ -504,8 +506,24 @@ export function createApplicationSettingsComponent({
                     ? 'Web access: none'
                     : `Web access: ${m.httpAllowedOrigins.join(', ')}`}</div>}
                   {p.npm && <div>{`From npm: ${p.npm.name} ${p.npm.version}, published by ${p.npm.publisher || 'unknown'}`}</div>}
+                  {p.npm?.previousPublisher !== undefined && p.npm.previousPublisher !== p.npm.publisher && <div className={styles['plugins-error']} data-testid='plugin-publisher-changed'>
+                    {`⚠ Publisher changed from ${p.npm.previousPublisher || 'unknown'} to ${p.npm.publisher || 'unknown'} — this can mean the package was taken over.`}
+                  </div>}
                   {p.npm && m && <div className={styles['plugins-item-actions']}>
-                    <button disabled={npmBusy} aria-label={`Update plugin ${label}`} onClick={() => void runNpm(() => onUpdateNpmPlugin(m.typeId), `Updating ${p.npm?.name}…`)}>Update</button>
+                    <input
+                      type='text'
+                      aria-label={`Update version for ${label}`}
+                      placeholder='latest'
+                      spellCheck={false}
+                      size={10}
+                      value={updateVersions[m.typeId] ?? ''}
+                      onChange={e => setUpdateVersions({ ...updateVersions, [m.typeId]: e.target.value })}
+                    />
+                    <button
+                      disabled={npmBusy}
+                      aria-label={`Update plugin ${label}`}
+                      onClick={() => void runNpm(() => onUpdateNpmPlugin(m.typeId, updateVersions[m.typeId] ?? ''), `Updating ${p.npm?.name}…`)}
+                    >Update</button>
                     <button disabled={npmBusy} aria-label={`Uninstall plugin ${label}`} onClick={() => void runNpm(() => onUninstallNpmPlugin(m.typeId), `Uninstalling ${p.npm?.name}…`)}>Uninstall</button>
                   </div>}
                   {p.error && <div className={styles['plugins-error']}>{p.error}</div>}
