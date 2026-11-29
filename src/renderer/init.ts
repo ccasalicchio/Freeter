@@ -181,6 +181,7 @@ import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { createRefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlugins';
 import { createSetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
 import { createOpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
+import { createInstallPluginFromNpmUseCase, createUninstallNpmPluginUseCase, createUpdateNpmPluginUseCase } from '@/application/useCases/plugins/npmPlugins';
 import { createPluginWidgetType } from '@/ui/components/pluginHost/pluginWidgetType';
 
 function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRenderer {
@@ -550,9 +551,16 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
 
   // widget plugins: discovery and consent live in main; plugin code only runs in sandboxed frames
   const pluginProvider = createPluginProvider();
-  const refreshPluginsUseCase = createRefreshPluginsUseCase({ ...deps, pluginProvider, createPluginWidgetType });
+  const refreshPluginsUseCase = createRefreshPluginsUseCase({
+    ...deps,
+    pluginProvider,
+    createPluginWidgetType: info => createPluginWidgetType(info, { httpRequest: (typeId, req) => pluginProvider.httpRequest(typeId, req) }),
+  });
   const setPluginEnabledUseCase = createSetPluginEnabledUseCase({ pluginProvider, refreshPluginsUseCase });
   const openPluginsFolderUseCase = createOpenPluginsFolderUseCase({ pluginProvider, shellProvider });
+  const installPluginFromNpmUseCase = createInstallPluginFromNpmUseCase({ pluginProvider, refreshPluginsUseCase });
+  const updateNpmPluginUseCase = createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
+  const uninstallNpmPluginUseCase = createUninstallNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
 
   return {
     initWindowUseCase,
@@ -680,6 +688,9 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     refreshPluginsUseCase,
     setPluginEnabledUseCase,
     openPluginsFolderUseCase,
+    installPluginFromNpmUseCase,
+    updateNpmPluginUseCase,
+    uninstallNpmPluginUseCase,
   }
 }
 

@@ -48,7 +48,7 @@ const PaletteItemComponent = (props: PaletteItemProps) => {
       onContextMenu={onContextMenuHandler}
     >
       <SvgIcon svg={icon} className={styles['palette-item-icon']}></SvgIcon>
-      <span className={styles['palette-item-name']}>{name}</span>
+      <span className={styles['palette-item-name']} title={name}>{name}</span>
       {moreInfo && <MoreInfo info={moreInfo}/>}
     </li>
   )

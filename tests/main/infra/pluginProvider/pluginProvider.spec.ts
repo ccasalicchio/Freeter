@@ -154,6 +154,33 @@ describe('PluginProvider', () => {
     expect((await provider.list())[0].status).toBe('changed');
   })
 
+  it('should cover the http allowed origins by the approval hash: changing them needs re-approval', async () => {
+    const id = 'com.example.net';
+    const d = writePlugin('net', { ...validPkg(id), freeterWidget: { typeId: id, name: 'W', http: { allowedOrigins: ['https://api.example.com'] } } });
+    expect(await provider.getApprovedHttpOrigins(id)).toBeUndefined();
+    await provider.setEnabled(id, true, allow);
+    expect(await provider.getApprovedHttpOrigins(id)).toEqual(['https://api.example.com']);
+    const before = (await provider.list())[0].hash;
+    const pkg = JSON.parse(readFileSync(join(d, 'package.json'), 'utf8'));
+    pkg.freeterWidget.http.allowedOrigins.push('https://evil.example.com');
+    writeFileSync(join(d, 'package.json'), JSON.stringify(pkg));
+    const [p] = await provider.list();
+    expect(p.hash).not.toBe(before);
+    expect(p.status).toBe('changed');
+    // the broker gets nothing until the user approves the new origins
+    expect(await provider.getApprovedHttpOrigins(id)).toBeUndefined();
+    await provider.setEnabled(id, true, allow);
+    expect(await provider.getApprovedHttpOrigins(id)).toEqual(['https://api.example.com', 'https://evil.example.com']);
+  })
+
+  it('should refuse loopback http origins unless created with the e2e origin policy', async () => {
+    const id = 'com.example.lo';
+    writePlugin('lo', { ...validPkg(id), freeterWidget: { typeId: id, name: 'W', http: { allowedOrigins: ['http://127.0.0.1:4000'] } } });
+    expect((await provider.list())[0].status).toBe('invalid');
+    const e2eProvider = createPluginProvider({ pluginsDir, approvalsFilePath, originPolicy: { allowLoopbackHttp: true } });
+    expect((await e2eProvider.list())[0].status).toBe('disabled');
+  })
+
   it('should treat a plugin moved to another directory as changed', async () => {
     cpSync(counterExample, join(pluginsDir, 'counter'), { recursive: true });
     await provider.setEnabled(counterId, true, allow);

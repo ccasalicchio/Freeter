@@ -1,0 +1,23 @@
+{
+  "name": "freeter-plugin-http-status",
+  "version": "1.0.0",
+  "description": "Sample Freeter plugin: fetches a URL through Freeter's http broker and shows the reply, in the app's theme.",
+  "main": "index.js",
+  "license": "GPL-3.0-or-later",
+  "files": ["index.js"],
+  "freeterPlugin": true,
+  "freeterWidget": {
+    "typeId": "io.freeter.example.http-status",
+    "name": "HTTP Status (Sample Plugin)",
+    "description": "Shows the reply of a URL on an allowed origin.",
+    "minW": 2,
+    "minH": 2,
+    "http": {
+      "allowedOrigins": ["https://api.github.com"]
+    },
+    "settings": [
+      { "key": "url", "label": "URL", "type": "string", "default": "https://api.github.com/zen" },
+      { "key": "refreshMinutes", "label": "Refresh every (minutes, 0 = never)", "type": "number", "default": 0 }
+    ]
+  }
+}

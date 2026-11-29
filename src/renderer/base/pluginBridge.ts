@@ -4,6 +4,7 @@
  */
 
 import { PluginSettingDecl } from '@common/base/plugin';
+import { PluginHttpRequest, PluginHttpResponse } from '@common/base/pluginHttp';
 
 /*
  * The host side of the plugin API. A plugin frame talks to its widget host over
@@ -24,12 +25,14 @@ export const pluginBridgeLimits = {
   maxValueDepth: 16,
   /** max requests per rolling second */
   maxRequestsPerSecond: 100,
+  /** max http.request calls per rolling second (main also limits per plugin, per minute) */
+  maxHttpRequestsPerSecond: 10,
 } as const;
 
 /** Storage keys map 1:1 to file names in the widget's data dir (see fileDataStorage), so only this charset is allowed. */
 export const rePluginStorageKey = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type PluginBridgeMethod = 'settings.get' | 'storage.get' | 'storage.set' | 'storage.remove' | 'storage.keys';
+export type PluginBridgeMethod = 'settings.get' | 'storage.get' | 'storage.set' | 'storage.remove' | 'storage.keys' | 'http.request';
 
 const methodParams: Record<PluginBridgeMethod, readonly string[]> = {
   'settings.get': [],
@@ -37,6 +40,8 @@ const methodParams: Record<PluginBridgeMethod, readonly string[]> = {
   'storage.set': ['key', 'value'],
   'storage.remove': ['key'],
   'storage.keys': [],
+  // validated in full by main (allowed origins, methods, headers, limits)
+  'http.request': ['url', 'method', 'headers', 'body', 'timeoutMs', 'responseType'],
 };
 
 export interface PluginBridgeRequest {
@@ -62,6 +67,11 @@ export interface PluginBridgeDeps {
   storage: PluginBridgeStorage;
   /** the widget's current (sanitized) plugin settings */
   getSettings: () => Record<string, unknown>;
+  /**
+   * The brokered http request of this widget's plugin (main performs it, only
+   * to the plugin's approved origins); rejects with the reason it was refused.
+   */
+  httpRequest?: (request: PluginHttpRequest) => Promise<PluginHttpResponse>;
   now?: () => number;
 }
 
@@ -126,24 +136,35 @@ export interface PluginBridge {
   handleMessage: (data: unknown) => Promise<PluginBridgeResponse | undefined>;
 }
 
-export function createPluginBridge({ storage, getSettings, now = () => Date.now() }: PluginBridgeDeps): PluginBridge {
+export function createPluginBridge({ storage, getSettings, httpRequest, now = () => Date.now() }: PluginBridgeDeps): PluginBridge {
   const recent: number[] = [];
+  const recentHttp: number[] = [];
 
-  function rateLimited(): boolean {
+  function limited(list: number[], max: number): boolean {
     const t = now();
-    while (recent.length > 0 && t - recent[0] >= 1000) {
-      recent.shift();
+    while (list.length > 0 && t - list[0] >= 1000) {
+      list.shift();
     }
-    if (recent.length >= pluginBridgeLimits.maxRequestsPerSecond) {
+    if (list.length >= max) {
       return true;
     }
-    recent.push(t);
+    list.push(t);
     return false;
   }
+  const rateLimited = () => limited(recent, pluginBridgeLimits.maxRequestsPerSecond);
 
   async function run(method: PluginBridgeMethod, params: Record<string, unknown>): Promise<unknown> {
     if (method === 'settings.get') {
       return getSettings();
+    }
+    if (method === 'http.request') {
+      if (!httpRequest) {
+        throw new Error('http is not available');
+      }
+      if (limited(recentHttp, pluginBridgeLimits.maxHttpRequestsPerSecond)) {
+        throw new Error('too many http requests');
+      }
+      return httpRequest(params as unknown as PluginHttpRequest);
     }
     if (method === 'storage.keys') {
       return (await storage.getKeys()).filter(k => rePluginStorageKey.test(k));

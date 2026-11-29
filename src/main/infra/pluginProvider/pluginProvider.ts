@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { PluginInfo, PluginManifest } from '@common/base/plugin';
 import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { buildPluginFrame, PluginFrame } from '@/infra/pluginProvider/pluginFrame';
+import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
+import { readInstallRecords, writeInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
 
 /** max size of a plugin's main bundle */
 export const maxPluginMainBytes = 2 * 1024 * 1024;
@@ -44,6 +46,11 @@ export interface PluginProvider {
    * on every call: undefined unless it is enabled and unchanged since approval.
    */
   getFrame: (typeId: string) => Promise<PluginFrame | undefined>;
+  /**
+   * The http allowed origins of an enabled plugin, re-read from its manifest as
+   * approved (hash unchanged). undefined unless it is enabled.
+   */
+  getApprovedHttpOrigins: (typeId: string) => Promise<string[] | undefined>;
 }
 
 interface ScannedPlugin {
@@ -63,8 +70,12 @@ function isInside(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
+export function createPluginProvider({ pluginsDir, approvalsFilePath, installsFilePath, originPolicy = {} }: {
   pluginsDir: string;
+  /** npm install records (see pluginInstallRecords); none when omitted */
+  installsFilePath?: string;
+  /** e2e mode only: see PluginOriginPolicy */
+  originPolicy?: PluginOriginPolicy;
   /** main-owned consent store; kept outside the data dir so profile imports, backups and MCP state writes never carry approvals */
   approvalsFilePath: string;
 }): PluginProvider {
@@ -111,7 +122,7 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
     } catch {
       return invalid('no package.json');
     }
-    const res = parsePluginManifest(pkgText);
+    const res = parsePluginManifest(pkgText, originPolicy);
     if (!res.ok) {
       return invalid(res.error);
     }
@@ -165,7 +176,13 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
       }
     }
     const approvals = await readApprovals();
-    return scanned.map(s => {
+    const installs = installsFilePath ? (await readInstallRecords(installsFilePath)).installs : {};
+    const withNpm = scanned.map(s => {
+      const rec = Object.prototype.hasOwnProperty.call(installs, s.info.dir) ? installs[s.info.dir] : undefined;
+      // only while the folder still holds that package (a hand-replaced folder loses its npm label)
+      return rec && s.info.manifest?.name === rec.name ? { ...s, info: { ...s.info, npm: rec } } : s;
+    });
+    return withNpm.map(s => {
       const { info } = s;
       const id = info.manifest?.typeId;
       if (id && (byId.get(id) ?? 0) > 1) {
@@ -201,6 +218,14 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
         if (await confirm({ ...info, manifest })) {
           approvals.approved[typeId] = { hash: info.hash as string, dir: info.dir, version: manifest.version };
           await writeApprovals(approvals);
+          // the user approved the code of the new publisher: the change is acknowledged
+          if (installsFilePath && info.npm?.previousPublisher !== undefined) {
+            const recs = await readInstallRecords(installsFilePath);
+            if (recs.installs[info.dir]) {
+              delete recs.installs[info.dir].previousPublisher;
+              await writeInstallRecords(installsFilePath, recs);
+            }
+          }
         }
       }
       return (await scan()).map(s => s.info);
@@ -211,6 +236,13 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
         return undefined;
       }
       return buildPluginFrame(s.mainCode, s.info.manifest.widgetName);
+    },
+    getApprovedHttpOrigins: async (typeId) => {
+      const s = (await scan()).find(p => p.info.manifest?.typeId === typeId);
+      if (!s || s.info.status !== 'enabled' || !s.info.manifest) {
+        return undefined;
+      }
+      return [...s.info.manifest.httpAllowedOrigins];
     },
   };
 }

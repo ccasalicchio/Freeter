@@ -49,6 +49,9 @@ export function createApplicationSettingsComponent({
       appConfig,
       appVersion,
       plugins,
+      onInstallPluginFromNpm,
+      onUpdateNpmPlugin,
+      onUninstallNpmPlugin,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,
@@ -65,6 +68,23 @@ export function createApplicationSettingsComponent({
       inactiveAfterOptions,
       activateOnProjectSwitchOptions
     } = useApplicationSettingsViewModel();
+
+    // Install from npm: a small inline form (native dialogs have no text input)
+    const [npmFormOpen, setNpmFormOpen] = useState(false);
+    const [npmName, setNpmName] = useState('');
+    const [npmVersion, setNpmVersion] = useState('');
+    const [npmBusy, setNpmBusy] = useState(false);
+    const [npmStatus, setNpmStatus] = useState<{ ok: boolean; message: string } | null>(null);
+    // per npm plugin: the exact version to update to ('' = latest)
+    const [updateVersions, setUpdateVersions] = useState<Record<string, string>>({});
+    const runNpm = async (action: () => Promise<{ ok: boolean; message: string }>, busyText: string) => {
+      setNpmBusy(true);
+      setNpmStatus({ ok: true, message: busyText });
+      const res = await action();
+      setNpmBusy(false);
+      setNpmStatus(res.message ? res : null);
+      return res;
+    };
 
     if (!appConfig) {
       return null;
@@ -453,12 +473,36 @@ export function createApplicationSettingsComponent({
             moreInfo='A plugin is a folder with a package.json (freeterPlugin: true) in the plugins folder. Plugins are disabled until you enable them here. Enabling or disabling a plugin applies at once.'
           >
             <p className={styles['plugins-warning']}>
-              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can read its own widget settings and store data for its own widgets, but can\'t access files, programs, other widgets or saved secrets, and can\'t make web requests. The sandbox can\'t rule out every way of sending data out (such as WebRTC), so only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
+              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can read its own widget settings and store data for its own widgets, but can\'t access files, programs, other widgets or saved secrets. It can make web requests only to the sites listed for it below (Freeter sends them, without your cookies or saved secrets). The sandbox can\'t rule out every way of sending data out (such as WebRTC), so only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
             </p>
             <div className={styles['plugins-actions']}>
               <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>
               <button onClick={onReloadPluginsClick}>Reload Plugins</button>
+              <button onClick={() => setNpmFormOpen(!npmFormOpen)} aria-expanded={npmFormOpen}>Install from npm…</button>
             </div>
+            {npmFormOpen && <form
+              className={styles['plugins-npm-form']}
+              aria-label='Install from npm'
+              onSubmit={e => {
+                e.preventDefault();
+                if (npmName.trim() && !npmBusy) {
+                  void runNpm(() => onInstallPluginFromNpm(npmName, npmVersion), `Installing ${npmName.trim()}…`).then(res => {
+                    if (res.ok) {
+                      setNpmName('');
+                      setNpmVersion('');
+                    }
+                  });
+                }
+              }}
+            >
+              <label>{'npm package'}<input type='text' value={npmName} placeholder='freeter-plugin-example' spellCheck={false} onChange={e => setNpmName(e.target.value)} /></label>
+              <label>{'Version (optional)'}<input type='text' value={npmVersion} placeholder='latest' spellCheck={false} onChange={e => setNpmVersion(e.target.value)} /></label>
+              <button type='submit' disabled={npmBusy || !npmName.trim()}>Install</button>
+            </form>}
+            {npmFormOpen && <p className={styles['plugins-warning']}>
+              {'Freeter downloads the package from the npm registry, checks it against the registry\'s sha512, and installs only its package.json and its one bundle: no install scripts, no dependencies. npm packages are trust-on-install, so check the package and its publisher. The plugin is installed disabled.'}
+            </p>}
+            {npmStatus && <p role='status' className={clsx(!npmStatus.ok && styles['plugins-error'])} data-testid='plugin-npm-status'>{npmStatus.message}</p>}
           </SettingBlock>
           {plugins.length === 0
             ? <p>{'No plugins found. Copy a plugin folder into the plugins folder, then click Reload Plugins.'}</p>
@@ -474,6 +518,30 @@ export function createApplicationSettingsComponent({
                   </div>
                   {m && (m.widgetDescription || m.description) && <div>{m.widgetDescription || m.description}</div>}
                   <div className={styles['plugins-path']}>{p.path}</div>
+                  {m && <div data-testid='plugin-web-access'>{m.httpAllowedOrigins.length === 0
+                    ? 'Web access: none'
+                    : `Web access: ${m.httpAllowedOrigins.join(', ')}`}</div>}
+                  {p.npm && <div>{`From npm: ${p.npm.name} ${p.npm.version}, published by ${p.npm.publisher || 'unknown'}`}</div>}
+                  {p.npm?.previousPublisher !== undefined && p.npm.previousPublisher !== p.npm.publisher && <div className={styles['plugins-error']} data-testid='plugin-publisher-changed'>
+                    {`⚠ Publisher changed from ${p.npm.previousPublisher || 'unknown'} to ${p.npm.publisher || 'unknown'} — this can mean the package was taken over.`}
+                  </div>}
+                  {p.npm && m && <div className={styles['plugins-item-actions']}>
+                    <input
+                      type='text'
+                      aria-label={`Update version for ${label}`}
+                      placeholder='latest'
+                      spellCheck={false}
+                      size={10}
+                      value={updateVersions[m.typeId] ?? ''}
+                      onChange={e => setUpdateVersions({ ...updateVersions, [m.typeId]: e.target.value })}
+                    />
+                    <button
+                      disabled={npmBusy}
+                      aria-label={`Update plugin ${label}`}
+                      onClick={() => void runNpm(() => onUpdateNpmPlugin(m.typeId, updateVersions[m.typeId] ?? ''), `Updating ${p.npm?.name}…`)}
+                    >Update</button>
+                    <button disabled={npmBusy} aria-label={`Uninstall plugin ${label}`} onClick={() => void runNpm(() => onUninstallNpmPlugin(m.typeId), `Uninstalling ${p.npm?.name}…`)}>Uninstall</button>
+                  </div>}
                   {p.error && <div className={styles['plugins-error']}>{p.error}</div>}
                   {m && p.status !== 'invalid' && <label>
                     <input

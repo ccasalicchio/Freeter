@@ -28,6 +28,36 @@ sandbox with a very small API.
 Enabling or disabling a plugin takes effect immediately, without restarting and
 without pressing OK.
 
+**Installing from npm.** In **Settings → Plugins**, click **Install from npm…**, enter
+the package name (for example `freeter-plugin-clock` or `@acme/freeter-clock`) and,
+optionally, an exact version. Leave the version empty to get the latest. Freeter
+downloads the package from the npm registry and installs it into the plugins folder
+**disabled**. Enable it as above. The consent warning also shows the npm package,
+version and publisher. npm packages are *trust-on-install*: Freeter checks that
+the download is exactly what the registry lists, not who wrote it. So check the
+package page and the publisher before you enable it. Plugins installed this way get
+two buttons:
+
+- **Update** downloads the latest version, or the exact version you type in the
+  box next to it (it may be above "latest", such as a beta). Its code is new, so
+  the plugin is *Changed since approval* until you enable it again. Update never
+  goes to a lower version (semver order, so `1.0.0-beta` is lower than `1.0.0`). If
+  the registry's latest is older than what you have, it refuses and names both
+  versions. A version the registry now lists with different contents than you
+  installed is refused too.
+- **Publisher change.** If the new version was published by a different npm user
+  than the version you last approved, the plugin shows "⚠ Publisher changed from
+  X to Y — this can mean the package was taken over". The consent warning then
+  leads with that line, its buttons are **Enable Anyway** / **Cancel**, and Cancel
+  is the default. The warning stays until you approve the new code, even across
+  further updates.
+- **Uninstall** asks first, then deletes the plugin folder, its approval and its
+  install record. Its widgets keep their settings and data and show "Unknown widget
+  type" until you install it again.
+
+Plugins you copied in by hand have no Update or Uninstall buttons. Manage their
+folders yourself.
+
 **Statuses.**
 
 - *Disabled*: the default for every plugin. Its code never runs.
@@ -42,16 +72,27 @@ a notice instead of running. If you delete a plugin folder, its widgets show
 "Unknown widget type" until you put the folder back.
 
 **What a plugin can do.** It can draw inside its own widget, read the settings you
-gave that widget, and store data for that widget. It has no access to files,
-programs, the terminal, the clipboard, other widgets, saved secrets, the MCP
-server, or the rest of the Freeter window. It can't make web requests (fetch, XHR,
-WebSocket) or load remote content. The sandbox can't rule out every way of sending
-out what the plugin can see, which is only its own settings and data. WebRTC is the
-known example. So only enable plugins from authors you trust.
+gave that widget, store data for that widget, and follow the app's theme. It has no
+access to files, programs, the terminal, the clipboard, other widgets, saved
+secrets, the MCP server, or the rest of the Freeter window. It can't load remote
+content or open connections itself (fetch, XHR, WebSocket).
+
+**Web access.** A plugin can ask Freeter to send web requests for it, but only to the
+sites (origins) its manifest lists, such as `https://api.example.com`. Settings →
+Plugins shows them as *Web access*, and the consent warning lists them. Anything the
+plugin can see (its widget settings and data) can be sent to those sites. Freeter
+sends no cookies, logins or saved secrets with these requests. The sites are part of
+the approved fingerprint, so a plugin that changes its list is disabled until you
+approve it again. Each request is written to the app log (plugin, method, site and
+status; never the address path or the data).
+
+The sandbox can't rule out every way of sending out what the plugin can see. So
+only enable plugins from authors you trust.
 
 Your consent (the list of enabled plugins and their code hashes) is stored in
 `plugin-approvals.json` in the Freeter 3 user folder, for example
-`%APPDATA%\freeter3\plugin-approvals.json`. That file is outside `freeter-data`, so
+`%APPDATA%\freeter3\plugin-approvals.json`. Where npm-installed plugins came from is
+kept next to it, in `plugin-installs.json`. That file is outside `freeter-data`, so
 profile exports, imports, backups and AI (MCP) edits never carry approvals. AI
 clients can't create plugin widgets.
 
@@ -74,6 +115,9 @@ types). Its README lists the manifest fields.
     "description": "What it does",
     "minW": 2,
     "minH": 2,
+    "http": {
+      "allowedOrigins": ["https://api.example.com"]
+    },
     "settings": [
       { "key": "label", "label": "Label", "type": "string", "default": "Hello" }
     ]
@@ -91,6 +135,12 @@ The manifest is validated strictly:
 - `main` must be a relative `.js` path inside the folder, at most 2 MB. Symlinks
   that resolve outside the folder are refused.
 - Settings must be `string`, `number` or `boolean`, at most 20 of them.
+- `http.allowedOrigins` is optional (default: no web access), at most 10 entries.
+  Each must be an exact, canonical `https` origin: lowercase, punycode for
+  international names, no path, no trailing slash, no `:443`, no user info and no
+  wildcards. `https://*.example.com` is refused: a wildcard would let any subdomain,
+  including user-content hosts, receive the data, and the user approves exactly what
+  they read.
 
 Freeter renders the settings editor itself.
 
@@ -110,6 +160,34 @@ const count = await api.storage.get('count');         // null if unset
 await api.storage.remove('count');
 const keys = await api.storage.keys();
 ```
+
+Web requests and theme:
+
+```js
+// only to an origin listed in freeterWidget.http.allowedOrigins
+const res = await api.http.request({
+  url: 'https://api.example.com/v1/items',
+  method: 'POST',                         // GET (default), HEAD, POST, PUT, PATCH, DELETE
+  headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+  body: JSON.stringify({ q: 1 }),
+  timeoutMs: 10000,                       // default 15000, max 30000
+  responseType: 'text',                   // or 'base64' (bodyBase64), e.g. for a data: image
+});
+res.status; res.headers['content-type']; res.body; res.url; // HTTP errors resolve; refusals reject
+
+api.onThemeChange(theme => { /* theme.vars, theme.colorScheme, ... */ }); // also fires on connect
+api.getTheme();                                                           // null until connected
+```
+
+The SDK also applies the theme to the frame's `<html>`, so plain CSS can use it:
+`var(--freeter-background)`, `--freeter-component-background`,
+`--freeter-component-border`, `--freeter-text`, `--freeter-accent`,
+`--freeter-input-background`, `--freeter-input-color`, `--freeter-input-border`,
+`--freeter-button-background`, `--freeter-button-color`,
+`--freeter-button-hover-background`, `--freeter-font-family`, `--freeter-font-size`
+and `--freeter-color-scheme`, plus the `color-scheme` property. The frame's default
+text colour and font already use them. The values are read-only copies: the app's
+own web fonts can't load in the frame, so the font list ends with system fonts.
 
 Storage limits:
 
@@ -137,7 +215,8 @@ Storage limits:
   - `script-src` allows only the hashes of the SDK client and your bundle, so no
     `eval` and no other scripts
   - `connect-src`, `frame-src`, `worker-src`, `object-src`, `form-action` and
-    `base-uri` are all `'none'`
+    `base-uri` are all `'none'` (web requests go through the broker below, never
+    from the frame)
   - images, fonts and media only from `data:` and `blob:`
   - inline styles allowed
 - **Navigation.** The app page's CSP has `frame-src 'self' freeter-plugin:`, so a
@@ -151,15 +230,177 @@ Storage limits:
   is created for one widget, so a request can't name a widget. Requests carrying
   undeclared parameters (such as a `widgetId`) or unknown methods are refused.
   Requests must also pass the size and rate limits above.
-- **WebRTC.** CSP doesn't govern WebRTC, so the SDK client removes the
-  `RTCPeerConnection` constructors before your code runs. Frames a plugin nests
-  get their own opaque origin, so the plugin can't reach their globals. This is
-  still best effort: assume a determined plugin could send out what it can see,
-  which is only its own settings and data. DNS prefetch hints are a similar
-  low-bandwidth residual.
+- **HTTP broker.** `http.request` goes plugin port → widget host (app page) → IPC
+  `plugins-http-request` → main (`pluginHttp.ts`). The host adds the plugin's
+  `typeId` (the plugin can't name one: undeclared parameters are refused). Main
+  never takes the allowed origins from the renderer. It re-reads them from the
+  manifest of the plugin as approved (enabled, hash unchanged) on every request.
+  Main then:
+  - accepts only `https:` URLs without user info whose origin is exactly in the
+    list. `https://api.example.com:443` is the same origin as
+    `https://api.example.com`; `:8443`, `http://`, `api.example.com.evil.com` and
+    `api.example.com@evil.com` are not.
+  - performs the request with the main-process http helper (`performHttpRequest`,
+    Node's `fetch`). Node's `fetch` has no cookie jar and shares nothing with
+    Electron sessions, so no cookies or logins of the app or of webpage widgets
+    ride along. The broker adds no headers. It sends exactly the plugin's own
+    headers, minus refused ones: `host`, `content-length`, `connection`,
+    `transfer-encoding`, `te`, `trailer`, `upgrade`, `keep-alive`, `expect`,
+    `via`, `proxy-*` and `sec-*`. No `safeStorage` secret is ever involved.
+  - follows redirects manually, at most 5. Each hop must again be an allowed
+    https origin, otherwise the request fails ("redirect to a non-allowed origin
+    refused"). On a cross-origin hop it drops the plugin's `authorization`,
+    `cookie` and `proxy-authorization` headers, as browsers do. A 303, or a POST
+    answered with 301/302, becomes a GET without a body.
+  - limits: GET, HEAD, POST, PUT, PATCH and DELETE only; request body 60 KB;
+    response 1 MB, read as a stream and aborted once over; 15 s default timeout,
+    30 s max, for the whole redirect chain; 60 requests per minute and 4 in flight
+    per plugin, across all its widgets. On top of that the bridge allows 10
+    `http.request` calls per second per widget.
+  - never returns `set-cookie` to the plugin.
+  - logs `plugin http <typeId> <METHOD> <origin> -> <status>`, or the reason for a
+    refusal. Paths, queries and bodies are never logged, because they can carry
+    secrets.
+
+  DNS rebinding can't turn an allowed origin into a LAN address: the request is
+  https, and the TLS certificate must match the allowed host name.
+- **Theme.** The host reads the app's computed `--freeter-*` theme properties
+  (including Theme Editor overrides) and sends an allow-listed, sanitised subset
+  over the port on connect and when they change: a `MutationObserver` watches the
+  app's `<html>` style. Values with `;`, braces, `url(` or `@import` are dropped. The
+  SDK sets them with `style.setProperty` (CSSOM, which CSP doesn't restrict).
+- **WebRTC.** CSP doesn't govern WebRTC. The CSP3 draft defines a `webrtc`
+  directive, but Chromium doesn't implement it: it logs "Unrecognized
+  Content-Security-Policy directive". The evidence is third-party bug trackers
+  and references, not a Chromium statement: Mozilla bug 1783489, WebKit bug
+  255651 and centralcsp.com's `webrtc` page. No Permissions-Policy feature that
+  disables `RTCPeerConnection` was found as of writing. Freeter layers three
+  measures:
+  1. The SDK client removes every `RTC*` global (`RTCPeerConnection`,
+     `RTCDataChannel`, `RTCRtpSender`, …) before plugin code runs.
+  2. *SDK-realm guard.* The CSP allows the hash of the plugin's bundle, so a plugin
+     can re-run its own bundle in a nested `srcdoc` frame, which inherits the CSP
+     and the sandbox. There the native `RTCPeerConnection` is back: the e2e suite
+     showed this before the fix. The `will-frame-navigate` guard doesn't see
+     `about:srcdoc`. So Freeter now prefixes the bundle, inside the same hashed
+     script, with a statement that throws unless the SDK client already ran in
+     that realm (`RTCPeerConnection` undefined, `freeterPlugin.version === 1`).
+     Wherever plugin code runs, WebRTC is gone. Other realms are closed already:
+     `about:blank` children are cross-origin to the plugin, `blob:`/`data:` frames
+     are blocked by `frame-src 'none'`, workers by `worker-src 'none'`, popups by
+     the sandbox, and `javascript:` URLs by `script-src`.
+  3. *IP handling policy.* Every app window sets
+     `webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')`
+     ([Electron webContents docs](https://www.electronjs.org/docs/latest/api/web-contents)).
+     It is a renderer preference of the WebContents, and the e2e suite shows it
+     covers the out-of-process plugin frames. In a nested plugin realm where the
+     test drives the native API, 0 ICE candidates are gathered, against 1 when the
+     test switches the policy back to `default`. This blocks UDP (STUN, host
+     candidates, UDP TURN) and local-IP exposure. Electron's docs say that under
+     this policy WebRTC "should only use TCP to contact peers or servers unless the
+     proxy server supports UDP". So TURN over TCP/TLS to a server is presumably
+     still possible. That comes from the docs and hasn't been tested, which would
+     need a TURN server. That is why this is defence in depth, not a block.
+     Webpage widgets are `<webview>`s with their own WebContents and keep the
+     default.
+
+  Remaining: if a future Chromium exposes WebRTC through a global the client
+  doesn't know, layer 1 misses it until the client is updated. Layer 3 still
+  stops UDP, and TCP TURN would still work. DNS prefetch hints are a small
+  low-bandwidth residual. So assume a determined plugin could send out what it
+  can see, which is only its own settings and data, and it can already send those
+  to its approved origins anyway.
 - **Process.** Chromium isolates sandboxed iframes, so the plugin frame runs in a
   different OS process from the app page that holds the IPC bridge. The e2e suite
   asserts this.
+
+### Install from npm (how it's secured)
+
+The main process (`pluginInstaller.ts`, `npmRegistry.ts`, `tarReader.ts`) does it all,
+in this order:
+
+1. **Metadata.** `GET https://registry.npmjs.org/<name>` (a scoped name is requested
+   as `@scope%2fname`). The name must follow npm's rules and the version must be
+   exact semver; empty means `dist-tags.latest`. The metadata must name the same
+   package, and the chosen version entry must name the same package and version.
+   Responses are size-capped (10 MB), and redirects aren't followed.
+2. **Tarball.** `dist.tarball` must be on the registry's own origin, so the
+   metadata can't point the download elsewhere. `dist.integrity` must hold a
+   `sha512-` hash; a package with only a sha1 `shasum` is refused. The download
+   is capped at 10 MB.
+3. **Integrity before extraction.** The tarball's sha512 is compared, in constant
+   time, with `dist.integrity` before a byte of it is decompressed. A mismatch is
+   refused and logged.
+4. **Decompression** with `zlib.gunzipSync(..., { maxOutputLength })`, against gzip
+   bombs.
+5. **A hand-written ustar reader**, all in memory. It refuses the whole archive if
+   any entry is unsafe:
+   - entry types: symlinks, hardlinks, devices, FIFOs, GNU long names and global
+     PAX headers are refused (PAX `path` is honoured);
+   - paths: absolute paths, drive letters, `..` or `.` segments, backslashes, `:`
+     (NTFS alternate streams), control and Windows-reserved characters, device names
+     (`CON`, `NUL`, `COM1`…), trailing dots or spaces, and paths that collide
+     case-insensitively or as file vs. directory;
+   - structure: header checksums must match, base-256 sizes are refused, every
+     entry must sit under one root directory (`package/`, stripped), at most 1000
+     entries, 5 MB per file and 20 MB in all.
+6. **Validation** with the same manifest rules as any plugin. The package's
+   `package.json` must match the registry's name and version, and `main` must be
+   in the archive (at most 2 MB).
+7. **Only two files are written**: `package.json` and the `main` bundle, created
+   exclusively (`wx`) in a `.staging-<random>` dot directory under the plugins
+   folder (the scan skips dot directories). That directory is then renamed to
+   `<plugins>/<name>`, where `@scope/name` becomes `@scope__name`. An existing
+   folder is never overwritten, and a package whose `typeId` another plugin
+   already uses is refused. Update stages the new version, swaps the folders, and
+   restores the old one if the swap fails. Leftover staging folders are removed at
+   startup.
+8. **No npm lifecycle script runs and no dependency is installed**:
+   `scripts`, `dependencies`, `bin` and every other file in the package are
+   ignored. The plugin is then subject to the normal consent with the code hash.
+
+The install record (package, version, publisher from the version's `_npmUser.name`,
+integrity, and the previously approved publisher while a publisher change is
+unacknowledged) is main-owned and stored in userData, outside the data folder. It is
+shown only while the folder still holds that package. The publisher name is
+stripped of control and bidi characters before it goes into the dialog.
+
+### Publishing a plugin to npm
+
+1. Build your plugin into **one self-contained bundle** (the `main` file). Freeter
+   installs nothing else, so bundle any libraries into it with esbuild, Rollup,
+   etc. Keep it under 2 MB.
+2. In `package.json`, keep `freeterPlugin: true` and the `freeterWidget` block. Add
+   `"files": ["index.js"]` (your bundle) so the package stays small, and the
+   `freeter-plugin` keyword so people can find it. Don't rely on `scripts`
+   (`install`/`postinstall` never run) or `dependencies` (never installed).
+3. Pick a name. Unscoped names work, as do scoped ones (`@you/freeter-clock`). The
+   folder name is derived from it and must fit `A-Z a-z 0-9 _ . @ -` (no `~`),
+   at most 100 characters.
+4. `npm publish` (add `--access public` for a scoped package). npm records the
+   tarball's sha512 in `dist.integrity`, which Freeter verifies. Consider
+   `npm publish --provenance` from CI so users can check where it was built.
+5. Each release needs a new version. Users press **Update** and re-approve your new
+   code. Changing `freeterWidget.typeId` in an update is refused, so keep it stable.
+
+### e2e mode
+
+The e2e suite runs the production build with `FREETER_E2E_USER_DATA` set, which
+moves the whole profile, including the plugin approvals, into a temp dir. Only in
+that mode:
+
+- plugins may also declare and use `http://127.0.0.1:<port>` origins, so the suite
+  can test the broker against a local server;
+- `FREETER_E2E_NPM_REGISTRY` may point "Install from npm" at a stub registry on
+  `http://127.0.0.1:<port>`. Otherwise it is ignored.
+
+Packaged builds honour these env vars too, which is why the allowances are this
+narrow: IPv4 loopback, http, an explicit port. The suite chose loopback http over a
+self-signed https certificate because trusting a test CA would need another
+process-wide override. Test mode can never act on the plugins approved in the
+user's real profile. The manifest parser, broker and installer get the allowances
+as explicit arguments and never read the environment themselves. Without the env
+var, only https origins and `https://registry.npmjs.org` are used.
 
 ### Testing your plugin
 

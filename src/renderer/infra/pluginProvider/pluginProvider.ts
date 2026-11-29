@@ -7,6 +7,10 @@ import {
   IpcPluginsGetDirArgs, ipcPluginsGetDirChannel, IpcPluginsGetDirRes,
   IpcPluginsListArgs, ipcPluginsListChannel, IpcPluginsListRes,
   IpcPluginsSetEnabledArgs, ipcPluginsSetEnabledChannel, IpcPluginsSetEnabledRes,
+  IpcPluginsHttpRequestArgs, ipcPluginsHttpRequestChannel, IpcPluginsHttpRequestRes,
+  IpcPluginsNpmInstallArgs, ipcPluginsNpmInstallChannel, IpcPluginsNpmInstallRes,
+  IpcPluginsNpmUpdateArgs, ipcPluginsNpmUpdateChannel, IpcPluginsNpmUpdateRes,
+  IpcPluginsNpmUninstallArgs, ipcPluginsNpmUninstallChannel, IpcPluginsNpmUninstallRes,
 } from '@common/ipc/channels';
 import { electronIpcRenderer } from '@/infra/mainApi/mainApi';
 import { PluginProvider } from '@/application/interfaces/pluginProvider';
@@ -21,5 +25,21 @@ export function createPluginProvider(): PluginProvider {
     getPluginsDir: () => electronIpcRenderer.invoke<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>(
       ipcPluginsGetDirChannel
     ),
+    httpRequest: (typeId, request) => {
+      const args: IpcPluginsHttpRequestArgs = [typeId, request];
+      return electronIpcRenderer.invoke<IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes>(ipcPluginsHttpRequestChannel, ...args);
+    },
+    npmInstall: (name, version) => {
+      const args: IpcPluginsNpmInstallArgs = [name, version];
+      return electronIpcRenderer.invoke<IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes>(ipcPluginsNpmInstallChannel, ...args);
+    },
+    npmUpdate: (typeId, version) => {
+      const args: IpcPluginsNpmUpdateArgs = [typeId, version];
+      return electronIpcRenderer.invoke<IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes>(ipcPluginsNpmUpdateChannel, ...args);
+    },
+    npmUninstall: typeId => {
+      const args: IpcPluginsNpmUninstallArgs = [typeId];
+      return electronIpcRenderer.invoke<IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes>(ipcPluginsNpmUninstallChannel, ...args);
+    },
   }
 }

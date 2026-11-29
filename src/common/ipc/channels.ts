@@ -14,6 +14,7 @@
 import { MenuItemsIpc } from '@common/base/menu';
 import { ProcessInfo, SystemMetrics } from '@common/base/process';
 import { PluginInfo } from '@common/base/plugin';
+import { PluginHttpRequest, PluginHttpResult } from '@common/base/pluginHttp';
 import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { ExecFileResult } from '@common/base/exec';
@@ -189,6 +190,33 @@ export type IpcPluginsSetEnabledRes = PluginInfo[];
 export const ipcPluginsGetDirChannel = makeIpcChannelName('plugins-get-dir');
 export type IpcPluginsGetDirArgs = [];
 export type IpcPluginsGetDirRes = string;
+
+/**
+ * A plugin's brokered http request, sent by its widget host (the app page),
+ * never by the plugin frame. Main checks the plugin is enabled and re-reads
+ * its approved allowed origins itself (see pluginHttp).
+ */
+export const ipcPluginsHttpRequestChannel = makeIpcChannelName('plugins-http-request');
+export type IpcPluginsHttpRequestArgs = [typeId: string, request: PluginHttpRequest];
+export type IpcPluginsHttpRequestRes = PluginHttpResult;
+
+/** Result of an npm install/update/uninstall: the new plugin list and a status message, or why it failed. */
+export type IpcPluginsNpmRes = { ok: true; list: PluginInfo[]; message: string } | { ok: false; error: string };
+
+/** Installs a plugin from npm (disabled; consent applies when it is enabled). */
+export const ipcPluginsNpmInstallChannel = makeIpcChannelName('plugins-npm-install');
+export type IpcPluginsNpmInstallArgs = [name: string, version: string];
+export type IpcPluginsNpmInstallRes = IpcPluginsNpmRes;
+
+/** Re-downloads an npm-installed plugin: the latest, or an exact newer version ('' = latest). Never downgrades; needs re-approval. */
+export const ipcPluginsNpmUpdateChannel = makeIpcChannelName('plugins-npm-update');
+export type IpcPluginsNpmUpdateArgs = [typeId: string, version: string];
+export type IpcPluginsNpmUpdateRes = IpcPluginsNpmRes;
+
+/** Deletes an npm-installed plugin's folder and approval (main asks the user first). */
+export const ipcPluginsNpmUninstallChannel = makeIpcChannelName('plugins-npm-uninstall');
+export type IpcPluginsNpmUninstallArgs = [typeId: string];
+export type IpcPluginsNpmUninstallRes = IpcPluginsNpmRes;
 
 export const ipcExportProfileChannel = makeIpcChannelName('export-profile');
 export type IpcExportProfileArgs = [];

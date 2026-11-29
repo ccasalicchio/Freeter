@@ -104,6 +104,24 @@ describe('<Palette />', () => {
     expect(within(palAdd).queryAllByRole('listitem').length).toBe(4);
   });
 
+  it('should give each item name a tooltip with the full name (long names are truncated with an ellipsis)', async () => {
+    const longName = 'A Very Long Widget Type Name From Some Plugin';
+    await setup(fixtureAppState({
+      entities: {
+        widgetTypes: {
+          ...fixtureWidgetTypeAInColl({ id: 'WT-A', name: longName }),
+        }
+      },
+      ui: {
+        palette: fixturePalette({
+          widgetTypeIds: ['WT-A']
+        })
+      }
+    }))
+    const palAdd = screen.getByTestId('palette-add');
+    expect(within(palAdd).getByText(longName)).toHaveAttribute('title', longName);
+  });
+
   it('should display "No widgets to paste" instead of the "Paste Widget" list, when there are no copied widgets', async () => {
     const widgetTypeA = fixtureWidgetTypeA();
     await setup(fixtureAppState({

@@ -58,6 +58,13 @@ export interface PluginManifest {
   /** the single JS bundle the frame runs, relative to the plugin directory */
   main: string;
   settings: PluginSettingDecl[];
+  /**
+   * freeterWidget.http.allowedOrigins: the exact origins (e.g.
+   * `https://api.example.com`) the plugin may send requests to through the
+   * main-process broker. Empty: no network at all. Part of package.json, so
+   * covered by the approval hash.
+   */
+  httpAllowedOrigins: string[];
 }
 
 /**
@@ -80,6 +87,25 @@ export interface PluginInfo {
   manifest?: PluginManifest;
   /** sha-256 (hex) over package.json and the main bundle, as on disk now */
   hash?: string;
+  /** set when the plugin was installed from npm (Settings > Plugins > Install from npm) */
+  npm?: PluginNpmInfo;
+}
+
+/** Where an npm-installed plugin came from (main-owned record, shown in the consent dialog). */
+export interface PluginNpmInfo {
+  /** npm package name, e.g. `freeter-plugin-clock` or `@scope/name` */
+  name: string;
+  version: string;
+  /** the npm user who published this version (`_npmUser.name`), as the registry reports it */
+  publisher: string;
+  /** dist.integrity (sha512 SRI) of the installed tarball */
+  integrity: string;
+  /**
+   * Set when an update brought a different publisher than the one of the
+   * version the user last approved: that publisher. The consent dialog warns
+   * (possible account takeover); cleared once the user approves the plugin.
+   */
+  previousPublisher?: string;
 }
 
 /** The URL of a plugin's frame. The hash makes a re-approved version a new URL. */

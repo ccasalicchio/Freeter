@@ -16,6 +16,7 @@ const manifest: PluginManifest = {
   name: 'freeter-plugin-counter', version: '1.0.0', description: 'desc', typeId: 'io.freeter.example.counter',
   widgetName: 'Counter', widgetDescription: 'Counts', minW: 3, minH: 2, main: 'index.js',
   settings: [{ key: 'label', label: 'Label', type: 'string', default: 'Clicks' }, { key: 'step', label: 'Step', type: 'number', default: 1 }],
+  httpAllowedOrigins: [],
 };
 
 function info(status: PluginInfo['status']): PluginInfo & { manifest: PluginManifest } {
@@ -109,6 +110,48 @@ describe('plugin widget type', () => {
     expect(port2).not.toBe(port);
     port.close();
     port2.close();
+  })
+
+  it('should send the theme on connect and again when the app theme changes', async () => {
+    document.documentElement.style.setProperty('--freeter-background', '#181818');
+    document.documentElement.style.setProperty('--freeter-primary', '#2488DB');
+    renderWidget('enabled');
+    const frame = screen.getByTestId('plugin-frame') as HTMLIFrameElement;
+    const postMessage = jest.spyOn(frame.contentWindow as Window, 'postMessage').mockImplementation(() => undefined);
+    fireEvent.load(frame);
+    const port = (postMessage.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2][0];
+    const received: { event?: string; data?: { vars: Record<string, string>; colorScheme: string } }[] = [];
+    port.onmessage = ev => received.push(ev.data);
+    await waitFor(() => expect(received.map(m => m.event)).toEqual(['theme', 'settings']));
+    expect(received[0].data).toMatchObject({ vars: { background: '#181818', accent: '#2488DB' }, colorScheme: 'dark' });
+
+    document.documentElement.style.setProperty('--freeter-background', '#ffffff');
+    await waitFor(() => expect(received.filter(m => m.event === 'theme')).toHaveLength(2));
+    expect(received[received.length - 1].data).toMatchObject({ vars: { background: '#ffffff' }, colorScheme: 'light' });
+    port.close();
+    document.documentElement.style.removeProperty('--freeter-background');
+    document.documentElement.style.removeProperty('--freeter-primary');
+  })
+
+  it('should broker http requests for this plugin\'s typeId only', async () => {
+    const httpRequest = jest.fn(async () => ({ ok: true as const, response: { ok: true, status: 200, statusText: 'OK', url: 'https://api.example.com/', headers: {}, body: 'hi' } }));
+    const type = createPluginWidgetType(info('enabled'), { httpRequest });
+    const { Comp } = type.widgetComp as WidgetReactComponent;
+    const { widgetApi } = widgetApiMock();
+    render(<Comp id='w1' env={{ area: 'shelf', isPreview: false }} settings={{}} widgetApi={widgetApi} sharedState={{} as never} />);
+    const frame = screen.getByTestId('plugin-frame') as HTMLIFrameElement;
+    const postMessage = jest.spyOn(frame.contentWindow as Window, 'postMessage').mockImplementation(() => undefined);
+    fireEvent.load(frame);
+    const port = (postMessage.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2][0];
+    const received: unknown[] = [];
+    port.onmessage = ev => received.push(ev.data);
+    port.postMessage({ type: 'request', id: 1, method: 'http.request', params: { url: 'https://api.example.com/' } });
+    await waitFor(() => expect(received).toContainEqual({ type: 'response', id: 1, ok: true, result: expect.objectContaining({ body: 'hi' }) }));
+    expect(httpRequest).toHaveBeenCalledWith('io.freeter.example.counter', { url: 'https://api.example.com/' });
+    httpRequest.mockResolvedValueOnce({ ok: false, error: 'url is not on an allowed origin' } as never);
+    port.postMessage({ type: 'request', id: 2, method: 'http.request', params: { url: 'https://evil.example/' } });
+    await waitFor(() => expect(received).toContainEqual({ type: 'response', id: 2, ok: false, error: 'url is not on an allowed origin' }));
+    port.close();
   })
 
   it('should render a generic editor for the declared settings', () => {

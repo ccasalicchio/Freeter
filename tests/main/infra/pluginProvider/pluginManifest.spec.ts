@@ -46,13 +46,13 @@ describe('parsePluginManifest()', () => {
       ok: true,
       manifest: {
         name: 'my-plugin', version: '1.0.0', description: 'desc', typeId: 'com.example.widget',
-        widgetName: 'My Widget', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [],
+        widgetName: 'My Widget', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [], httpAllowedOrigins: [],
       }
     });
   })
 
   it('should accept the sample counter plugin and the scaffold template', () => {
-    for (const dir of ['examples/counter', 'template']) {
+    for (const dir of ['examples/counter', 'examples/http-status', 'template']) {
       const text = readFileSync(resolve(repoRoot, 'packages/create-freeter-plugin', dir, 'package.json'), 'utf8');
       expect(parsePluginManifest(text).ok).toBe(true);
     }
@@ -137,6 +137,25 @@ describe('parsePluginManifest()', () => {
     expect(errorOf(pkg({}, { settings: [{ key: 'a', label: 'x', type: 'number', default: 'one' }] }))).toMatch(/default/);
     expect(errorOf(pkg({}, { settings: [{ key: 'a', label: 'A', type: 'string' }, { key: 'a', label: 'B', type: 'string' }] }))).toMatch(/twice/);
     expect(errorOf(pkg({}, { settings: Array.from({ length: 21 }, (_, i) => ({ key: `k${i}`, label: 'x', type: 'string' })) }))).toMatch(/at most 20/);
+  })
+
+  it('should read freeterWidget.http.allowedOrigins', () => {
+    const res = parsePluginManifest(pkg({}, { http: { allowedOrigins: ['https://api.example.com', 'https://cdn.example.org:8443'] } }));
+    expect(res.ok && res.manifest.httpAllowedOrigins).toEqual(['https://api.example.com', 'https://cdn.example.org:8443']);
+  })
+
+  it('should refuse wildcard, non-https and non-canonical allowed origins', () => {
+    for (const o of ['https://*.example.com', '*', 'http://api.example.com', 'https://api.example.com/', 'https://API.example.com', 'https://api.example.com:443']) {
+      expect(errorOf(pkg({}, { http: { allowedOrigins: [o] } }))).toMatch(/allowedOrigins\[0\]/);
+    }
+    expect(errorOf(pkg({}, { http: { allowAll: true } }))).toMatch(/not supported/);
+  })
+
+  it('should accept loopback http origins only when the caller passes the e2e policy', () => {
+    const text = pkg({}, { http: { allowedOrigins: ['http://127.0.0.1:4000'] } });
+    expect(parsePluginManifest(text).ok).toBe(false);
+    const res = parsePluginManifest(text, { allowLoopbackHttp: true });
+    expect(res.ok && res.manifest.httpAllowedOrigins).toEqual(['http://127.0.0.1:4000']);
   })
 })
 
