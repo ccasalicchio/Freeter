@@ -128,10 +128,7 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
       return win && !win.isDestroyed() ? win : null;
     },
 
-    getWindowInfo: (webContentsId: number): WindowInfo => {
-      const entry = registry.get(webContentsId);
-      return { isSecondary: !!entry && !entry.isPrimary, projectId: entry && !entry.isPrimary ? entry.openedForProjectId : '' };
-    },
+    getWindowInfo: (webContentsId: number): WindowInfo => registry.getWindowInfo(webContentsId),
 
     /**
      * Opens the project in a new window, or focuses the window showing it.

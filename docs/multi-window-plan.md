@@ -133,7 +133,8 @@ MCP and ingest writes to widget data reload all windows, as before.
   `second-instance` and the tray's "Show Freeter" focus it.
 - **Secondary windows.** Close flushes and then really closes. The window's geometry is
   stored per project (`window-prj-<projectId>`), so reopening a project in a window
-  restores its size and position.
+  restores its size and position. A reload, for example after an MCP write, reopens the
+  project the window shows now.
 - **Global shortcut** (show/hide toggle): it acts on the focused Freeter window, else the
   last-focused one, else the primary. Only the primary registers it.
 - **App menu.** The application menu is global, so main keeps each window's menu and
@@ -166,8 +167,12 @@ MCP and ingest writes to widget data reload all windows, as before.
     an entity had before a window edit made in the previous 5 s. That write is taken as
     stale.
   - **Profile import.** It replaces the state and is never rebased.
-- **Project Manager "Save"** may switch a window to a project that is open elsewhere. Only
-  the project switcher enforces one window per project.
+- **Project Manager "Save"** may switch a window to a project that is open elsewhere.
+  The project switcher, the tray menu and the project hotkeys all focus the other window
+  instead. Project Manager does not.
+- **Menu bar on Windows/Linux.** The installed application menu is the focused window's,
+  so every window's menu bar shows that window's menu state, such as the Edit Mode
+  label.
 
 ## Estimate (done in this sprint)
 

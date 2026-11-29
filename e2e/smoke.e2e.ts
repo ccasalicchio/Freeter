@@ -234,7 +234,15 @@ test('File > New Window: two windows edit different projects, and both edits sur
   const names = (Object.values(doc.obj.entities.projects) as { id: string; settings: { name: string } }[]);
   expect(names.find(p => p.id === doc.obj.ui.projectSwitcher.currentProjectId)?.settings.name).toBe('Window One Project');
 
+  // an edit made right before closing the secondary window is not lost: the window sends it
+  // before it closes (closed at once, well inside the save debounce)
+  await second.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await addNoteWidget(second);
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Window Two Project'))?.close();
+  });
   // closing the secondary window really closes it (the primary hides to the tray instead)
-  await second.close();
   await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+  const afterClose = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
+  expect((Object.values(afterClose.obj.entities.widgets) as { type: string }[]).filter(w => w.type === 'note')).toHaveLength(3);
 });

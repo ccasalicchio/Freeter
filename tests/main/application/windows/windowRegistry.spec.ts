@@ -36,6 +36,15 @@ describe('windowRegistry', () => {
     expect(registry.findByProject('P-A')?.id).toBe(1);
   })
 
+  it('window info: a secondary window reports the project it shows now (what a reload reopens)', () => {
+    const { registry } = setup();
+    expect(registry.getWindowInfo(1)).toEqual({ isSecondary: false, projectId: '' });
+    expect(registry.getWindowInfo(2)).toEqual({ isSecondary: true, projectId: 'P-B' });
+    registry.setProject(2, 'P-C');
+    expect(registry.getWindowInfo(2)).toEqual({ isSecondary: true, projectId: 'P-C' });
+    expect(registry.getWindowInfo(99)).toEqual({ isSecondary: false, projectId: '' });
+  })
+
   it('finds the window showing a project, except a given one', () => {
     const { registry } = setup();
     expect(registry.findByProject('P-B')?.id).toBe(2);

@@ -48,6 +48,17 @@ export function createWindowRegistry<W>(deps: { now: () => number; isFocused: (w
     getPrimary(): RegisteredWindow<W> | undefined {
       return list().find(e => e.isPrimary);
     },
+    /**
+     * A window's role, and for a secondary window the project it shows now
+     * (after a reload it reopens that one, not the one it was opened for)
+     */
+    getWindowInfo(id: number): { isSecondary: boolean; projectId: string } {
+      const entry = windows.get(id);
+      if (!entry || entry.isPrimary) {
+        return { isSecondary: false, projectId: '' };
+      }
+      return { isSecondary: true, projectId: entry.projectId || entry.openedForProjectId };
+    },
     isPrimary(id: number): boolean {
       return !!windows.get(id)?.isPrimary;
     },

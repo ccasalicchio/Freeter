@@ -419,6 +419,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   const openProjectInNewWindowUseCase = createOpenProjectInNewWindowUseCase({ ...deps, windowProvider, dialog: osDialogProvider });
   const switchProjectInWindowUseCase = createSwitchProjectInWindowUseCase({ windowProvider, switchProjectUseCase });
   const initWindowUseCase = createInitWindowUseCase({ ...deps, windowProvider, windowInfo, switchProjectUseCase });
+  // the switch every UI path (tray, command palette, ...) gets: one window per project
+  const switchProjectGuardedUseCase = (projectId: string) => { void switchProjectInWindowUseCase(projectId); };
   const initAppMenuUseCase = createInitAppMenuUseCase({
     ...deps,
     appMenu: appMenuProvider,
@@ -448,7 +450,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   const initTrayMenuUseCase = createInitTrayMenuUseCase({
     ...deps,
     trayMenu: trayMenuProvider,
-    switchProjectUseCase,
+    switchProjectUseCase: switchProjectGuardedUseCase,
     showBrowserWindowUseCase,
   });
 
@@ -561,7 +563,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     resizeLayoutItemUseCase,
     resizeLayoutItemStartUseCase,
     resizeLayoutItemEndUseCase,
-    switchProjectUseCase,
+    switchProjectUseCase: switchProjectGuardedUseCase,
     switchWorkflowUseCase,
     addWorkflowUseCase,
     renameWorkflowUseCase,
