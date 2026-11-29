@@ -1,4 +1,4 @@
-import { Button, ContextMenuEvent, ReactComponent, WidgetReactComponentProps } from '@/widgets/appModules';
+import { Button, ContextMenuEvent, DownloadInfo, ReactComponent, WidgetReactComponentProps } from '@/widgets/appModules';
 import { Settings } from './settings';
 import styles from './widget.module.scss';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,13 +10,16 @@ import { createPartition } from '@/widgets/webpage/partition';
 import { reload } from '@/widgets/webpage/actions';
 import { WebpageExposedApi } from '@/widgets/interfaces';
 import { muteSvg, unmuteSvg } from './icons';
+import { DownloadsPanel } from '@/widgets/webpage/downloadsPanel';
+import { ReaderState, ReaderView } from '@/widgets/webpage/readerView';
+import { extractReaderArticle } from '@/widgets/webpage/readerMode';
 
 interface WebviewProps extends WidgetReactComponentProps<Settings> {
   onRequireRestart: () => void;
 }
 
 function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps) {
-  const {url, sessionScope, sessionPersist, autoReload, injectedCSS, injectedJS, userAgent} = settings;
+  const {url, sessionScope, sessionPersist, autoReload, injectedCSS, injectedJS, userAgent, downloadSave} = settings;
 
   const partition = useMemo(() => createPartition(sessionPersist, sessionScope, env, id), [
     env, id, sessionScope, sessionPersist
@@ -45,6 +48,11 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
   const [isMuted, setIsMuted] = useState(false);
   const [findMatches, setFindMatches] = useState(0);
   const [findActiveMatch, setFindActiveMatch] = useState(0);
+  const [downloads, setDownloads] = useState<DownloadInfo[]>([]);
+  const [showDownloads, setShowDownloads] = useState(false);
+  const seenDownloadIds = useRef(new Set<string>());
+  const [reader, setReader] = useState<ReaderState | null>(null);
+  const readerRequest = useRef(0);
   const addressInputRef = useRef<HTMLInputElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,6 +81,46 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
     }
   }, [addressBarUrl]);
 
+  const closeReader = useCallback(() => {
+    readerRequest.current++;
+    setReader(null);
+  }, []);
+
+  const toggleReader = useCallback(() => {
+    const wv = webviewRef.current;
+    if (!wv) {
+      return;
+    }
+    if (reader !== null) {
+      closeReader();
+      return;
+    }
+    const request = ++readerRequest.current;
+    const isCurrent = () => readerRequest.current === request;
+    setReader({ status: 'loading' });
+    // The snapshot is taken from the guest page, but parsed and sanitized here in
+    // the renderer (see readerMode.ts), so the page cannot tamper with that code.
+    const pageUrl = wv.getURL();
+    wv.executeJavaScript('document.documentElement.outerHTML').then(html => {
+      if (isCurrent()) {
+        const article = extractReaderArticle(html, pageUrl);
+        setReader(article ? { status: 'ready', article } : { status: 'empty' });
+      }
+    }).catch(() => {
+      if (isCurrent()) {
+        setReader({ status: 'error' });
+      }
+    });
+  }, [closeReader, reader]);
+
+  const handleReaderNavigate = useCallback((linkUrl: string) => {
+    closeReader();
+    const sanitized = sanitizeUrl(linkUrl);
+    if (sanitized) {
+      webviewRef.current?.loadURL(sanitized);
+    }
+  }, [closeReader]);
+
   const refreshActions = useCallback(
     () => updateActionBar(
       createActionBarItems(
@@ -86,15 +134,78 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
         isMuted,
         setZoomFactor,
         setIsMuted,
-        () => { setShowFindBar(prev => !prev); if (!showFindBar) { setTimeout(() => findInputRef.current?.focus(), 100); } }
+        () => { setShowFindBar(prev => !prev); if (!showFindBar) { setTimeout(() => findInputRef.current?.focus(), 100); } },
+        downloads.length,
+        showDownloads,
+        () => setShowDownloads(prev => !prev),
+        reader !== null,
+        toggleReader
       )
     ),
-    [autoReload, autoReloadStopped, updateActionBar, url, webviewIsReady, widgetApi, zoomFactor, isMuted, showFindBar]
+    [
+      autoReload, autoReloadStopped, updateActionBar, url, webviewIsReady, widgetApi, zoomFactor, isMuted, showFindBar,
+      downloads.length, showDownloads, reader, toggleReader
+    ]
   );
 
   useEffect(() => {
     refreshActions();
   }, [zoomFactor, isMuted, showFindBar, refreshActions]);
+
+  // downloads: the list lives in main for the app session; here it is only mirrored
+  useEffect(() => {
+    let disposed = false;
+    const upsert = (list: DownloadInfo[], d: DownloadInfo) => {
+      const i = list.findIndex(x => x.id === d.id);
+      if (i < 0) {
+        return [...list, d];
+      }
+      const next = list.slice();
+      next[i] = d;
+      return next;
+    };
+    const unsubscribe = widgetApi.downloads.onChanged(d => {
+      if (disposed) {
+        return;
+      }
+      if (!seenDownloadIds.current.has(d.id)) {
+        seenDownloadIds.current.add(d.id);
+        setShowDownloads(true);
+      }
+      setDownloads(list => upsert(list, d));
+    });
+    widgetApi.downloads.list().then(list => {
+      if (!disposed) {
+        list.forEach(d => seenDownloadIds.current.add(d.id));
+        setDownloads(cur => list.reduce(upsert, cur));
+      }
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [widgetApi]);
+
+  // hand the webview over to main's download handler (and re-send when the save setting changes)
+  useEffect(() => {
+    const wv = webviewRef.current;
+    if (!webviewIsReady || !wv) {
+      return;
+    }
+    try {
+      widgetApi.downloads.registerWebview(wv.getWebContentsId(), downloadSave).catch(() => undefined);
+    } catch {
+      // the webview is not attached yet; the next dom-ready registers it
+    }
+  }, [webviewIsReady, widgetApi, downloadSave]);
+
+  const handleCancelDownload = useCallback((id: string) => { widgetApi.downloads.cancel(id); }, [widgetApi]);
+  const handleOpenDownload = useCallback((id: string) => widgetApi.downloads.open(id), [widgetApi]);
+  const handleShowDownload = useCallback((id: string) => { widgetApi.downloads.showInFolder(id); }, [widgetApi]);
+  const handleClearDownloads = useCallback(() => {
+    widgetApi.downloads.clearFinished();
+    setDownloads(list => list.filter(d => d.state === 'progressing'));
+  }, [widgetApi]);
 
   const handleFind = useCallback((text: string) => {
     setFindText(text);
@@ -246,6 +357,8 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
       refreshActions();
     }
     const handleDidNavigate = () => {
+      // the reader shows a snapshot of the previous page
+      closeReader();
       setAddressBarUrl(webviewEl.getURL());
       refreshActions();
     }
@@ -269,7 +382,7 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
       webviewEl.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
       webviewEl.removeEventListener('did-finish-load', handleDidFinishLoad);
     };
-  }, [injectCSSInDOM, injectedCSS, injectedJS, refreshActions]);
+  }, [closeReader, injectCSSInDOM, injectedCSS, injectedJS, refreshActions]);
 
   useEffect(() => {
     if (autoReload>0 && !autoReloadStopped) {
@@ -332,18 +445,31 @@ function Webview({settings, widgetApi, onRequireRestart, env, id}: WebviewProps)
         <Button onClick={handleZoomIn} caption="+" size="S" />
         <Button onClick={handleToggleMute} iconSvg={isMuted ? unmuteSvg : muteSvg} size="S" title={isMuted ? 'Unmute' : 'Mute'} />
       </div>
-      <webview
-        ref={webviewRef}
-        // eslint-disable-next-line react/no-unknown-property
-        allowpopups={'' as unknown as boolean}
-        // eslint-disable-next-line react/no-unknown-property
-        partition={initPartition.current}
-        className={styles['webview']}
-        tabIndex={0}
-        src={sanitUrl !== '' ? sanitUrl : undefined}
-        // eslint-disable-next-line react/no-unknown-property
-        useragent={sanitUA !== '' ? sanitUA : undefined}
-      ></webview>
+      <div className={styles['webview-area']}>
+        <webview
+          ref={webviewRef}
+          // eslint-disable-next-line react/no-unknown-property
+          allowpopups={'' as unknown as boolean}
+          // eslint-disable-next-line react/no-unknown-property
+          partition={initPartition.current}
+          className={styles['webview']}
+          tabIndex={0}
+          src={sanitUrl !== '' ? sanitUrl : undefined}
+          // eslint-disable-next-line react/no-unknown-property
+          useragent={sanitUA !== '' ? sanitUA : undefined}
+        ></webview>
+        {reader && <ReaderView state={reader} onNavigate={handleReaderNavigate} onClose={closeReader} />}
+        {showDownloads && (
+          <DownloadsPanel
+            downloads={downloads}
+            onCancel={handleCancelDownload}
+            onOpen={handleOpenDownload}
+            onShowInFolder={handleShowDownload}
+            onClearFinished={handleClearDownloads}
+            onClose={() => setShowDownloads(false)}
+          />
+        )}
+      </div>
       {isLoading && <div className={styles['loading']}>Loading...</div>}
     </div>
   )

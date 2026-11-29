@@ -10,6 +10,7 @@ import { initFileLog, logToFile } from '@/infra/logger/fileLog';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
+import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow as ElectronBrowserWindow, session } from 'electron';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
@@ -93,6 +94,10 @@ import { createHttpRequestControllers } from '@/controllers/httpRequest';
 import { createFsListDirControllers } from '@/controllers/fsListDir';
 import { createMcpConfigControllers } from '@/controllers/mcpConfig';
 import { createNotificationControllers } from '@/controllers/notification';
+import { createDownloadsControllers } from '@/controllers/downloads';
+import { createDownloadManager } from '@/application/downloads/downloadManager';
+import { resolveWebviewGuest } from '@/infra/downloads/webviewGuest';
+import { ipcDownloadChangedChannel } from '@common/ipc/channels';
 import { createExecFileControllers } from '@/controllers/execFile';
 import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
 import { createAutoBackup } from '@/infra/autoBackup/autoBackup';
@@ -100,18 +105,19 @@ import { performHttpRequest } from '@/infra/httpRequest/httpRequest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
 import { createPluginControllers } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
+import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
 let appWindow: BrowserWindow | null = null; // ref to the app window
 
 // Distinct app identity so Freeter 3 runs side-by-side with Freeter 1.x/2.x:
 // its own userData dir (cache, single-instance lock) and its own data dir.
 app.setName('Freeter 3');
-app.setPath('userData', join(app.getPath('appData'), 'freeter3'));
+// FREETER_E2E_USER_DATA (e2e tests only) moves the whole profile elsewhere.
+const { userDataDir, dataDirRoot, v2DataDirRoot } = resolveUserDataPaths(app.getPath('appData'));
+app.setPath('userData', userDataDir);
 
-const dataDirRoot = join(app.getPath('appData'), 'freeter3', 'freeter-data');
-const v2DataDirRoot = join(app.getPath('appData'), 'freeter2', 'freeter-data');
 // one-time migration: adopt existing v2/imported data on first run
-if (!existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
+if (v2DataDirRoot && !existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
   try {
     cpSync(v2DataDirRoot, dataDirRoot, { recursive: true });
   } catch {
@@ -306,6 +312,20 @@ if (!app.requestSingleInstanceLock()) {
 
     const pluginProvider = createPluginProvider();
 
+    // Webpage widget downloads (will-download of the webview sessions)
+    const downloadManager = createDownloadManager({
+      getDownloadsDir: () => app.getPath('downloads'),
+      pathExists: path => existsSync(path),
+      shell: shellProvider,
+      emit: info => {
+        const win = appWindow as unknown as ElectronBrowserWindow | null;
+        if (win && !win.isDestroyed()) {
+          win.webContents.send(ipcDownloadChangedChannel, info);
+        }
+      },
+      newId: () => randomUUID(),
+      now: () => Date.now()
+    });
     // notify-only update check (GitHub Releases API, unauthenticated; no
     // download/install code). Results go to the app log and the renderer.
     // own in-memory session: no cookies from app/webview sessions (e.g. a
@@ -389,6 +409,7 @@ if (!app.requestSingleInstanceLock()) {
       ...createExecFileControllers(),
       ...createFsListDirControllers(),
       ...createNotificationControllers(),
+      ...createDownloadsControllers({ downloadManager, resolveGuest: resolveWebviewGuest }),
       ...createUpdateCheckControllers({
         checkForUpdates: checkForUpdatesUseCase.checkForUpdates,
         getLastResult: checkForUpdatesUseCase.getLastResult,

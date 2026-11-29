@@ -130,6 +130,7 @@ import { createCloseCommandPaletteUseCase } from '@/application/useCases/command
 import { createOpenCommandPaletteUseCase } from '@/application/useCases/commandPalette/openCommandPalette';
 import { createOpenSponsorshipUrlUseCase } from '@/application/useCases/about/openSponsorshipUrl';
 import { createTerminalProvider } from '@/infra/terminalProvider/terminalProvider';
+import { createDownloadsProvider } from '@/infra/downloadsProvider/downloadsProvider';
 import { createSnippetRunnerProvider } from '@/infra/snippetRunnerProvider/snippetRunnerProvider';
 import { createShowContextMenuUseCase } from '@/application/useCases/contextMenu/showContextMenu';
 import { createDuplicateProjectInProjectManagerUseCase } from '@/application/useCases/projectManager/duplicateProjectInProjectManager';
@@ -315,6 +316,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     widgetDataStorageManager,
     terminalProvider,
     snippetRunnerProvider,
+    downloadsProvider: createDownloadsProvider(),
     getWidgetsInCurrentWorkflowUseCase,
     safeStorageProvider,
     httpProvider: createHttpProvider(),

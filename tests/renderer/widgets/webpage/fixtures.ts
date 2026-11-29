@@ -14,6 +14,7 @@ export function fixtureSettings(settings: Partial<Settings>): Settings {
     injectedCSS: '',
     injectedJS: '',
     userAgent: '',
+    downloadSave: 'ask',
     ...settings
   }
 }

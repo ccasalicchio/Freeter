@@ -33,3 +33,34 @@ jobs:
 
       - name: Run Type-checking for Tests
         run: yarn run test:typecheck
+
+  # Real-Electron smoke tests (Playwright). Kept non-blocking until they have proven
+  # stable on GitHub's Linux runners: Electron needs a display (xvfb) and --no-sandbox
+  # there, which is the part that can't be verified locally.
+  e2e:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Deps
+        run: yarn install --frozen-lockfile
+
+      - name: Compile
+        run: yarn run prod
+
+      - name: Run E2E Tests
+        run: xvfb-run --auto-servernum yarn run test:e2e
+
+      - name: Upload E2E Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            test-results/
