@@ -19,6 +19,7 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
-    "../src/renderer/shiki.d.ts"
+    "../src/renderer/shiki.d.ts",
+    "../../src/renderer/phosphor.d.ts"
   ]
 }

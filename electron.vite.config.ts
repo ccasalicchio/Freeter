@@ -1,6 +1,7 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import createSvgSpritePlugin from 'vite-plugin-svg-sprite'
+import { phosphorPlugin } from './tools/phosphorPlugin'
 import path from 'path'
 import { readFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
@@ -74,6 +75,7 @@ export default defineConfig({
     },
     plugins: [
       react(),
+      phosphorPlugin({ coreDir: path.resolve(__dirname, 'node_modules/@phosphor-icons/core') }),
       createSvgSpritePlugin({
         exportType: 'vanilla',
         // appIcons/ holds the UI chrome icons; icons/ holds widget icons;

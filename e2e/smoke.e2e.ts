@@ -110,6 +110,33 @@ test('create a project, see it in the switcher, then rename it', async ({ page }
   await expect(page.getByRole('option', { name: 'E2E Alpha' })).toHaveCount(0);
 });
 
+test('project icon: search "rocket" in the gallery, pick a Phosphor icon, save; it is still shown after a reload', async ({ page, profileDir }) => {
+  await createProject(page, 'Icon Project');
+
+  await page.getByRole('button', { name: 'Manage Projects' }).click();
+  // the gallery loads the Phosphor icons lazily: search once they are in
+  await expect(page.getByRole('status').filter({ hasText: /^\d+ icons$/ })).toBeVisible();
+  await page.getByLabel('Search icons').fill('rocket');
+  await page.getByLabel('Icon set').selectOption('Phosphor');
+  await page.getByRole('option', { name: 'Rocket (Phosphor)', exact: true }).click();
+  await expect(page.getByRole('option', { name: 'Rocket (Phosphor)', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Ok', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeHidden();
+
+  // the project switcher shows the glyph (a symbol injected from the lazily loaded Phosphor chunk)
+  const switcherIcon = page.locator('svg:has(use[href="#ph-rocket"])').first();
+  await expect(switcherIcon).toBeVisible();
+  expect((await switcherIcon.boundingBox())?.width).toBeGreaterThan(0);
+  await expect(page.locator('symbol#ph-rocket path')).toHaveCount(1);
+
+  // the glyph id is stored in the profile; after a reload the icon is rendered again
+  await waitForPersisted(profileDir, 'Icon Project', '"ph-rocket"');
+  await page.reload();
+  await expect(page.getByTestId('main-screen')).toBeVisible();
+  await expect(page.locator('svg:has(use[href="#ph-rocket"])').first()).toBeVisible();
+  await expect(page.locator('symbol#ph-rocket path')).toHaveCount(1);
+});
+
 test('add a Note widget in edit mode; its text survives a reload', async ({ page, profileDir }) => {
   await createProject(page, 'Notes Project');
 

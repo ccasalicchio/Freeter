@@ -383,9 +383,12 @@ Themes stored as JSON token-override files; users can author and share themes.
 
 #### Icon library
 
-Replace per-widget single SVG with **Phosphor Icons** (~7 000 icons, MIT):
+Replace per-widget single SVG with **Phosphor Icons** (MIT). Phosphor has 1,512 icons in 6 weights
+(~9 000 files); Freeter ships the **regular** and **fill** weights (3,024 glyphs, ids `ph-<name>` /
+`ph-<name>-fill`) next to the 225 bundled IcoMoon / Tabler / Bootstrap glyphs, 3,249 in total. The Phosphor
+data is a lazily loaded chunk (~320 kB gzipped), fetched only when the gallery opens or a `ph-` icon renders:
 
-- Widget icon picker: searchable grid of all Phosphor icons
+- Widget icon picker: virtualized, searchable grid (name, Phosphor tags and categories) with an icon-set filter
 - Custom icon upload: drag a PNG/SVG onto the picker
 - Per-project accent color (color picker → tints the project tab and widget borders)
 - All existing v2 SVG icons remapped to equivalent Phosphor icons
@@ -869,6 +872,7 @@ yarn test:typecheck
 ## License
 
 Freeter is free software licensed under the [GNU General Public License v3.0 or later](COPYING).
+Bundled third-party icon sets (including Phosphor Icons, MIT) are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Original work © 2024 Alex Kaul. This fork maintained by [@ccasalicchio](https://github.com/ccasalicchio).
 
