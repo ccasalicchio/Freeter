@@ -544,7 +544,11 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
 
   // widget plugins: discovery and consent live in main; plugin code only runs in sandboxed frames
   const pluginProvider = createPluginProvider();
-  const refreshPluginsUseCase = createRefreshPluginsUseCase({ ...deps, pluginProvider, createPluginWidgetType });
+  const refreshPluginsUseCase = createRefreshPluginsUseCase({
+    ...deps,
+    pluginProvider,
+    createPluginWidgetType: info => createPluginWidgetType(info, { httpRequest: (typeId, req) => pluginProvider.httpRequest(typeId, req) }),
+  });
   const setPluginEnabledUseCase = createSetPluginEnabledUseCase({ pluginProvider, refreshPluginsUseCase });
   const openPluginsFolderUseCase = createOpenPluginsFolderUseCase({ pluginProvider, shellProvider });
 

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { PluginInfo, PluginManifest } from '@common/base/plugin';
 import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { buildPluginFrame, PluginFrame } from '@/infra/pluginProvider/pluginFrame';
+import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
 
 /** max size of a plugin's main bundle */
 export const maxPluginMainBytes = 2 * 1024 * 1024;
@@ -44,6 +45,11 @@ export interface PluginProvider {
    * on every call: undefined unless it is enabled and unchanged since approval.
    */
   getFrame: (typeId: string) => Promise<PluginFrame | undefined>;
+  /**
+   * The http allowed origins of an enabled plugin, re-read from its manifest as
+   * approved (hash unchanged). undefined unless it is enabled.
+   */
+  getApprovedHttpOrigins: (typeId: string) => Promise<string[] | undefined>;
 }
 
 interface ScannedPlugin {
@@ -63,8 +69,10 @@ function isInside(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
+export function createPluginProvider({ pluginsDir, approvalsFilePath, originPolicy = {} }: {
   pluginsDir: string;
+  /** e2e mode only: see PluginOriginPolicy */
+  originPolicy?: PluginOriginPolicy;
   /** main-owned consent store; kept outside the data dir so profile imports, backups and MCP state writes never carry approvals */
   approvalsFilePath: string;
 }): PluginProvider {
@@ -111,7 +119,7 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
     } catch {
       return invalid('no package.json');
     }
-    const res = parsePluginManifest(pkgText);
+    const res = parsePluginManifest(pkgText, originPolicy);
     if (!res.ok) {
       return invalid(res.error);
     }
@@ -211,6 +219,13 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
         return undefined;
       }
       return buildPluginFrame(s.mainCode, s.info.manifest.widgetName);
+    },
+    getApprovedHttpOrigins: async (typeId) => {
+      const s = (await scan()).find(p => p.info.manifest?.typeId === typeId);
+      if (!s || s.info.status !== 'enabled' || !s.info.manifest) {
+        return undefined;
+      }
+      return [...s.info.manifest.httpAllowedOrigins];
     },
   };
 }

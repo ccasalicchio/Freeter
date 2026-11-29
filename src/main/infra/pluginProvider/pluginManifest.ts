@@ -4,6 +4,7 @@
  */
 
 import { isPluginTypeId, PluginManifest, PluginSettingDecl, PluginSettingType } from '@common/base/plugin';
+import { parseHttpManifestBlock, PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
 
 export const maxPackageJsonBytes = 64 * 1024;
 export const maxPluginSettings = 20;
@@ -98,9 +99,10 @@ function parseSettings(v: unknown): PluginSettingDecl[] {
 
 /**
  * Strictly validates a plugin's package.json text. Pure: no file access (the
- * provider checks that `main` resolves inside the plugin directory).
+ * provider checks that `main` resolves inside the plugin directory). The
+ * origin policy is passed in (never read from the environment here).
  */
-export function parsePluginManifest(pkgText: string): ManifestResult {
+export function parsePluginManifest(pkgText: string, originPolicy: PluginOriginPolicy = {}): ManifestResult {
   if (pkgText.length > maxPackageJsonBytes) {
     return { ok: false, error: 'package.json is too large' };
   }
@@ -146,6 +148,7 @@ export function parsePluginManifest(pkgText: string): ManifestResult {
         minH: optSize(w.minH, 'freeterWidget.minH'),
         main,
         settings: parseSettings(w.settings),
+        httpAllowedOrigins: parseHttpManifestBlock(w.http, originPolicy),
       }
     };
   } catch (e) {

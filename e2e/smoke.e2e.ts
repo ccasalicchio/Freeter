@@ -3,9 +3,10 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer, IncomingHttpHeaders, Server } from 'node:http';
 import { ElectronApplication, Page } from '@playwright/test';
 import { clickAppMenuItem, expect, showTopBar, test } from './fixtures';
 
@@ -339,6 +340,263 @@ test('plugins: enable the sample plugin after consent, add it, and it runs sandb
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByTestId('plugin-frame')).toHaveCount(0);
   await expect(page.getByText(/changed since you enabled it/)).toBeVisible();
+});
+
+/** Replaces dialog.showMessageBox in main: answers "Enable" (button 0) and records what each prompt said. */
+async function stubConsentDialog(electronApp: ElectronApplication) {
+  await electronApp.evaluate(({ dialog }) => {
+    const g = globalThis as unknown as { consentPrompts: string[] };
+    g.consentPrompts = [];
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const opts = args[args.length - 1] as { message: string; detail?: string };
+      g.consentPrompts.push(`${opts.message}\n${opts.detail ?? ''}`);
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  return () => electronApp.evaluate(() => (globalThis as unknown as { consentPrompts: string[] }).consentPrompts);
+}
+
+/** Opens Settings > Plugins, reloads the list and enables the named plugin (consent answered by the stub). */
+async function enablePlugin(electronApp: ElectronApplication, page: Page, widgetName: string, beforeEnable?: () => Promise<void>) {
+  await openSettings(electronApp, page);
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('button', { name: 'Reload Plugins' }).click();
+  await beforeEnable?.();
+  const enable = page.getByRole('checkbox', { name: `Enable plugin ${widgetName}` });
+  await enable.click();
+  await expect(enable).toBeChecked();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+}
+
+async function addPluginWidget(page: Page, projectName: string, widgetName: string) {
+  await createProject(page, projectName);
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  // the palette tabs open on hover: start from a neutral pointer position, and retry
+  // if the layout is still settling (another tab's panel can cover the target)
+  await expect(async () => {
+    await page.mouse.move(1, 1);
+    await page.getByText('Add Widget', { exact: true }).hover({ timeout: 2000 });
+    await page.getByTestId('palette-add').getByText(widgetName, { exact: true }).click({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
+}
+
+interface TestServer { server: Server; port: number; origin: string; requests: { url: string; headers: IncomingHttpHeaders }[] }
+
+/** A local http server on 127.0.0.1 (e2e mode lets plugins declare http://127.0.0.1:<port> origins). */
+async function startTestServer(handler: (url: string, res: import('node:http').ServerResponse) => void): Promise<TestServer> {
+  const requests: TestServer['requests'] = [];
+  const server = createHttpServer((req, res) => {
+    requests.push({ url: req.url ?? '', headers: req.headers });
+    handler(req.url ?? '', res);
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+  const port = (server.address() as { port: number }).port;
+  return { server, port, origin: `http://127.0.0.1:${port}`, requests };
+}
+
+test('plugins: http.request goes through the broker to allowed origins only, and the frame gets the theme', async ({ electronApp, page, profileDir }) => {
+  const other = await startTestServer((_url, res) => { res.end('other server'); });
+  const srv = await startTestServer((url, res) => {
+    if (url === '/hello') {
+      res.setHeader('content-type', 'text/plain');
+      res.setHeader('set-cookie', 'sid=secret');
+      res.end('hello from the test server');
+    } else if (url === '/redirect-out') {
+      res.statusCode = 302;
+      res.setHeader('location', `${other.origin}/`);
+      res.end();
+    } else if (url === '/redirect-in') {
+      res.statusCode = 302;
+      res.setHeader('location', '/hello');
+      res.end();
+    } else if (url === '/big') {
+      res.end('x'.repeat(2 * 1024 * 1024));
+    } else {
+      res.statusCode = 404;
+      res.end('not found');
+    }
+  });
+  try {
+    // the http sample plugin, pointed at the local server (only e2e mode accepts a loopback http origin)
+    const pluginDir = join(profileDir, 'freeter-data', 'plugins', 'http-status');
+    cpSync(resolve(__dirname, '..', 'packages', 'create-freeter-plugin', 'examples', 'http-status'), pluginDir, { recursive: true });
+    const pkgPath = join(pluginDir, 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
+    pkg.freeterWidget.http.allowedOrigins = [srv.origin];
+    pkg.freeterWidget.settings[0].default = `${srv.origin}/hello`;
+    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+
+    const consentPrompts = await stubConsentDialog(electronApp);
+    await enablePlugin(electronApp, page, 'HTTP Status (Sample)', async () => {
+      await expect(page.getByTestId('plugin-web-access')).toHaveText(`Web access: ${srv.origin}`);
+    });
+    const prompts = await consentPrompts();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(`It can send web requests, through Freeter, only to:\n  • ${srv.origin}`);
+
+    await addPluginWidget(page, 'Http Project', 'HTTP Status (Sample)');
+    const frame = page.frameLocator('[data-testid="plugin-frame"]');
+    await expect(frame.getByTestId('http-body')).toHaveText('hello from the test server');
+    await expect(frame.getByTestId('http-status')).toHaveText('200 OK');
+    // the broker adds no cookies or credentials of any app session
+    const hello = srv.requests.find(r => r.url === '/hello');
+    expect(hello?.headers.cookie).toBeUndefined();
+    expect(hello?.headers.authorization).toBeUndefined();
+
+    const pluginFrame = page.frames().find(f => f.url().startsWith('freeter-plugin://'));
+    expect(pluginFrame).toBeDefined();
+    const results = await pluginFrame!.evaluate(async ({ origin, otherOrigin }) => {
+      type Res = { status: number; body?: string; url: string; headers: Record<string, string> };
+      const api = (window as unknown as { freeterPlugin: { http: { request: (r: unknown) => Promise<Res> } } }).freeterPlugin;
+      const attempt = async (req: unknown) => {
+        try {
+          const r = await api.http.request(req);
+          return { ok: true, status: r.status, body: r.body, url: r.url, setCookie: r.headers['set-cookie'] ?? null };
+        } catch (e) {
+          return { ok: false, error: (e as Error).message };
+        }
+      };
+      let direct = 'blocked';
+      try {
+        await fetch(`${origin}/hello`);
+        direct = 'allowed';
+      } catch {
+        direct = 'blocked';
+      }
+      return {
+        allowed: await attempt({ url: `${origin}/hello` }),
+        otherOrigin: await attempt({ url: `${otherOrigin}/` }),
+        otherPort: await attempt({ url: `${origin.replace(/:\d+$/, ':1')}/` }),
+        userinfo: await attempt({ url: `${origin}@example.com/` }),
+        redirectOut: await attempt({ url: `${origin}/redirect-out` }),
+        redirectIn: await attempt({ url: `${origin}/redirect-in` }),
+        big: await attempt({ url: `${origin}/big` }),
+        forbiddenHeader: await attempt({ url: `${origin}/hello`, headers: { host: 'evil.example' } }),
+        extraParam: await attempt({ url: `${origin}/hello`, typeId: 'io.freeter.example.counter' }),
+        direct,
+      };
+    }, { origin: srv.origin, otherOrigin: other.origin });
+    expect(results.allowed).toEqual({ ok: true, status: 200, body: 'hello from the test server', url: `${srv.origin}/hello`, setCookie: null });
+    expect(results.otherOrigin).toEqual({ ok: false, error: 'url is not on an allowed origin' });
+    expect(results.otherPort).toEqual({ ok: false, error: 'url is not on an allowed origin' });
+    expect(results.userinfo).toEqual({ ok: false, error: 'url is not on an allowed origin' });
+    expect(results.redirectOut).toEqual({ ok: false, error: 'redirect to a non-allowed origin refused' });
+    expect(results.redirectIn).toMatchObject({ ok: true, status: 200, url: `${srv.origin}/hello` });
+    expect(results.big).toEqual({ ok: false, error: 'response too large' });
+    expect(results.forbiddenHeader).toEqual({ ok: false, error: 'header not allowed: host' });
+    expect(results.extraParam).toEqual({ ok: false, error: 'unknown parameter: typeId' });
+    expect(results.direct).toBe('blocked');
+    // the refused cross-origin request never reached the other server
+    expect(other.requests).toEqual([]);
+    // requests are logged with plugin id, method, origin and status, never the path
+    const log = readFileSync(join(profileDir, 'freeter-data', 'logs', 'freeter.log'), 'utf-8');
+    expect(log).toContain(`plugin http io.freeter.example.http-status GET ${srv.origin} -> 200`);
+    expect(log).toContain('redirect to a non-allowed origin refused');
+    expect(log).not.toContain('/redirect-out');
+
+    // theme: read-only CSS custom properties, colour scheme and font on the frame's <html>
+    const appBg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--freeter-background').trim());
+    const themeOf = () => pluginFrame!.evaluate(() => {
+      const s = getComputedStyle(document.documentElement);
+      const api = (window as unknown as { freeterPlugin: { getTheme: () => { colorScheme: string } | null } }).freeterPlugin;
+      return {
+        background: s.getPropertyValue('--freeter-background').trim(),
+        text: s.getPropertyValue('--freeter-text').trim(),
+        accent: s.getPropertyValue('--freeter-accent').trim(),
+        font: s.getPropertyValue('--freeter-font-family').trim(),
+        colorScheme: s.colorScheme,
+        sdk: api.getTheme()?.colorScheme ?? null,
+      };
+    });
+    const t1 = await themeOf();
+    expect(t1.background).toBe(appBg);
+    expect(t1.text).not.toBe('');
+    expect(t1.accent).not.toBe('');
+    expect(t1.font).toMatch(/sans-serif/);
+    expect(['light', 'dark']).toContain(t1.colorScheme);
+    expect(t1.sdk).toBe(t1.colorScheme);
+    // a theme change reaches the frame through the port
+    await page.evaluate(() => document.documentElement.style.setProperty('--freeter-background', '#010203'));
+    await expect.poll(async () => (await themeOf()).background).toBe('#010203');
+    expect((await themeOf()).colorScheme).toBe('dark');
+  } finally {
+    srv.server.close();
+    other.server.close();
+  }
+});
+
+test('plugins: WebRTC hardening (no WebRTC in any realm plugin code runs in; no UDP candidates)', async ({ electronApp, page, profileDir }) => {
+  // a probe plugin: re-run in a nested srcdoc frame (the CSP allows its own hash), it reports what WebRTC can do there
+  const pluginDir = join(profileDir, 'freeter-data', 'plugins', 'rtc-probe');
+  mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
+    name: 'rtc-probe', version: '1.0.0', freeterPlugin: true,
+    freeterWidget: { typeId: 'io.freeter.test.rtc-probe', name: 'RTC Probe' },
+  }));
+  writeFileSync(join(pluginDir, 'index.js'), [
+    '(function () {',
+    '  if (window.name.indexOf("rtc-probe-") === 0) {',
+    '    var r = { name: window.name, rtc: typeof RTCPeerConnection };',
+    '    try { new RTCPeerConnection({ iceServers: [] }); r.created = true; } catch (e) { r.error = String(e).slice(0, 80); }',
+    '    parent.postMessage({ rtcProbe: r }, "*");',
+    '    return;',
+    '  }',
+    '  window.rtcProbeResults = [];',
+    '  window.addEventListener("message", function (e) { if (e.data && e.data.rtcProbe) { window.rtcProbeResults.push(e.data.rtcProbe); } });',
+    '  document.getElementById("root").textContent = "rtc probe";',
+    '})();',
+  ].join('\n'));
+  await stubConsentDialog(electronApp);
+  await enablePlugin(electronApp, page, 'RTC Probe');
+  await addPluginWidget(page, 'Rtc Project', 'RTC Probe');
+  await expect(page.frameLocator('[data-testid="plugin-frame"]').getByText('rtc probe')).toBeVisible();
+  const pluginFrame = page.frames().find(f => f.url().startsWith('freeter-plugin://'))!;
+  expect(await pluginFrame.evaluate(() => typeof (window as unknown as Record<string, unknown>).RTCPeerConnection)).toBe('undefined');
+
+  // the plugin re-runs its own bundle (allowed by its CSP hash) in nested srcdoc frames:
+  // alone (no SDK client, so the native RTCPeerConnection would be back), and after the SDK client
+  await pluginFrame.evaluate(() => {
+    const scripts = Array.from(document.scripts, s => s.textContent ?? '');
+    const [sdk, own] = [scripts[0], scripts[scripts.length - 1]];
+    const nest = (name: string, html: string) => {
+      const f = document.createElement('iframe');
+      f.name = name;
+      f.srcdoc = html;
+      document.body.appendChild(f);
+    };
+    const end = '</' + 'script>';
+    nest('rtc-probe-alone', `<script>${own}${end}`);
+    nest('rtc-probe-sdk', `<script>${sdk}${end}<script>${own}${end}`);
+  });
+  await expect.poll(() => page.frames().filter(f => f.name().startsWith('rtc-probe-')).length).toBe(2);
+  await expect.poll(() => pluginFrame.evaluate(() => (window as unknown as { rtcProbeResults: unknown[] }).rtcProbeResults.length)).toBe(1);
+  await page.waitForTimeout(1000);
+  // the bundle alone refuses to run (pluginBundleGuard); after the SDK client it runs, without WebRTC
+  expect(await pluginFrame.evaluate(() => (window as unknown as { rtcProbeResults: unknown[] }).rtcProbeResults)).toEqual([
+    { name: 'rtc-probe-sdk', rtc: 'undefined', error: expect.stringMatching(/TypeError/) },
+  ]);
+
+  // defence in depth: the app windows use the WebRTC IP policy disable_non_proxied_udp, which also
+  // applies to the out-of-process plugin frames. The test drives the native API in the nested frame
+  // (where no plugin code could run): it gathers no ICE candidates at all (no UDP, no local IPs).
+  const policy = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.webContents.getWebRTCIPHandlingPolicy()));
+  expect(policy.length).toBeGreaterThan(0);
+  expect(policy.every(p => p === 'disable_non_proxied_udp')).toBe(true);
+  const nested = page.frames().find(f => f.name() === 'rtc-probe-alone')!;
+  const gather = () => nested.evaluate(() => new Promise<string[]>(resolve => {
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    const cands: string[] = [];
+    pc.createDataChannel('x');
+    const done = () => { pc.close(); resolve(cands); };
+    pc.onicecandidate = e => { if (e.candidate) { cands.push(e.candidate.candidate); } else { done(); } };
+    void pc.createOffer().then(o => pc.setLocalDescription(o));
+    setTimeout(done, 5000);
+  }));
+  expect(await gather()).toEqual([]);
+  // for comparison only (not asserted, it depends on the machine's interfaces): the default policy gathers candidates
+  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.webContents.setWebRTCIPHandlingPolicy('default')));
+  console.log(`WebRTC candidates with the default policy: ${(await gather()).length}`);
 });
 
 test('File > New Window: two windows edit different projects, and both edits survive a reload', async ({ electronApp, page, profileDir }) => {

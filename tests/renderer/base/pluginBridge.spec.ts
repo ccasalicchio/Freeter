@@ -51,7 +51,7 @@ describe('plugin bridge', () => {
 
   it('should refuse unknown methods, including every other widget API module', async () => {
     const { call } = setup();
-    for (const method of ['shell.openExternal', 'process.execFile', 'terminal.execCmdLines', 'fs.listDir', 'http.request', 'safeStorage.decrypt', 'widgets.getWidgetsInCurrentWorkflow', 'mcp.call', '__proto__', 'constructor', 'toString']) {
+    for (const method of ['shell.openExternal', 'process.execFile', 'terminal.execCmdLines', 'fs.listDir', 'http.get', 'http.fetch', 'safeStorage.decrypt', 'widgets.getWidgetsInCurrentWorkflow', 'mcp.call', '__proto__', 'constructor', 'toString']) {
       expect(await call(method, {})).toMatchObject({ ok: false, error: expect.stringMatching(/unknown method/) });
     }
     expect(await call(42 as unknown as string)).toMatchObject({ ok: false, error: expect.stringMatching(/unknown method/) });
@@ -123,6 +123,50 @@ describe('plugin bridge', () => {
     const { storage, call } = setup();
     (storage.getJson as jest.Mock).mockRejectedValueOnce(new Error('disk'));
     expect(await call('storage.get', { key: 'a' })).toMatchObject({ ok: false, error: 'disk' });
+  })
+})
+
+describe('plugin bridge: http.request', () => {
+  function setupHttp(now?: () => number) {
+    const { storage } = memStorage();
+    const httpRequest = jest.fn(async () => ({ ok: true, status: 200, statusText: 'OK', url: 'https://api.example.com/', headers: {}, body: 'hi' }));
+    const bridge = createPluginBridge({ storage, getSettings: () => ({}), httpRequest, now });
+    let nextId = 1;
+    const call = (params?: unknown) => bridge.handleMessage({ type: 'request', id: nextId++, method: 'http.request', params });
+    return { httpRequest, call };
+  }
+
+  it('should forward the request (and only it) to the broker', async () => {
+    const { call, httpRequest } = setupHttp();
+    const req = { url: 'https://api.example.com/', method: 'POST', headers: { a: 'b' }, body: 'x', timeoutMs: 100, responseType: 'text' };
+    expect(await call(req)).toMatchObject({ ok: true, result: { status: 200, body: 'hi' } });
+    expect(httpRequest).toHaveBeenCalledWith(req);
+  })
+
+  it('should refuse undeclared parameters such as a typeId or widgetId', async () => {
+    const { call, httpRequest } = setupHttp();
+    expect(await call({ url: 'https://api.example.com/', typeId: 'com.other.plugin' })).toMatchObject({ ok: false, error: 'unknown parameter: typeId' });
+    expect(await call({ url: 'https://api.example.com/', allowedOrigins: ['*'] })).toMatchObject({ ok: false, error: 'unknown parameter: allowedOrigins' });
+    expect(httpRequest).not.toHaveBeenCalled();
+  })
+
+  it('should pass the broker\'s refusal back as an error', async () => {
+    const { call, httpRequest } = setupHttp();
+    httpRequest.mockRejectedValueOnce(new Error('url is not on an allowed origin'));
+    expect(await call({ url: 'https://evil.example/' })).toMatchObject({ ok: false, error: 'url is not on an allowed origin' });
+  })
+
+  it('should have its own, lower rate limit', async () => {
+    const { call } = setupHttp(() => 5000);
+    for (let i = 0; i < pluginBridgeLimits.maxHttpRequestsPerSecond; i++) {
+      expect(await call({ url: 'https://api.example.com/' })).toMatchObject({ ok: true });
+    }
+    expect(await call({ url: 'https://api.example.com/' })).toMatchObject({ ok: false, error: 'too many http requests' });
+  })
+
+  it('should refuse http when the host has no broker', async () => {
+    const { call } = setup();
+    expect(await call('http.request', { url: 'https://api.example.com/' })).toMatchObject({ ok: false, error: 'http is not available' });
   })
 })
 

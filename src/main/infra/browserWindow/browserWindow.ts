@@ -156,6 +156,15 @@ export function createRendererWindow(
     logToFile('info', 'renderer did-finish-load');
   });
 
+  // Defence in depth against WebRTC in plugin frames (docs/plugins.md). The
+  // app page itself never uses WebRTC, and webpage widgets are <webview>s with
+  // their own WebContents, so they keep the default. The policy is a renderer
+  // preference of this WebContents, so it covers the plugin frames (out-of-
+  // process subframes of it) too. It stops UDP (STUN, host/srflx candidates,
+  // UDP TURN) and hides local IPs; WebRTC over TCP (e.g. TURN over TCP/TLS) to
+  // a server stays possible, so it is not a full block.
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+
   // prevent leaving the app page (by dragging an image for example)
   win.webContents.on('will-navigate', evt => evt.preventDefault());
 

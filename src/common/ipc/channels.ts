@@ -14,6 +14,7 @@
 import { MenuItemsIpc } from '@common/base/menu';
 import { ProcessInfo, SystemMetrics } from '@common/base/process';
 import { PluginInfo } from '@common/base/plugin';
+import { PluginHttpRequest, PluginHttpResult } from '@common/base/pluginHttp';
 import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { ExecFileResult } from '@common/base/exec';
@@ -189,6 +190,15 @@ export type IpcPluginsSetEnabledRes = PluginInfo[];
 export const ipcPluginsGetDirChannel = makeIpcChannelName('plugins-get-dir');
 export type IpcPluginsGetDirArgs = [];
 export type IpcPluginsGetDirRes = string;
+
+/**
+ * A plugin's brokered http request, sent by its widget host (the app page),
+ * never by the plugin frame. Main checks the plugin is enabled and re-reads
+ * its approved allowed origins itself (see pluginHttp).
+ */
+export const ipcPluginsHttpRequestChannel = makeIpcChannelName('plugins-http-request');
+export type IpcPluginsHttpRequestArgs = [typeId: string, request: PluginHttpRequest];
+export type IpcPluginsHttpRequestRes = PluginHttpResult;
 
 export const ipcExportProfileChannel = makeIpcChannelName('export-profile');
 export type IpcExportProfileArgs = [];

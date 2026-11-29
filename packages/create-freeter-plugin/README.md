@@ -5,6 +5,8 @@ Starter files and SDK for third-party Freeter 3 widget plugins. The full guide
 
 - `template/`: a minimal plugin to copy and rename.
 - `examples/counter/`: a working sample (click counter with per-widget storage).
+- `examples/http-status/`: shows a URL's reply, fetched through Freeter's http broker,
+  styled with the app theme.
 - `sdk/freeter-plugin.d.ts`: types of `window.freeterPlugin`, the only API a plugin has.
 - `sdk/freeter-plugin-client.js`: the SDK client. Freeter injects it into every
   plugin frame, so plugins don't bundle it. It's here for reference.
@@ -37,11 +39,15 @@ After you edit the plugin's files, Freeter disables it until you enable it again
 | `freeterWidget.name` | required; shown in the palette |
 | `freeterWidget.description`, `minW`, `minH` | optional; sizes are 1–12 grid cells (default 2) |
 | `freeterWidget.settings` | optional; up to 20 `{ key, label, type: "string" \| "number" \| "boolean", default }` |
+| `freeterWidget.http.allowedOrigins` | optional; up to 10 exact https origins (`https://api.example.com`), no wildcards. The only places `freeterPlugin.http.request` can reach |
 
 Freeter renders the editor for the declared settings itself. The plugin reads them with
 `freeterPlugin.getSettings()` and `freeterPlugin.onSettingsChange(fn)`.
 
 The bundle runs as a classic script after the SDK client, inside a document that
 contains an empty `<div id="root">`. It can use DOM APIs, inline styles,
-`data:`/`blob:` images and `freeterPlugin.storage` (JSON values per widget). It cannot
-use the network, `eval`, remote resources, popups or nested frames.
+`data:`/`blob:` images, `freeterPlugin.storage` (JSON values per widget),
+`freeterPlugin.http.request` (to the allowed origins only; Freeter performs the
+request) and the theme (`--freeter-*` CSS variables, `onThemeChange`). It cannot open
+connections itself (fetch, XHR, WebSocket, WebRTC), use `eval`, remote resources or
+popups, or nest frames.

@@ -437,7 +437,7 @@ export function createApplicationSettingsComponent({
             moreInfo='A plugin is a folder with a package.json (freeterPlugin: true) in the plugins folder. Plugins are disabled until you enable them here. Enabling or disabling a plugin applies at once.'
           >
             <p className={styles['plugins-warning']}>
-              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can read its own widget settings and store data for its own widgets, but can\'t access files, programs, other widgets or saved secrets, and can\'t make web requests. The sandbox can\'t rule out every way of sending data out (such as WebRTC), so only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
+              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can read its own widget settings and store data for its own widgets, but can\'t access files, programs, other widgets or saved secrets. It can make web requests only to the sites listed for it below (Freeter sends them, without your cookies or saved secrets). The sandbox can\'t rule out every way of sending data out (such as WebRTC), so only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
             </p>
             <div className={styles['plugins-actions']}>
               <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>
@@ -458,6 +458,10 @@ export function createApplicationSettingsComponent({
                   </div>
                   {m && (m.widgetDescription || m.description) && <div>{m.widgetDescription || m.description}</div>}
                   <div className={styles['plugins-path']}>{p.path}</div>
+                  {m && <div data-testid='plugin-web-access'>{m.httpAllowedOrigins.length === 0
+                    ? 'Web access: none'
+                    : `Web access: ${m.httpAllowedOrigins.join(', ')}`}</div>}
+                  {p.npm && <div>{`From npm: ${p.npm.name} ${p.npm.version}, published by ${p.npm.publisher || 'unknown'}`}</div>}
                   {p.error && <div className={styles['plugins-error']}>{p.error}</div>}
                   {m && p.status !== 'invalid' && <label>
                     <input

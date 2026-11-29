@@ -8,8 +8,10 @@ import {
   ipcPluginsGetDirChannel, IpcPluginsGetDirArgs, IpcPluginsGetDirRes,
   ipcPluginsListChannel, IpcPluginsListArgs, IpcPluginsListRes,
   ipcPluginsSetEnabledChannel, IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes,
+  ipcPluginsHttpRequestChannel, IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes,
 } from '@common/ipc/channels';
 import { PluginProvider } from '@/infra/pluginProvider/pluginProvider';
+import { PluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
 import { PluginInfo, PluginManifest } from '@common/base/plugin';
 
 type Deps = {
@@ -17,16 +19,19 @@ type Deps = {
   /** asks the user (native dialog owned by main) to allow running the plugin's code */
   confirmEnable: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>;
   ensureDir: (dir: string) => Promise<void>;
+  pluginHttpBroker: PluginHttpBroker;
 }
 
 export function createPluginControllers({
   pluginProvider,
   confirmEnable,
   ensureDir,
+  pluginHttpBroker,
 }: Deps): [
     Controller<IpcPluginsListArgs, IpcPluginsListRes>,
     Controller<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>,
     Controller<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>,
+    Controller<IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes>,
   ] {
   return [{
     channel: ipcPluginsListChannel,
@@ -45,19 +50,44 @@ export function createPluginControllers({
       await ensureDir(pluginProvider.pluginsDir);
       return pluginProvider.pluginsDir;
     }
+  }, {
+    channel: ipcPluginsHttpRequestChannel,
+    handle: async (_event, typeId, request) => {
+      if (typeof typeId !== 'string') {
+        return { ok: false, error: 'invalid request' };
+      }
+      try {
+        return { ok: true, response: await pluginHttpBroker.request(typeId, request) };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : 'request failed' };
+      }
+    }
   }]
 }
 
 /** The consent text shown before a plugin is enabled. */
 export function pluginConsentMessage(info: PluginInfo & { manifest: PluginManifest }) {
   const m = info.manifest;
+  const origins = m.httpAllowedOrigins ?? [];
+  const network = origins.length === 0
+    ? 'and it can\'t make web requests or load remote content. '
+    : 'and it can\'t load remote content. It can send web requests, through Freeter, only to:\n'
+      + origins.map(o => `  • ${o}\n`).join('')
+      + 'Anything the plugin can see (its widget settings and data) can be sent to these sites. '
+      + 'No cookies or saved secrets are sent with these requests.\n\n';
+  const npm = info.npm
+    ? `Installed from npm: ${info.npm.name} ${info.npm.version}, published by ${info.npm.publisher || 'unknown'}. `
+      + 'npm packages are trust-on-install: Freeter checked the download against the registry, not the author.\n'
+    : '';
   return {
     title: 'Enable Plugin',
     message: `Enable the plugin "${m.widgetName}" (${m.name} ${m.version})?`,
     detail: 'Plugins are third-party code. Freeter runs this plugin in a sandbox: it can read its own widget settings '
       + 'and keep data for its own widgets, but it can\'t access your files, programs, other widgets or saved secrets, '
-      + 'and it can\'t make web requests or load remote content. The sandbox can\'t fully rule out every way of sending data out '
+      + network
+      + 'The sandbox can\'t fully rule out every way of sending data out '
       + '(such as WebRTC), so only enable plugins from authors you trust.\n\n'
+      + npm
       + `Location: ${info.path}\n`
       + `Code fingerprint (SHA-256): ${info.hash ?? ''}\n\n`
       + 'If the plugin\'s files change, it is disabled again until you re-approve it.',

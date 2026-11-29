@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "My Freeter plugin",
   "main": "index.js",
+  "files": ["index.js"],
+  "keywords": ["freeter-plugin"],
   "freeterPlugin": true,
   "freeterWidget": {
     "typeId": "com.example.my-plugin-widget",

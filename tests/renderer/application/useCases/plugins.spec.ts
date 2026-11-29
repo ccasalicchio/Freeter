@@ -16,7 +16,7 @@ import { WidgetType } from '@/base/widgetType';
 
 const enabled: PluginInfo = {
   dir: 'counter', path: '/p/counter', status: 'enabled', hash: 'a'.repeat(64),
-  manifest: { name: 'c', version: '1.0.0', description: '', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [] },
+  manifest: { name: 'c', version: '1.0.0', description: '', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [], httpAllowedOrigins: [] },
 };
 
 async function setup(listRes: PluginInfo[] = [enabled]) {
@@ -24,6 +24,7 @@ async function setup(listRes: PluginInfo[] = [enabled]) {
   const pluginProvider: PluginProvider = {
     list: jest.fn(async () => listRes),
     setEnabled: jest.fn(async () => listRes),
+    httpRequest: jest.fn(async () => ({ ok: false as const, error: 'x' })),
     getPluginsDir: jest.fn(async () => '/data/plugins'),
   };
   const createPluginWidgetType = jest.fn(i => ({ ...fixtureWidgetTypeA(), id: i.manifest.typeId }) as WidgetType);

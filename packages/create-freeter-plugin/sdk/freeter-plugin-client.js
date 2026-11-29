@@ -11,10 +11,54 @@
   var pending = {};
   var queue = [];
   var settingsListeners = [];
+  var themeListeners = [];
+  var theme = null;
 
-  ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCSessionDescription', 'RTCIceCandidate'].forEach(function (name) {
+  var rtcNames = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCSessionDescription', 'RTCIceCandidate'];
+  try {
+    Object.getOwnPropertyNames(window).forEach(function (name) {
+      if (/^(webkit)?RTC/.test(name) && rtcNames.indexOf(name) < 0) { rtcNames.push(name); }
+    });
+  } catch (e) { /* ignore */ }
+  rtcNames.forEach(function (name) {
     try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch (e) { /* ignore */ }
   });
+
+  function applyTheme(t) {
+    if (!t || typeof t !== 'object') { return; }
+    var style = document.documentElement.style;
+    var vars = t.vars && typeof t.vars === 'object' ? t.vars : {};
+    Object.keys(vars).forEach(function (k) {
+      if (/^[a-z][a-z0-9-]{0,40}$/.test(k) && typeof vars[k] === 'string') { style.setProperty('--freeter-' + k, vars[k]); }
+    });
+    if (t.colorScheme === 'light' || t.colorScheme === 'dark') {
+      style.setProperty('color-scheme', t.colorScheme);
+      style.setProperty('--freeter-color-scheme', t.colorScheme);
+    }
+    if (typeof t.fontFamily === 'string') { style.setProperty('--freeter-font-family', t.fontFamily); }
+    if (typeof t.fontSize === 'string') { style.setProperty('--freeter-font-size', t.fontSize); }
+    theme = Object.freeze({
+      vars: Object.freeze(JSON.parse(JSON.stringify(vars))),
+      colorScheme: t.colorScheme === 'dark' ? 'dark' : 'light',
+      fontFamily: String(t.fontFamily || ''),
+      fontSize: String(t.fontSize || '')
+    });
+  }
+
+  function emit(listeners, data) {
+    listeners.slice().forEach(function (fn) {
+      try { fn(data); } catch (e) { setTimeout(function () { throw e; }); }
+    });
+  }
+
+  function addListener(listeners, fn, name) {
+    if (typeof fn !== 'function') { throw new TypeError(name + ' expects a function'); }
+    listeners.push(fn);
+    return function () {
+      var i = listeners.indexOf(fn);
+      if (i >= 0) { listeners.splice(i, 1); }
+    };
+  }
 
   function onPortMessage(ev) {
     var msg = ev.data;
@@ -25,9 +69,10 @@
       delete pending[msg.id];
       if (msg.ok) { p.resolve(msg.result); } else { p.reject(new Error(String(msg.error))); }
     } else if (msg.type === 'event' && msg.event === 'settings') {
-      settingsListeners.slice().forEach(function (fn) {
-        try { fn(msg.data); } catch (e) { setTimeout(function () { throw e; }); }
-      });
+      emit(settingsListeners, msg.data);
+    } else if (msg.type === 'event' && msg.event === 'theme') {
+      applyTheme(msg.data);
+      if (theme) { emit(themeListeners, theme); }
     }
   }
 
@@ -53,14 +98,16 @@
   var api = {
     version: 1,
     getSettings: function () { return call('settings.get', {}); },
-    onSettingsChange: function (fn) {
-      if (typeof fn !== 'function') { throw new TypeError('onSettingsChange expects a function'); }
-      settingsListeners.push(fn);
-      return function () {
-        var i = settingsListeners.indexOf(fn);
-        if (i >= 0) { settingsListeners.splice(i, 1); }
-      };
+    onSettingsChange: function (fn) { return addListener(settingsListeners, fn, 'onSettingsChange'); },
+    getTheme: function () { return theme; },
+    onThemeChange: function (fn) {
+      var off = addListener(themeListeners, fn, 'onThemeChange');
+      if (theme) { var t = theme; setTimeout(function () { if (themeListeners.indexOf(fn) >= 0) { fn(t); } }); }
+      return off;
     },
+    http: Object.freeze({
+      request: function (req) { return call('http.request', req && typeof req === 'object' ? req : { url: req }); }
+    }),
     storage: Object.freeze({
       get: function (key) { return call('storage.get', { key: key }); },
       set: function (key, value) { return call('storage.set', { key: key, value: value }); },

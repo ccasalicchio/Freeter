@@ -11,7 +11,7 @@ import { PluginInfo, PluginManifest } from '@common/base/plugin';
 
 const info: PluginInfo & { manifest: PluginManifest } = {
   dir: 'counter', path: '/data/plugins/counter', status: 'disabled', hash: 'f'.repeat(64),
-  manifest: { name: 'freeter-plugin-counter', version: '1.0.0', description: '', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [] },
+  manifest: { name: 'freeter-plugin-counter', version: '1.0.0', description: '', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [], httpAllowedOrigins: [] },
 };
 
 function setup() {
@@ -20,17 +20,19 @@ function setup() {
     list: jest.fn(async () => [info]),
     setEnabled: jest.fn(async () => [info]),
     getFrame: jest.fn(),
+    getApprovedHttpOrigins: jest.fn(),
   };
   const confirmEnable = jest.fn(async () => true);
   const ensureDir = jest.fn(async () => undefined);
-  const [listCtrl, setEnabledCtrl, getDirCtrl] = createPluginControllers({ pluginProvider, confirmEnable, ensureDir });
-  return { pluginProvider, confirmEnable, ensureDir, listCtrl, setEnabledCtrl, getDirCtrl };
+  const pluginHttpBroker = { request: jest.fn(async () => ({ ok: true, status: 200, statusText: 'OK', url: 'https://api.example.com/', headers: {}, body: 'hi' })) };
+  const [listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl] = createPluginControllers({ pluginProvider, confirmEnable, ensureDir, pluginHttpBroker });
+  return { pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl };
 }
 
 describe('PluginControllers', () => {
   it('should not expose any channel returning plugin code', () => {
     expect(Object.keys(channels).filter(k => /^ipc.*Channel$/.test(k) && /plugin/i.test(k)).sort())
-      .toEqual(['ipcPluginsGetDirChannel', 'ipcPluginsListChannel', 'ipcPluginsSetEnabledChannel']);
+      .toEqual(['ipcPluginsGetDirChannel', 'ipcPluginsHttpRequestChannel', 'ipcPluginsListChannel', 'ipcPluginsSetEnabledChannel']);
     expect(Object.keys(channels)).not.toContain('ipcLoadPluginChannel');
   })
 
@@ -54,6 +56,22 @@ describe('PluginControllers', () => {
     expect(pluginProvider.list).toHaveBeenCalled();
   })
 
+  it('should pass a plugin http request to the broker and wrap the result', async () => {
+    const { httpCtrl, pluginHttpBroker } = setup();
+    expect(httpCtrl.channel).toBe(channels.ipcPluginsHttpRequestChannel);
+    const res = await httpCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId, { url: 'https://api.example.com/' });
+    expect(pluginHttpBroker.request).toHaveBeenCalledWith(info.manifest.typeId, { url: 'https://api.example.com/' });
+    expect(res).toEqual({ ok: true, response: expect.objectContaining({ status: 200, body: 'hi' }) });
+  })
+
+  it('should return a refused http request as an error result', async () => {
+    const { httpCtrl, pluginHttpBroker } = setup();
+    pluginHttpBroker.request.mockRejectedValueOnce(new Error('url is not on an allowed origin'));
+    expect(await httpCtrl.handle(fixtureIpcMainEvent(), info.manifest.typeId, { url: 'https://evil.example/' }))
+      .toEqual({ ok: false, error: 'url is not on an allowed origin' });
+    expect(await httpCtrl.handle(fixtureIpcMainEvent(), 7 as unknown as string, { url: 'x' })).toEqual({ ok: false, error: 'invalid request' });
+  })
+
   it('should return the plugins dir, creating it', async () => {
     const { getDirCtrl, ensureDir } = setup();
     expect(getDirCtrl.channel).toBe(channels.ipcPluginsGetDirChannel);
@@ -72,5 +90,20 @@ describe('pluginConsentMessage()', () => {
     expect(m.detail).toContain(info.hash);
     expect(m.detail).toMatch(/disabled again until you re-approve/);
     expect(m.buttons).toEqual(['Enable', 'Cancel']);
+    expect(m.detail).toMatch(/can't make web requests/);
+  })
+
+  it('should list the allowed origins the user approves', () => {
+    const m = pluginConsentMessage({ ...info, manifest: { ...info.manifest, httpAllowedOrigins: ['https://api.example.com', 'https://cdn.example.org:8443'] } });
+    expect(m.detail).not.toMatch(/can't make web requests/);
+    expect(m.detail).toContain('https://api.example.com');
+    expect(m.detail).toContain('https://cdn.example.org:8443');
+    expect(m.detail).toMatch(/can be sent to these sites/);
+  })
+
+  it('should show the npm package, version and publisher of an npm-installed plugin', () => {
+    const m = pluginConsentMessage({ ...info, npm: { name: '@acme/freeter-clock', version: '2.1.0', publisher: 'alice', integrity: 'sha512-x' } });
+    expect(m.detail).toContain('Installed from npm: @acme/freeter-clock 2.1.0, published by alice');
+    expect(m.detail).toMatch(/trust-on-install/);
   })
 })

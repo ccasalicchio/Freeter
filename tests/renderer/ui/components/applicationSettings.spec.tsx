@@ -320,7 +320,7 @@ describe('<ApplicationSettings />', () => {
   describe('Plugins', () => {
     const counter: PluginInfo = {
       dir: 'counter', path: '/data/plugins/counter', status: 'disabled', hash: 'a'.repeat(64),
-      manifest: { name: 'freeter-plugin-counter', version: '1.2.3', description: 'pkg desc', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: 'Counts clicks', minW: 2, minH: 2, main: 'index.js', settings: [] },
+      manifest: { name: 'freeter-plugin-counter', version: '1.2.3', description: 'pkg desc', typeId: 'io.freeter.example.counter', widgetName: 'Counter', widgetDescription: 'Counts clicks', minW: 2, minH: 2, main: 'index.js', settings: [], httpAllowedOrigins: [] },
     };
     const broken: PluginInfo = { dir: 'broken', path: '/data/plugins/broken', status: 'invalid', error: 'package.json is not valid JSON' };
 

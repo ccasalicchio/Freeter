@@ -7,6 +7,7 @@ import {
   IpcPluginsGetDirArgs, ipcPluginsGetDirChannel, IpcPluginsGetDirRes,
   IpcPluginsListArgs, ipcPluginsListChannel, IpcPluginsListRes,
   IpcPluginsSetEnabledArgs, ipcPluginsSetEnabledChannel, IpcPluginsSetEnabledRes,
+  IpcPluginsHttpRequestArgs, ipcPluginsHttpRequestChannel, IpcPluginsHttpRequestRes,
 } from '@common/ipc/channels';
 import { electronIpcRenderer } from '@/infra/mainApi/mainApi';
 import { PluginProvider } from '@/application/interfaces/pluginProvider';
@@ -21,5 +22,9 @@ export function createPluginProvider(): PluginProvider {
     getPluginsDir: () => electronIpcRenderer.invoke<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>(
       ipcPluginsGetDirChannel
     ),
+    httpRequest: (typeId, request) => {
+      const args: IpcPluginsHttpRequestArgs = [typeId, request];
+      return electronIpcRenderer.invoke<IpcPluginsHttpRequestArgs, IpcPluginsHttpRequestRes>(ipcPluginsHttpRequestChannel, ...args);
+    },
   }
 }

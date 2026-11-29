@@ -10,7 +10,7 @@ import { PluginInfo, PluginManifest } from '@common/base/plugin';
 import { WidgetType } from '@/base/widgetType';
 
 function plugin(typeId: string, status: PluginInfo['status'], widgetName = typeId): PluginInfo {
-  const manifest: PluginManifest = { name: typeId, version: '1.0.0', description: '', typeId, widgetName, widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [] };
+  const manifest: PluginManifest = { name: typeId, version: '1.0.0', description: '', typeId, widgetName, widgetDescription: '', minW: 2, minH: 2, main: 'index.js', settings: [], httpAllowedOrigins: [] };
   return { dir: typeId, path: `/p/${typeId}`, status, manifest, hash: 'a'.repeat(64) };
 }
 

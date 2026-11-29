@@ -107,6 +107,8 @@ import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { createPluginProtocolHandler } from '@/infra/pluginProvider/pluginProtocol';
 import { isPluginPermissionRequester, pluginSchemePrivileges } from '@/infra/pluginProvider/pluginSecurity';
 import { schemeFreeterPlugin } from '@common/base/plugin';
+import { createPluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
+import { resolvePluginE2eMode } from '@/infra/pluginProvider/pluginE2eMode';
 import { mkdir } from 'node:fs/promises';
 import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
@@ -132,9 +134,15 @@ if (v2DataDirRoot && !existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
 // third-party widget plugins: <data dir>/plugins/<dir>/package.json (docs/plugins.md).
 // The user's consent (enabled set + code hashes) is kept in userData, outside the
 // data dir, so profile imports, backups and MCP state writes never carry it.
+// e2e mode (FREETER_E2E_USER_DATA, see pluginE2eMode): plugins may also use
+// http://127.0.0.1:<port> origins, so the suite can test the http broker
+// against a local server. Normal runs accept https origins only.
+const pluginE2e = resolvePluginE2eMode(process.env);
+const pluginOriginPolicy = { allowLoopbackHttp: pluginE2e.allowLoopbackHttp };
 const pluginProvider = createPluginProvider({
   pluginsDir: join(dataDirRoot, 'plugins'),
   approvalsFilePath: join(userDataDir, 'plugin-approvals.json'),
+  originPolicy: pluginOriginPolicy,
 });
 
 // plain-text app log: <appData>/freeter3/freeter-data/logs/freeter.log
@@ -440,6 +448,12 @@ if (!app.requestSingleInstanceLock()) {
       ...createSafeStorageControllers({ safeStorageEncryptUseCase, safeStorageDecryptUseCase }),
       ...createPluginControllers({
         pluginProvider,
+        pluginHttpBroker: createPluginHttpBroker({
+          getApprovedOrigins: typeId => pluginProvider.getApprovedHttpOrigins(typeId),
+          request: performHttpRequest,
+          log: logToFile,
+          policy: pluginOriginPolicy,
+        }),
         ensureDir: async dir => { await mkdir(dir, { recursive: true }); },
         confirmEnable: async info => {
           const { title, message, detail, buttons } = pluginConsentMessage(info);

@@ -4,6 +4,7 @@
  */
 
 import { PluginInfo } from '@common/base/plugin';
+import { PluginHttpRequest, PluginHttpResult } from '@common/base/pluginHttp';
 
 /** Plugin discovery and consent, owned by the main process (see docs/plugins.md). */
 export interface PluginProvider {
@@ -12,4 +13,6 @@ export interface PluginProvider {
   setEnabled: (typeId: string, enabled: boolean) => Promise<PluginInfo[]>;
   /** the plugins directory (created if missing) */
   getPluginsDir: () => Promise<string>;
+  /** a plugin's brokered http request (main checks the plugin's approved origins) */
+  httpRequest: (typeId: string, request: PluginHttpRequest) => Promise<PluginHttpResult>;
 }
