@@ -4,11 +4,8 @@
   "created": "2026-11-27",
   "definition_of_done": "Merged to master via PR with CI green (test, prod, lint, typecheck) AND verified in an installed MSI build (n/a for docs-only items). upgrade/v3-roadmap is kept identical to master.",
   "paperclip": {
-    "companyId": null,
-    "projectId": null,
-    "projectWorkspaceId": null,
-    "sprintId": null,
-    "note": "set companyId/projectId to sync; see the skill's references/paperclip.md"
+    "mode": "local",
+    "note": "local tracking only (no Paperclip board); set mode back and companyId/projectId to re-enable"
   },
   "execution": {
     "mode": "subagent",
@@ -272,10 +269,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-27",
       "progress_note": "opening PR upgrade/v3-roadmap -> master",
       "done_at": "2026-11-27",
@@ -291,10 +284,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-27",
       "progress_note": "branch docs/roadmap-status-refresh",
       "done_at": "2026-11-27",
@@ -310,10 +299,6 @@
       "status": "done",
       "sprint": 5,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, wt-update",
       "done_at": "2026-11-28",
@@ -328,11 +313,7 @@
       "priority": "",
       "status": "todo",
       "sprint": null,
-      "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      }
+      "source_done_at_import": false
     },
     {
       "id": "T005",
@@ -344,10 +325,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "progress_note": "draft PR open; Windows gates green; awaiting #30/#29 merge + MSI keychain check",
       "started_at": "2026-11-27",
       "blocked_on": "Windows screen locked: installed-MSI check of renderer decrypt + settings dialog needs a click-through. Data-level MSI check PASSED 2026-11-27: real DPAPI, MCP create+update write enc:v1:, canary absent from all of %APPDATA%\\freeter3, get_widget masks ***",
@@ -365,10 +342,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-27",
       "progress_note": "draft PR open; Windows gates green; awaiting #30/#29 merge + MSI keychain check",
       "blocked_on": "Windows screen locked: installed-MSI check of renderer decrypt + settings dialog needs a click-through. Data-level MSI check PASSED 2026-11-27: real DPAPI, MCP create+update write enc:v1:, canary absent from all of %APPDATA%\\freeter3, get_widget masks ***",
@@ -386,10 +359,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, worktree wt-t007",
       "done_at": "2026-11-28",
@@ -405,10 +374,6 @@
       "status": "done",
       "sprint": 2,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, worktree wt-mcp3",
       "done_at": "2026-11-28",
@@ -424,10 +389,6 @@
       "status": "done",
       "sprint": 2,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, worktree wt-mcp3",
       "done_at": "2026-11-28",
@@ -443,10 +404,6 @@
       "status": "done",
       "sprint": 3,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, wt-mcp4",
       "done_at": "2026-11-28",
@@ -462,10 +419,6 @@
       "status": "done",
       "sprint": 1,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, worktree wt-t011",
       "done_at": "2026-11-28",
@@ -481,10 +434,6 @@
       "status": "done",
       "sprint": 2,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, worktree wt-mcp3",
       "done_at": "2026-11-28",
@@ -500,10 +449,6 @@
       "status": "done",
       "sprint": 3,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, wt-mcp4",
       "done_at": "2026-11-28",
@@ -519,10 +464,6 @@
       "status": "done",
       "sprint": 4,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-mon",
       "done_at": "2026-11-28",
@@ -538,10 +479,6 @@
       "status": "done",
       "sprint": 3,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-uptime",
       "done_at": "2026-11-28",
@@ -557,10 +494,6 @@
       "status": "done",
       "sprint": 4,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-mon",
       "done_at": "2026-11-28",
@@ -576,10 +509,6 @@
       "status": "done",
       "sprint": 4,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, wt-run",
       "done_at": "2026-11-28",
@@ -595,10 +524,6 @@
       "status": "done",
       "sprint": 5,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-browser",
       "done_at": "2026-11-28",
@@ -614,10 +539,6 @@
       "status": "done",
       "sprint": 5,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-browser",
       "done_at": "2026-11-28",
@@ -633,10 +554,6 @@
       "status": "done",
       "sprint": 6,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-29",
       "progress_note": "subagent opus, wt-multiwin",
       "done_at": "2026-11-29",
@@ -652,10 +569,6 @@
       "status": "done",
       "sprint": 6,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-29",
       "progress_note": "subagent opus, wt-plugins",
       "done_at": "2026-11-29",
@@ -671,10 +584,6 @@
       "status": "done",
       "sprint": 5,
       "source_done_at_import": false,
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-e2e",
       "done_at": "2026-11-28",
@@ -692,10 +601,6 @@
       "found_in_sprint": null,
       "found_at": "2026-11-27",
       "evidence": "PR #30 merged; CI main + Build (macos/ubuntu/windows) green on runs 46087351620/46087351716",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-27",
       "progress_note": "PR fix/ci-lockfile",
       "done_at": "2026-11-27"
@@ -712,10 +617,6 @@
       "found_in_sprint": 1,
       "found_at": "2026-11-28",
       "evidence": "PR #34 merged (008b428), CI green; installed MSI: File > Import of the v1 snapshot via the real dialog ran once in resync mode, 0 added / 0 duplicated (19/71/286 unchanged), 16 rootFolders kept, notes plain text, searches goog x2 + custom x3; resync on real data copies reproduced the hand-verified merge",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, worktree wt-import",
       "done_at": "2026-11-28"
@@ -732,10 +633,6 @@
       "found_in_sprint": 1,
       "found_at": "2026-11-28",
       "evidence": "PR #34 merged (008b428), CI green; installed MSI: File > Import of the v1 snapshot via the real dialog ran once in resync mode, 0 added / 0 duplicated (19/71/286 unchanged), 16 rootFolders kept, notes plain text, searches goog x2 + custom x3; resync on real data copies reproduced the hand-verified merge",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, worktree wt-import",
       "done_at": "2026-11-28"
@@ -752,10 +649,6 @@
       "found_in_sprint": 1,
       "found_at": "2026-11-28",
       "evidence": "PR #34 merged (008b428), CI green; installed MSI: File > Import of the v1 snapshot via the real dialog ran once in resync mode, 0 added / 0 duplicated (19/71/286 unchanged), 16 rootFolders kept, notes plain text, searches goog x2 + custom x3; resync on real data copies reproduced the hand-verified merge",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, worktree wt-import",
       "done_at": "2026-11-28"
@@ -772,10 +665,6 @@
       "found_in_sprint": 1,
       "found_at": "2026-11-28",
       "evidence": "PR #33 merged (1b516df), CI green; installed MSI daily auto-backup: 125/125 widget data keys identical to disk (was 0), live MCP token absent, MCP exported disabled+blank, github tokens blank",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "done_at": "2026-11-28"
     },
     {
@@ -790,10 +679,6 @@
       "found_in_sprint": null,
       "found_at": "2026-11-28",
       "evidence": "PR #35 merged (41907b5), CI green; installed MSI: all 4 actions refused by default; toggle ticked in Settings>AI then notification shown + backup written; unticked -> next call refused, saved off; read_monitors 3 monitors no ciphertext/credentials; get_widget token blank",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, worktree wt-mcp3",
       "done_at": "2026-11-28"
@@ -810,10 +695,6 @@
       "found_in_sprint": 2,
       "found_at": "2026-11-28",
       "evidence": "PR #37 merged (99e4a7d), CI green; installed MSI via real UI: run_commander refused when not opted in, refused for MCP-written cmd after UI opt-in, launched after user edited cmd in UI (log has no command text); MCP cannot set allowAiRun; MCP-written webhook refused; undo refused after a UI rename (kept user edit); undo of an MCP rename worked after an app restart",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent opus, wt-mcp4",
       "done_at": "2026-11-28"
@@ -830,10 +711,6 @@
       "found_in_sprint": 3,
       "found_at": "2026-11-28",
       "evidence": "PR #38 merged, CI green; installed MSI: create_widget made json-stat, prometheus-stat, loki-logs, influxdb-stat, code-snippet; password-vault refused; Loki and Influx render not-specified and fetch-failed states, Influx token written over MCP stored enc:v1 and decrypted on use. Not validated against a real Loki/InfluxDB server",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-mon",
       "done_at": "2026-11-28"
@@ -850,10 +727,6 @@
       "found_in_sprint": 5,
       "found_at": "2026-11-28",
       "evidence": "PR #45 (0e1cf8f): preload on/once register the stored wrapper and return an unsubscribe; 6 tests fail on the old code",
-      "paperclip": {
-        "issue_id": null,
-        "synced": false
-      },
       "started_at": "2026-11-29",
       "progress_note": "subagent opus, wt-multiwin",
       "done_at": "2026-11-29"
@@ -959,888 +832,5 @@
       "blocked": 0
     }
   ],
-  "paperclip_queue": [
-    {
-      "item_id": "T001",
-      "title": "Merge upgrade/v3-roadmap into master (32 commits from 2026-08-11..13 are not on fork/master despite ROADMAP saying \"all merged\")",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T002",
-      "title": "Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T005",
-      "title": "safeStorage widget API module: encrypt-on-save / decrypt-on-use for token settings",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T006",
-      "title": "Migrate token fields to safeStorage in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat, alert-inbox",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T007",
-      "title": "Profile export excludes decrypted secrets (exports encrypted blob, documented as non-portable)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T011",
-      "title": "MCP tools: freeter_get_app_info, freeter_set_theme",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T001",
-      "title": "Merge upgrade/v3-roadmap into master (32 commits from 2026-08-11..13 are not on fork/master despite ROADMAP saying \"all merged\")",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T001",
-      "title": "Merge upgrade/v3-roadmap into master (32 commits from 2026-08-11..13 are not on fork/master despite ROADMAP saying \"all merged\")",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T002",
-      "title": "Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T005",
-      "title": "Secret widget settings: WidgetType.secretSettings keys stored as enc:v1: ciphertext (encrypt in the settings-commit use case; MCP update_widget encrypts in main; plaintext legacy values migrate on save)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T006",
-      "title": "Use secretSettings + decrypt-on-use in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat (alert-inbox excluded: its token is a generated ingest secret matched in main by ingest.ts)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B001",
-      "title": "CI and Build workflows red since 2026-08-13: yarn.lock pulls @electron/node-gyp via git+ssh (no runner key); lockfile lacks per-OS @rollup native binaries",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B001",
-      "title": "CI and Build workflows red since 2026-08-13: yarn.lock pulls @electron/node-gyp via git+ssh (no runner key); lockfile lacks per-OS @rollup native binaries",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B001",
-      "title": "CI and Build workflows red since 2026-08-13: yarn.lock pulls @electron/node-gyp via git+ssh (no runner key); lockfile lacks per-OS @rollup native binaries",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T002",
-      "title": "Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T005",
-      "title": "Secret widget settings: WidgetType.secretSettings keys stored as enc:v1: ciphertext (encrypt in the settings-commit use case; MCP update_widget encrypts in main; plaintext legacy values migrate on save)",
-      "issue_type": "task",
-      "reason": "blocked",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T006",
-      "title": "Use secretSettings + decrypt-on-use in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat (alert-inbox excluded: its token is a generated ingest secret matched in main by ingest.ts)",
-      "issue_type": "task",
-      "reason": "blocked",
-      "queued_at": "2026-11-27",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T005",
-      "title": "Secret widget settings: WidgetType.secretSettings keys stored as enc:v1: ciphertext (encrypt in the settings-commit use case; MCP update_widget encrypts in main; plaintext legacy values migrate on save)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T006",
-      "title": "Use secretSettings + decrypt-on-use in github-ci, github-prs, grafana-alerts, grafana-panel, prometheus-stat, json-stat (alert-inbox excluded: its token is a generated ingest secret matched in main by ingest.ts)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B002",
-      "title": "Freeter 1 importer writes unknown web-query engine ids (custom/goog) so imported searches fall back to DuckDuckGo",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B003",
-      "title": "Re-import from Freeter 1 duplicates projects; add merge-by-name re-sync that preserves v3 settings (rootFolder, icons, v3-only widgets)",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T011",
-      "title": "MCP tools: freeter_get_app_info, freeter_set_theme",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T007",
-      "title": "Profile export excludes decrypted secrets (exports encrypted blob, documented as non-portable)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B004",
-      "title": "Freeter 1 importer leaves imported plain-text notes in Markdown view, which hides/alters text (passwords with * _ \\ < ~ etc.)",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B005",
-      "title": "Profile export and auto-backups contain no widget data (notes, to-dos, kanban): extractWidgetIds reads parsed.data but state is {ver,obj}",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T011",
-      "title": "MCP tools: freeter_get_app_info, freeter_set_theme",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T007",
-      "title": "Profile export excludes decrypted secrets (exports encrypted blob, documented as non-portable)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B005",
-      "title": "Profile export and auto-backups contain no widget data (notes, to-dos, kanban): extractWidgetIds reads parsed.data but state is {ver,obj}",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B006",
-      "title": "freeter_get_widget masks secrets by key name only; json-stat headersJson saved as plaintext before PR #33 is returned unmasked to MCP clients",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B004",
-      "title": "Freeter 1 importer leaves imported plain-text notes in Markdown view, which hides/alters text (passwords with * _ \\ < ~ etc.)",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B002",
-      "title": "Freeter 1 importer writes unknown web-query engine ids (custom/goog) so imported searches fall back to DuckDuckGo",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B003",
-      "title": "Re-import from Freeter 1 duplicates projects; add merge-by-name re-sync that preserves v3 settings (rootFolder, icons, v3-only widgets)",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B006",
-      "title": "freeter_get_widget masks secrets by key name only; json-stat headersJson saved as plaintext before PR #33 is returned unmasked to MCP clients",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T008",
-      "title": "Settings -> AI \"Allow AI to trigger actions\" toggle (default off), checked per call",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T009",
-      "title": "MCP tools: freeter_trigger_webhook, freeter_open_link, freeter_show_notification, freeter_backup_now",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T012",
-      "title": "MCP tool: freeter_read_monitors (status of all monitor-type widgets)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B004",
-      "title": "Freeter 1 importer leaves imported plain-text notes in Markdown view, which hides/alters text (passwords with * _ \\ < ~ etc.)",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B002",
-      "title": "Freeter 1 importer writes unknown web-query engine ids (custom/goog) so imported searches fall back to DuckDuckGo",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B003",
-      "title": "Re-import from Freeter 1 duplicates projects; add merge-by-name re-sync that preserves v3 settings (rootFolder, icons, v3-only widgets)",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B006",
-      "title": "freeter_get_widget masks secrets by key name only; json-stat headersJson saved as plaintext before PR #33 is returned unmasked to MCP clients",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T008",
-      "title": "Settings -> AI \"Allow AI to trigger actions\" toggle (default off), checked per call",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T009",
-      "title": "MCP tools: freeter_trigger_webhook, freeter_open_link, freeter_show_notification, freeter_backup_now",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T012",
-      "title": "MCP tool: freeter_read_monitors (status of all monitor-type widgets)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B007",
-      "title": "With actions enabled, an MCP token holder can retarget a webhook-button/link-opener via update_widget and then trigger it (outbound request / browser open to any http(s) address, incl. LAN)",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B004",
-      "title": "Freeter 1 importer leaves imported plain-text notes in Markdown view, which hides/alters text (passwords with * _ \\ < ~ etc.)",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B002",
-      "title": "Freeter 1 importer writes unknown web-query engine ids (custom/goog) so imported searches fall back to DuckDuckGo",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B003",
-      "title": "Re-import from Freeter 1 duplicates projects; add merge-by-name re-sync that preserves v3 settings (rootFolder, icons, v3-only widgets)",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B006",
-      "title": "freeter_get_widget masks secrets by key name only; json-stat headersJson saved as plaintext before PR #33 is returned unmasked to MCP clients",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T008",
-      "title": "Settings -> AI \"Allow AI to trigger actions\" toggle (default off), checked per call",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T009",
-      "title": "MCP tools: freeter_trigger_webhook, freeter_open_link, freeter_show_notification, freeter_backup_now",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T012",
-      "title": "MCP tool: freeter_read_monitors (status of all monitor-type widgets)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B007",
-      "title": "With actions enabled, an MCP token holder can retarget a webhook-button/link-opener via update_widget and then trigger it (outbound request / browser open to any http(s) address, incl. LAN)",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T010",
-      "title": "MCP tool: freeter_run_commander with per-widget \"AI may run this\" opt-in",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T013",
-      "title": "MCP undo hardening: persist stack to disk + conflict guard (hash compare)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T015",
-      "title": "Uptime Kuma + Healthchecks.io status tiles",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B007",
-      "title": "With actions enabled, an MCP token holder can retarget a webhook-button/link-opener via update_widget and then trigger it (outbound request / browser open to any http(s) address, incl. LAN)",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T010",
-      "title": "MCP tool: freeter_run_commander with per-widget \"AI may run this\" opt-in",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T013",
-      "title": "MCP undo hardening: persist stack to disk + conflict guard (hash compare)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T015",
-      "title": "Uptime Kuma + Healthchecks.io status tiles",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B007",
-      "title": "With actions enabled, an MCP token holder can retarget a webhook-button/link-opener via update_widget and then trigger it (outbound request / browser open to any http(s) address, incl. LAN)",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T010",
-      "title": "MCP tool: freeter_run_commander with per-widget \"AI may run this\" opt-in",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T013",
-      "title": "MCP undo hardening: persist stack to disk + conflict guard (hash compare)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T015",
-      "title": "Uptime Kuma + Healthchecks.io status tiles",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B008",
-      "title": "freeter_create_widget cannot create prometheus-stat, json-stat, grafana-alerts, grafana-panel, port-watcher, reminders (type enum out of date)",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B008",
-      "title": "freeter_create_widget cannot create prometheus-stat, json-stat, grafana-alerts, grafana-panel, port-watcher, reminders (type enum out of date)",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T014",
-      "title": "Loki logs tail widget (LogQL query_range, tail-follow)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T016",
-      "title": "InfluxDB v2 (Flux) stat widget",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T017",
-      "title": "Code Snippet \"Run\" via configured interpreter (dev plan A6)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B008",
-      "title": "freeter_create_widget cannot create prometheus-stat, json-stat, grafana-alerts, grafana-panel, port-watcher, reminders (type enum out of date)",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T014",
-      "title": "Loki logs tail widget (LogQL query_range, tail-follow)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T016",
-      "title": "InfluxDB v2 (Flux) stat widget",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T017",
-      "title": "Code Snippet \"Run\" via configured interpreter (dev plan A6)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B008",
-      "title": "freeter_create_widget cannot create prometheus-stat, json-stat, grafana-alerts, grafana-panel, port-watcher, reminders (type enum out of date)",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T014",
-      "title": "Loki logs tail widget (LogQL query_range, tail-follow)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T016",
-      "title": "InfluxDB v2 (Flux) stat widget",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T017",
-      "title": "Code Snippet \"Run\" via configured interpreter (dev plan A6)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T022",
-      "title": "Make Playwright E2E real for Electron (currently non-functional scaffolding)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T018",
-      "title": "Browser widget downloads panel",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T019",
-      "title": "Browser widget reader mode",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T003",
-      "title": "Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T022",
-      "title": "Make Playwright E2E real for Electron (currently non-functional scaffolding)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T018",
-      "title": "Browser widget downloads panel",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T019",
-      "title": "Browser widget reader mode",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T003",
-      "title": "Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B009",
-      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
-      "issue_type": "bug",
-      "reason": "defect",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T022",
-      "title": "Make Playwright E2E real for Electron (currently non-functional scaffolding)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T018",
-      "title": "Browser widget downloads panel",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T019",
-      "title": "Browser widget reader mode",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T003",
-      "title": "Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-28",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T020",
-      "title": "Multi-window (open a project in its own window)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T021",
-      "title": "Plugin discovery (Phase 10)",
-      "issue_type": "task",
-      "reason": "planned",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B009",
-      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
-      "issue_type": "bug",
-      "reason": "planned",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T020",
-      "title": "Multi-window (open a project in its own window)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B009",
-      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
-      "issue_type": "bug",
-      "reason": "started",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T021",
-      "title": "Plugin discovery (Phase 10)",
-      "issue_type": "task",
-      "reason": "started",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T021",
-      "title": "Plugin discovery (Phase 10)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "T020",
-      "title": "Multi-window (open a project in its own window)",
-      "issue_type": "task",
-      "reason": "done",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    },
-    {
-      "item_id": "B009",
-      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
-      "issue_type": "bug",
-      "reason": "done",
-      "queued_at": "2026-11-29",
-      "synced": false,
-      "issue_id": null
-    }
-  ]
+  "paperclip_queue": []
 }
