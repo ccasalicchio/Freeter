@@ -1584,6 +1584,9 @@ export function createFreeterMcpServer({
     stop(): void {
       if (httpServer) {
         httpServer.close();
+        // close() alone keeps idle keep-alive connections open, which would go on being
+        // served by this (stopped, possibly differently configured) server
+        httpServer.closeAllConnections();
         httpServer = null;
         logToFile('info', 'mcp server stopped');
       }

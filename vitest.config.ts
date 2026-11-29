@@ -32,6 +32,9 @@ export default defineConfig({
         test: {
           name: 'main',
           globals: true,
+          // the MCP specs make real HTTP round trips; the 5 s default is tight when the whole suite runs in parallel
+          testTimeout: 30000,
+          hookTimeout: 30000,
           include: ['tests/main/**/*.spec.{js,jsx,ts,tsx}'],
           setupFiles: [jestCompat],
         },

@@ -3,9 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import net from 'node:net';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { startMcpTestServer } from './startMcpTestServer';
 import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { createObjectManager } from '@common/base/objectManager';
 import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
@@ -60,35 +58,6 @@ function fixtureAppJson() {
   });
 }
 
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForListening(port: number): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const ok = await new Promise<boolean>(resolve => {
-      const sock = net.connect(port, '127.0.0.1');
-      sock.once('connect', () => {
-        sock.destroy();
-        resolve(true);
-      });
-      sock.once('error', () => resolve(false));
-    });
-    if (ok) {
-      return;
-    }
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  throw new Error(`MCP test server did not start listening on port ${port}`);
-}
-
 async function setup(opts: { appDataStorage?: DataStorage; widgetStorages?: Record<string, DataStorage> } = {}) {
   const appDataStorage = opts.appDataStorage ?? createMemoryStorage({ app: fixtureAppJson() });
   const widgetStorages: Record<string, DataStorage> = opts.widgetStorages ?? { SN1: createMemoryStorage({ code: userCode }) };
@@ -116,13 +85,7 @@ async function setup(opts: { appDataStorage?: DataStorage; widgetStorages?: Reco
     backupNow: jest.fn(),
     execCmdLines,
   });
-  const port = await getFreePort();
-  server.start({ enabled: true, port, token: mcpToken, allowActions: true });
-  await waitForListening(port);
-  const client = new Client({ name: 'test', version: '1.0.0' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${mcpToken}` } }
-  }));
+  const { client } = await startMcpTestServer(server, { enabled: true, token: mcpToken, allowActions: true }, mcpToken);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await client.callTool({ name, arguments: args });
     return { isError: !!res.isError, text: (res.content as { text: string }[]).map(c => c.text).join('\n') };

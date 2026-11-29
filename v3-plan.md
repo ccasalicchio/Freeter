@@ -467,15 +467,15 @@ guard and no permissions. It talks to its widget host over a per-widget `Message
 
 ## Phase 11 — Developer Experience
 
-| Item | Detail |
-|---|---|
-| **Storybook** | Isolated UI component dev; story per widget |
-| **Playwright E2E** | Smoke tests for golden paths per widget |
-| **Renovate** | Automated dep update PRs |
-| **Changesets** | Semver + auto-generated `CHANGELOG.md` |
-| **TSDoc** | All IPC channels and widget interfaces documented |
-| **Widget dev guide** | `docs/widget-development.md` tutorial |
-| **Plugin starter** | `npx create-freeter-plugin` scaffold |
+| Item | Status | Detail |
+|---|---|---|
+| **Storybook** | Done (T029) | Isolated UI component dev. Storybook 10 + Vite, theme switcher, stories for shared UI and Note, Uptime Status and Prometheus Stat widgets (mocked `widgetApi`); CI builds it, a Vitest smoke test renders every story. More widgets can be added one `widget.stories.tsx` at a time |
+| **Playwright E2E** | Done | Smoke tests for golden paths per widget |
+| **Renovate** | Not done | Automated dep update PRs |
+| **Changesets** | Done (T029) | Semver + auto-generated `CHANGELOG.md` through `yarn changeset` / `yarn changeset:version`; no npm publishing |
+| **TSDoc** | Not assessed | All IPC channels and widget interfaces documented |
+| **Widget dev guide** | Done | `docs/widget-development.md` tutorial |
+| **Plugin starter** | Done | `npx create-freeter-plugin` scaffold |
 
 ---
 

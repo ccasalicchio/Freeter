@@ -34,6 +34,9 @@ jobs:
       - name: Run Type-checking for Tests
         run: yarn run test:typecheck
 
+      - name: Build Storybook
+        run: yarn run build-storybook
+
   # Real-Electron smoke tests (Playwright). Kept non-blocking until they have proven
   # stable on GitHub's Linux runners: Electron needs a display (xvfb) and --no-sandbox
   # there, which is the part that can't be verified locally.

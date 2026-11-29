@@ -19,6 +19,11 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   (`appData/freeter3`) with one-time migration — v1, v2 and v3 run side-by-side
 - Diagnostics: app log (`freeter-data/logs/freeter.log`), Windows Event Log
   reporting, fatal-error dialogs, renderer failure capture
+- **Developer experience** (Phase 11, T029): Storybook 10 (React + Vite) with the app's theme CSS, a toolbar theme
+  switcher over the 8 themes and stories for the shared UI (buttons, action bar, setting blocks, modal screens, icon
+  gallery, project switcher) and three widgets (Note, Uptime Status, Prometheus Stat) over a mocked widget API; CI
+  builds it and a Vitest smoke test renders every story. Changesets drives the version bump and `CHANGELOG.md`.
+  Playwright e2e and the plugin scaffold were already done. Not done from Phase 11: Renovate, TSDoc coverage
 - Test suite repaired: Vitest projects, jest→vi migration — 231 files /
   1359 tests green (was fully broken since May)
 - Tabbed Application Settings (General / Appearance / Backup)
