@@ -1011,6 +1011,13 @@ export const mcpCreatableWidgetTypes = [
  *   MCP would have no valid token to receive alerts with;
  * - password-vault: its entries are OS-keychain data, not settings, which MCP
  *   must not create or see.
+ *
+ * Plugin widget types (third-party, reverse-domain ids such as
+ * `com.example.counter`, see docs/plugins.md) are in neither list: they exist
+ * only at runtime, are not in src/renderer/widgets/index.ts (so the sync test
+ * doesn't see them), and freeter_create_widget's z.enum of
+ * mcpCreatableWidgetTypes rejects them. MCP never creates plugin widgets, so a
+ * plugin can't be placed (and its code run) without the user adding it.
  */
 export const mcpExcludedWidgetTypes = ['alert-inbox', 'password-vault'] as const;
 

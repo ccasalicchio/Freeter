@@ -11,9 +11,10 @@ import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow as ElectronBrowserWindow, session } from 'electron';
+import { app, BrowserWindow as ElectronBrowserWindow, dialog, session } from 'electron';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
-import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
+import { createAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
+import { registerProtocols } from '@/infra/protocolHandler/protocolHandler';
 import { registerControllers } from '@/controllers/controller';
 import { createAppDataStorageControllers } from '@/controllers/appDataStorage';
 import { createGetTextFromAppDataStorageUseCase } from '@/application/useCases/appDataStorage/getTextFromAppDataStorage';
@@ -101,8 +102,12 @@ import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
 import { createAutoBackup } from '@/infra/autoBackup/autoBackup';
 import { performHttpRequest } from '@/infra/httpRequest/httpRequest';
 import { showDesktopNotification } from '@/infra/notifications/notifications';
-import { createPluginControllers } from '@/controllers/plugin';
+import { createPluginControllers, pluginConsentMessage } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
+import { createPluginProtocolHandler } from '@/infra/pluginProvider/pluginProtocol';
+import { isPluginPermissionRequester, pluginSchemePrivileges } from '@/infra/pluginProvider/pluginSecurity';
+import { schemeFreeterPlugin } from '@common/base/plugin';
+import { mkdir } from 'node:fs/promises';
 import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
 // the app's windows (T020: one primary window, plus per-project windows)
@@ -123,6 +128,14 @@ if (v2DataDirRoot && !existsSync(dataDirRoot) && existsSync(v2DataDirRoot)) {
     // fall back to a fresh profile if the copy fails
   }
 }
+
+// third-party widget plugins: <data dir>/plugins/<dir>/package.json (docs/plugins.md).
+// The user's consent (enabled set + code hashes) is kept in userData, outside the
+// data dir, so profile imports, backups and MCP state writes never carry it.
+const pluginProvider = createPluginProvider({
+  pluginsDir: join(dataDirRoot, 'plugins'),
+  approvalsFilePath: join(userDataDir, 'plugin-approvals.json'),
+});
 
 // plain-text app log: <appData>/freeter3/freeter-data/logs/freeter.log
 initFileLog(join(dataDirRoot, 'logs', 'freeter.log'));
@@ -146,7 +159,15 @@ if (!app.requestSingleInstanceLock()) {
   const processInfo = processProvider.getProcessInfo();
   const { isDevMode } = processInfo;
 
-  registerAppFileProtocol(isDevMode);
+  // registerSchemesAsPrivileged() can be called only once: all schemes go here
+  registerProtocols([
+    createAppFileProtocol(isDevMode),
+    {
+      scheme: schemeFreeterPlugin,
+      privileges: pluginSchemePrivileges,
+      handler: createPluginProtocolHandler(typeId => pluginProvider.getFrame(typeId)),
+    },
+  ]);
 
   // Some keypoints for the user-agent spoofing.
   // 1. User agent cannot be modified on per website basis, as it will cause
@@ -332,7 +353,13 @@ if (!app.requestSingleInstanceLock()) {
     const safeStorageEncryptUseCase = createSafeStorageEncryptUseCase({ safeStorageProvider });
     const safeStorageDecryptUseCase = createSafeStorageDecryptUseCase({ safeStorageProvider });
 
-    const pluginProvider = createPluginProvider();
+    // plugin frames get no permissions (camera, notifications, clipboard, ...);
+    // everything else keeps Electron's default (granted)
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback, details) => {
+      callback(!isPluginPermissionRequester(details.requestingUrl));
+    });
+    session.defaultSession.setPermissionCheckHandler((_wc, _permission, requestingOrigin, details) =>
+      !isPluginPermissionRequester(details.requestingUrl, requestingOrigin));
 
     // Webpage widget downloads (will-download of the webview sessions)
     const downloadManager = createDownloadManager({
@@ -411,7 +438,20 @@ if (!app.requestSingleInstanceLock()) {
         isSnippetCodeWrittenByMcp: (widgetId, code) => mcpServer.isSnippetCodeWrittenByMcp(widgetId, code)
       }),
       ...createSafeStorageControllers({ safeStorageEncryptUseCase, safeStorageDecryptUseCase }),
-      ...createPluginControllers({ pluginProvider }),
+      ...createPluginControllers({
+        pluginProvider,
+        ensureDir: async dir => { await mkdir(dir, { recursive: true }); },
+        confirmEnable: async info => {
+          const { title, message, detail, buttons } = pluginConsentMessage(info);
+          const opts = { type: 'warning' as const, title, message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true };
+          // parent the consent dialog to the window the user is in (multi-window), else the primary
+          const win = (ElectronBrowserWindow.getFocusedWindow() ?? appWindows?.getPrimaryWindow() ?? null) as unknown as ElectronBrowserWindow | null;
+          const { response } = win && !win.isDestroyed()
+            ? await dialog.showMessageBox(win, opts)
+            : await dialog.showMessageBox(opts);
+          return response === 0;
+        },
+      }),
       ...createProfileControllers({
         // an import replaces the state: locked, but never rebased on window patches
         appDataStorage: appStateSync.wrapDataStorage(appDataStorage, { rebaseWrites: false }),

@@ -7,6 +7,7 @@ import { BrowserWindowConstructorOptions, BrowserWindow as ElectronBrowserWindow
 import { logToFile } from '@/infra/logger/fileLog';
 import { GetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
 import { SetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
+import { shouldAllowSubframeNavigation } from '@/infra/pluginProvider/pluginSecurity';
 
 const minWidth = 1200;
 const minHeight = 600;
@@ -157,6 +158,33 @@ export function createRendererWindow(
 
   // prevent leaving the app page (by dragging an image for example)
   win.webContents.on('will-navigate', evt => evt.preventDefault());
+
+  // the only iframes of the app page are sandboxed plugin frames: a frame may
+  // only be loaded with a plugin frame URL, by the app page (never navigate
+  // itself elsewhere or nest frames); see pluginSecurity
+  win.webContents.on('will-frame-navigate', details => {
+    if (details.isMainFrame) {
+      return;
+    }
+    const mainFrame = win.webContents.mainFrame;
+    const isSameFrame = (f: Electron.WebFrameMain | null | undefined) => !!f && f.processId === mainFrame.processId && f.routingId === mainFrame.routingId;
+    const ancestorUrls: string[] = [];
+    for (let p = details.frame?.parent; p && !isSameFrame(p); p = p.parent) {
+      ancestorUrls.push(p.url);
+    }
+    const allowed = shouldAllowSubframeNavigation({
+      url: details.url,
+      isMainFrame: false,
+      frameUrl: details.frame?.url ?? '',
+      ancestorUrls,
+      isChildOfMainFrame: isSameFrame(details.frame?.parent),
+      initiatedByMainFrame: details.initiator === null || details.initiator === undefined || isSameFrame(details.initiator),
+    });
+    if (!allowed) {
+      logToFile('warn', `blocked a subframe navigation to ${details.url.slice(0, 200)}`);
+      details.preventDefault();
+    }
+  });
 
   // set original user-agent for urls requiring it
   win.webContents.on('will-attach-webview', (_, wp, params) => {

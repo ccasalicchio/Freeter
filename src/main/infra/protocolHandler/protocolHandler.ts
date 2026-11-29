@@ -5,23 +5,32 @@
 
 import { app, protocol } from 'electron';
 
+export interface ProtocolRegistration {
+  scheme: string;
+  privileges: Electron.CustomScheme['privileges'];
+  handler: (request: Request) => (Response) | (Promise<Response>);
+}
+
+/** Privileges of the app's own freeter-file:// scheme */
+export const appFileSchemePrivileges: Electron.CustomScheme['privileges'] = {
+  standard: true,
+  secure: true,
+  supportFetchAPI: true,
+  stream: true
+};
+
 /**
+ * Registers all custom protocols of the app.
+ * `protocol.registerSchemesAsPrivileged()` can be called only once, so every
+ * scheme must be passed in this one call.
+ *
  * Should be called **before `app` is ready**
  */
-export function registerProtocol(
-  scheme: string,
-  handler: (request: Request) => (Response) | (Promise<Response>)
-): void {
-  protocol.registerSchemesAsPrivileged([{
-    scheme,
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true
-    }
-  }])
+export function registerProtocols(registrations: ProtocolRegistration[]): void {
+  protocol.registerSchemesAsPrivileged(registrations.map(({ scheme, privileges }) => ({ scheme, privileges })));
   app.whenReady().then(() => {
-    protocol.handle(scheme, handler)
+    for (const { scheme, handler } of registrations) {
+      protocol.handle(scheme, handler);
+    }
   });
 }

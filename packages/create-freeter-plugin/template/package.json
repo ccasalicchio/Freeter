@@ -5,9 +5,13 @@
   "main": "index.js",
   "freeterPlugin": true,
   "freeterWidget": {
-    "typeId": "my-plugin-widget",
+    "typeId": "com.example.my-plugin-widget",
     "name": "My Plugin Widget",
+    "description": "A widget created from the plugin starter template.",
     "minW": 2,
-    "minH": 2
+    "minH": 2,
+    "settings": [
+      { "key": "message", "label": "Message", "type": "string", "default": "Hello from my plugin!" }
+    ]
   }
 }

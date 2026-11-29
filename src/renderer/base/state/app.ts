@@ -50,7 +50,7 @@ export function initAppStateWidgets(appState: AppState): AppState {
 
 /** The persisted part of the ui state (the rest is runtime-only) */
 export function getPersistentUiState(ui: UiState) {
-  const { copy, dragDrop, editMode, palette, memSaver, modalScreens, updateCheck, widgetDataRevs, worktable, ...persistentUi } = ui
+  const { copy, dragDrop, editMode, palette, plugins, memSaver, modalScreens, updateCheck, widgetDataRevs, worktable, ...persistentUi } = ui
   return persistentUi;
 }
 

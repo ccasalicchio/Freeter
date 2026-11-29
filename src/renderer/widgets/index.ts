@@ -71,16 +71,9 @@ const builtinWidgetTypes = [
   reminders,
 ] as unknown as WidgetType<WidgetSettings>[];
 
+// Plugin widget types are not registered here: they are added to the app state
+// at runtime (see base/plugins.ts) and can never replace a built-in type.
 const allWidgetTypes = [...builtinWidgetTypes];
-
-export function registerWidgetType(type: WidgetType<WidgetSettings>): void {
-  const existingIdx = allWidgetTypes.findIndex(t => t.id === type.id);
-  if (existingIdx >= 0) {
-    allWidgetTypes[existingIdx] = type;
-  } else {
-    allWidgetTypes.push(type);
-  }
-}
 
 export function getAllWidgetTypes(): WidgetType<WidgetSettings>[] {
   return allWidgetTypes;

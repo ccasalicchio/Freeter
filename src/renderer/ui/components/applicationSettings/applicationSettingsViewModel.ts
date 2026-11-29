@@ -18,6 +18,9 @@ import { ApplyUpdatesConfigUseCase } from '@/application/useCases/updateCheck/ap
 import { GetAboutInfoUseCase } from '@/application/useCases/about/getAboutInfo';
 import { resolveIncludePrereleases } from '@common/base/updateCheck';
 import { describeUpdateCheckResult } from '@/base/updateCheck';
+import { RefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlugins';
+import { SetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
+import { OpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
 
 type Deps = {
   useAppState: UseAppState;
@@ -31,6 +34,9 @@ type Deps = {
   checkForUpdatesNowUseCase: CheckForUpdatesNowUseCase;
   applyUpdatesConfigUseCase: ApplyUpdatesConfigUseCase;
   getAboutInfoUseCase: GetAboutInfoUseCase;
+  refreshPluginsUseCase: RefreshPluginsUseCase;
+  setPluginEnabledUseCase: SetPluginEnabledUseCase;
+  openPluginsFolderUseCase: OpenPluginsFolderUseCase;
 }
 
 export function createApplicationSettingsViewModelHook({
@@ -45,6 +51,9 @@ export function createApplicationSettingsViewModelHook({
   checkForUpdatesNowUseCase,
   applyUpdatesConfigUseCase,
   getAboutInfoUseCase,
+  refreshPluginsUseCase,
+  setPluginEnabledUseCase,
+  openPluginsFolderUseCase,
 }: Deps) {
   const appVersion = getAboutInfoUseCase().productInfo.version;
   const hotkeyOptions = getMainHotkeyOptionsUseCase();
@@ -57,8 +66,10 @@ export function createApplicationSettingsViewModelHook({
       appConfig,
       updateChecking,
       updateLastResult,
+      plugins,
     } = useAppState(state => ({
       appConfig: state.ui.modalScreens.data.applicationSettings.appConfig,
+      plugins: state.ui.plugins.list,
       updateChecking: state.ui.updateCheck.checking,
       updateLastResult: state.ui.updateCheck.lastResult,
     }))
@@ -91,9 +102,24 @@ export function createApplicationSettingsViewModelHook({
       }
     }, [appConfig]);
 
+    // plugin changes apply at once (main owns the consent), not on OK
+    const onPluginEnabledChange = useCallback((typeId: string, enabled: boolean) => {
+      void setPluginEnabledUseCase(typeId, enabled);
+    }, []);
+    const onReloadPluginsClick = useCallback(() => {
+      void refreshPluginsUseCase();
+    }, []);
+    const onOpenPluginsFolderClick = useCallback(() => {
+      void openPluginsFolderUseCase();
+    }, []);
+
     return {
       appConfig,
       appVersion,
+      plugins,
+      onPluginEnabledChange,
+      onReloadPluginsClick,
+      onOpenPluginsFolderClick,
       // the channel the select shows (automatic resolves by the app version)
       includePrereleases: appConfig ? resolveIncludePrereleases(appConfig.updates.includePrereleases, appVersion) : false,
       updateChecking,

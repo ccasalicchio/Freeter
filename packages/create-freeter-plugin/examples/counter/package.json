@@ -1,0 +1,19 @@
+{
+  "name": "freeter-plugin-counter",
+  "version": "1.0.0",
+  "description": "Sample Freeter plugin: a click counter that keeps its count per widget.",
+  "main": "index.js",
+  "license": "GPL-3.0-or-later",
+  "freeterPlugin": true,
+  "freeterWidget": {
+    "typeId": "io.freeter.example.counter",
+    "name": "Counter (Sample Plugin)",
+    "description": "Counts clicks; the count is stored per widget.",
+    "minW": 2,
+    "minH": 2,
+    "settings": [
+      { "key": "label", "label": "Label", "type": "string", "default": "Clicks" },
+      { "key": "step", "label": "Step", "type": "number", "default": 1 }
+    ]
+  }
+}
