@@ -87,7 +87,8 @@ function createHub(storedText: string | undefined) {
 
 async function openWindow(hub: ReturnType<typeof createHub>, id: number, options: AppStateSyncOptions, onLostCurrentProject?: () => void, debounceMs = 5) {
   const storage = createSyncedAppStateStorage({ syncProvider: hub.provider(id), options, debounceMs, onLostCurrentProject });
-  const { promise, resolve } = Promise.withResolvers<void>();
+  let resolve!: () => void;
+  const promise = new Promise<void>(r => { resolve = r; });
   const [store] = createAppStore({ stateStorage: storage }, initialState(), () => {
     storage.attachStore(store);
     resolve();
