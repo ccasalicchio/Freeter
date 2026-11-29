@@ -17,8 +17,10 @@ import { electronIpcRenderer } from '@/infra/mainApi/mainApi';
 import { DownloadsProvider } from '@/application/interfaces/downloadsProvider';
 
 export function createDownloadsProvider(): DownloadsProvider {
-  // One IPC subscription for the app lifetime, fanned out locally: listeners come and go
-  // with widgets (and webview restarts), so none of them touches ipcRenderer directly.
+  // One IPC subscription for the renderer lifetime, fanned out locally: listeners come and
+  // go with widgets (and webview restarts). Since B009, per-listener IPC subscriptions
+  // would also unsubscribe correctly, but one shared listener keeps a single IPC handler
+  // however many Webpage widgets are mounted.
   const listeners = new Set<(download: DownloadInfo) => void>();
   let subscribed = false;
   const subscribe = () => {

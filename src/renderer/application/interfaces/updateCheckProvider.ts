@@ -13,5 +13,6 @@ export interface UpdateCheckProvider {
   getStatus: () => Promise<UpdateCheckResult | null>;
   setConfig: (config: UpdateCheckConfig) => Promise<void>;
   /** results of scheduled (and manual) checks pushed by main */
-  onStatusChanged: (listener: (result: UpdateCheckResult) => void) => void;
+  /** returns an unsubscribe function */
+  onStatusChanged: (listener: (result: UpdateCheckResult) => void) => () => void;
 }
