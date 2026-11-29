@@ -39,6 +39,11 @@ export function createApplicationSettingsComponent({
 
     const {
       appConfig,
+      appVersion,
+      includePrereleases,
+      updateChecking,
+      updateStatusText,
+      onCheckForUpdatesClick,
       hotkeyOptions,
       updateSettings,
       onOkClickHandler,
@@ -105,6 +110,40 @@ export function createApplicationSettingsComponent({
                 })} />
                 {' Start Freeter when I log in'}
               </label>
+            </div>
+          </SettingBlock>
+
+          <SettingBlock
+            titleForId='updates-check-automatically'
+            title='Updates'
+            moreInfo={`Freeter checks GitHub Releases for a newer version on startup and every 6 hours, and shows a notice when one is out. Nothing is downloaded or installed automatically: Download opens the release page, and you run the installer yourself. You have ${appVersion}.`}
+          >
+            <div>
+              <label>
+                <input type='checkbox' id='updates-check-automatically' checked={appConfig.updates.checkAutomatically} onChange={_ => updateSettings({
+                  ...appConfig,
+                  updates: { ...appConfig.updates, checkAutomatically: !appConfig.updates.checkAutomatically }
+                })} />
+                {' Check for updates automatically'}
+              </label>
+            </div>
+            <SettingBlock
+              titleForId='updates-channel'
+              title='Update channel'
+              moreInfo='Pre-releases are alpha/beta builds. By default pre-releases are included while you run a pre-release, and only stable releases otherwise.'
+            >
+              <select id='updates-channel' value={includePrereleases ? 'prerelease' : 'stable'} onChange={e => updateSettings({
+                ...appConfig,
+                updates: { ...appConfig.updates, includePrereleases: e.target.value === 'prerelease' }
+              })}>
+                <option value='stable'>Stable</option>
+                <option value='prerelease'>Include pre-releases</option>
+              </select>
+            </SettingBlock>
+            <div>
+              <button onClick={onCheckForUpdatesClick} disabled={updateChecking}>Check now</button>
+              {' '}
+              <span role='status' data-testid='update-check-status'>{updateStatusText}</span>
             </div>
           </SettingBlock>
 

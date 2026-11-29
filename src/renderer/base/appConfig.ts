@@ -35,6 +35,18 @@ export interface ShortcutsConfig {
   editModeToggle: 'ctrl+e' | 'off';
 }
 
+export interface UpdatesConfig {
+  /** check GitHub Releases on startup (after a delay) and every 6 hours */
+  checkAutomatically: boolean;
+  /**
+   * channel: true = include pre-releases, false = stable only,
+   * null = automatic (pre-releases while the app itself is a pre-release)
+   */
+  includePrereleases: boolean | null;
+  /** the version whose notice the user dismissed ('' = none) */
+  dismissedVersion: string;
+}
+
 export interface AppConfig {
   mainHotkey: string;
   memSaver: MemSaverConfigApp;
@@ -45,6 +57,7 @@ export interface AppConfig {
   shortcuts: ShortcutsConfig;
   /** per-variable overrides applied on top of the selected theme */
   themeOverrides: Record<string, string>;
+  updates: UpdatesConfig;
 }
 
 export function createDefaultAutoBackupConfig(): AutoBackupConfig {
@@ -57,4 +70,8 @@ export function createDefaultMcpConfig(): McpConfig {
 
 export function createDefaultShortcutsConfig(): ShortcutsConfig {
   return { projectSwitch: 'ctrl', workflowSwitch: 'alt', editModeToggle: 'ctrl+e' };
+}
+
+export function createDefaultUpdatesConfig(): UpdatesConfig {
+  return { checkAutomatically: true, includePrereleases: null, dismissedVersion: '' };
 }

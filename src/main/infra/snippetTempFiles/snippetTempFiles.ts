@@ -67,7 +67,7 @@ export function createSnippetTempFilesProvider(dir: string, isWin = process.plat
         const file = join(dir, name);
         try {
           const st = await fs.lstat(file);
-          if (st.isFile() && st.mtimeMs <= cutoff) {
+          if (st.isFile() && (maxAgeMs <= 0 || st.mtimeMs <= cutoff)) {
             await fs.unlink(file);
             removed++;
           }

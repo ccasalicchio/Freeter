@@ -65,6 +65,7 @@ async function setup(
     WorkflowSwitcher: mockWorkflowSwitcher,
     Worktable: mockWorktable,
     FindBar: () => null,
+    UpdateNotice: () => null,
     useAppViewModel,
   })
   const comp = render(

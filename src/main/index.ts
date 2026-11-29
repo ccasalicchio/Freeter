@@ -11,7 +11,7 @@ import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow as ElectronBrowserWindow } from 'electron';
+import { app, BrowserWindow as ElectronBrowserWindow, session } from 'electron';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
@@ -79,6 +79,12 @@ import { createOpenPathUseCase } from '@/application/useCases/shell/openPath';
 import { createCopyWidgetDataStorageUseCase } from '@/application/useCases/widgetDataStorage/copyWidgetDataStorage';
 import { createOpenAppUseCase } from '@/application/useCases/shell/openApp';
 import { createSafeStorageControllers } from '@/controllers/safeStorage';
+import { createUpdateCheckControllers } from '@/controllers/updateCheck';
+import { createCheckForUpdatesUseCase } from '@/application/useCases/updateCheck/checkForUpdates';
+import { createUpdateCheckScheduler } from '@/application/useCases/updateCheck/updateCheckScheduler';
+import { createGithubReleasesProvider } from '@/infra/releasesProvider/githubReleasesProvider';
+import { sanitizeUpdateCheckConfig, updateReleasesApiUrl, UpdateCheckResult } from '@common/base/updateCheck';
+import { ipcUpdateStatusChangedChannel } from '@common/ipc/channels';
 import { createSafeStorageEncryptUseCase, createSafeStorageDecryptUseCase } from '@/application/useCases/safeStorage/safeStorage';
 import { createSafeStorageProvider } from '@/infra/safeStorageProvider/safeStorageProvider';
 import { createProfileControllers } from '@/controllers/profile';
@@ -320,6 +326,39 @@ if (!app.requestSingleInstanceLock()) {
       newId: () => randomUUID(),
       now: () => Date.now()
     });
+    // notify-only update check (GitHub Releases API, unauthenticated; no
+    // download/install code). Results go to the app log and the renderer.
+    // own in-memory session: no cookies from app/webview sessions (e.g. a
+    // github.com login) can ride along, and no app request handlers apply
+    const updateCheckSession = session.fromPartition('freeter-update-check', { cache: false });
+    const checkForUpdatesUseCase = createCheckForUpdatesUseCase({
+      releasesProvider: createGithubReleasesProvider({
+        fetch: (url, init) => updateCheckSession.fetch(url, init),
+        url: updateReleasesApiUrl,
+        userAgent: `Freeter/${app.getVersion()}`,
+      }),
+      appVersion: app.getVersion(),
+      log: logToFile,
+    });
+    const pushUpdateResult = (result: UpdateCheckResult) => {
+      const win = appWindow as unknown as ElectronBrowserWindow | null;
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(ipcUpdateStatusChangedChannel, result);
+      }
+    };
+    const updateCheckScheduler = createUpdateCheckScheduler({
+      check: checkForUpdatesUseCase.checkForUpdates,
+      onResult: pushUpdateResult,
+    });
+    // apply the persisted setting at startup (default: on, automatic channel);
+    // the renderer re-applies it on load and on Settings OK
+    try {
+      const appJson = await appDataStorage.getText('app');
+      const saved = appJson ? JSON.parse(appJson)?.obj?.ui?.appConfig?.updates : undefined;
+      updateCheckScheduler.configure(sanitizeUpdateCheckConfig(saved) ?? { checkAutomatically: true, includePrereleases: null });
+    } catch {
+      updateCheckScheduler.configure({ checkAutomatically: true, includePrereleases: null });
+    }
 
     registerControllers(ipcMain, [
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),
@@ -370,7 +409,13 @@ if (!app.requestSingleInstanceLock()) {
       ...createExecFileControllers(),
       ...createFsListDirControllers(),
       ...createNotificationControllers(),
-      ...createDownloadsControllers({ downloadManager, resolveGuest: resolveWebviewGuest })
+      ...createDownloadsControllers({ downloadManager, resolveGuest: resolveWebviewGuest }),
+      ...createUpdateCheckControllers({
+        checkForUpdates: checkForUpdatesUseCase.checkForUpdates,
+        getLastResult: checkForUpdatesUseCase.getLastResult,
+        configureScheduler: cfg => updateCheckScheduler.configure(cfg),
+        onResult: pushUpdateResult,
+      })
     ])
 
     const [windowStore] = createWindowStore({

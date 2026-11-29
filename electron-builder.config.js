@@ -1,3 +1,15 @@
+// Releases go to the v3 fork, set explicitly: otherwise electron-builder takes
+// owner/repo from package.json `repository` (the upstream FreeterApp/Freeter).
+// Always a draft: a maintainer reviews and publishes it by hand. The in-app
+// update check (notify-only, src/common/base/updateCheck.ts) reads the same
+// repo's published releases; there is no electron-updater / auto-install.
+const githubPublish = [{
+  provider: 'github',
+  owner: 'ccasalicchio',
+  repo: 'Freeter',
+  releaseType: 'draft'
+}];
+
 module.exports = {
   // v3 uses its own appId (and thus its own auto-derived MSI UpgradeCode) and
   // product/install-dir name so it installs side-by-side with Freeter 1.x/2.x
@@ -26,7 +38,7 @@ module.exports = {
       }
     ],
     icon: 'resources/darwin/freeter.icns',
-    publish: ['github'],
+    publish: githubPublish,
   },
   dmg: {
     background: 'resources/darwin/dmgBg.png',
@@ -49,7 +61,7 @@ module.exports = {
       }
     ],
     icon: 'resources/win32/freeter.ico',
-    publish: ['github'],
+    publish: githubPublish,
   },
   // Assisted (non-one-click) installer: installs into a "Freeter 3" folder
   // (one-click MSIs would use the package.json name "freeter" — the same
@@ -65,6 +77,6 @@ module.exports = {
       }
     ],
     icon: 'resources/linux/freeter-icons',
-    publish: ['github'],
+    publish: githubPublish,
   }
 }
