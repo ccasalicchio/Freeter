@@ -165,7 +165,7 @@
         },
         "gaps": {
           "state": "pass",
-          "note": "Planned 4 (B008,T014,T016,T017); all delivered. Known gap: Loki and InfluxDB widgets not validated against a real server (fixtures from docs only; Influx error-table format from memory).",
+          "note": "Planned 4 (B008,T014,T016,T017); all delivered. Known gap: Loki and InfluxDB widgets not validated against a real server (fixtures from docs only; Influx error-table format from memory). Closed 2026-11-29: both widgets validated against real Loki 3.5.0 / InfluxDB 2.7 servers.",
           "at": "2026-11-28"
         },
         "e2e": {
@@ -467,7 +467,7 @@
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-mon",
       "done_at": "2026-11-28",
-      "evidence": "PR #38 merged, CI green; installed MSI: create_widget made json-stat, prometheus-stat, loki-logs, influxdb-stat, code-snippet; password-vault refused; Loki and Influx render not-specified and fetch-failed states, Influx token written over MCP stored enc:v1 and decrypted on use. Not validated against a real Loki/InfluxDB server"
+      "evidence": "PR #38 merged, CI green; installed MSI: create_widget made json-stat, prometheus-stat, loki-logs, influxdb-stat, code-snippet; password-vault refused; Loki and Influx render not-specified and fetch-failed states, Influx token written over MCP stored enc:v1 and decrypted on use. Not validated against a real Loki/InfluxDB server | 2026-11-29 follow-up: validated against real servers (Loki 3.5.0, InfluxDB 2.7 in local containers): parsers on real responses (Loki streams + metric-query message; Influx plain CSV and 400 JSON error) and the installed MSI rendered 73.1 % with threshold colour + sparkline and a 6-line Loki tail with no duplicates across polls and a restart."
     },
     {
       "id": "T015",
@@ -497,7 +497,7 @@
       "started_at": "2026-11-28",
       "progress_note": "subagent sonnet, wt-mon",
       "done_at": "2026-11-28",
-      "evidence": "PR #38 merged, CI green; installed MSI: create_widget made json-stat, prometheus-stat, loki-logs, influxdb-stat, code-snippet; password-vault refused; Loki and Influx render not-specified and fetch-failed states, Influx token written over MCP stored enc:v1 and decrypted on use. Not validated against a real Loki/InfluxDB server"
+      "evidence": "PR #38 merged, CI green; installed MSI: create_widget made json-stat, prometheus-stat, loki-logs, influxdb-stat, code-snippet; password-vault refused; Loki and Influx render not-specified and fetch-failed states, Influx token written over MCP stored enc:v1 and decrypted on use. Not validated against a real Loki/InfluxDB server | 2026-11-29 follow-up: validated against real servers (Loki 3.5.0, InfluxDB 2.7 in local containers): parsers on real responses (Loki streams + metric-query message; Influx plain CSV and 400 JSON error) and the installed MSI rendered 73.1 % with threshold colour + sparkline and a 6-line Loki tail with no duplicates across polls and a restart."
     },
     {
       "id": "T017",
