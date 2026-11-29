@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { Button, ReactComponent, WidgetReactComponentProps, glyphsById } from '@/widgets/appModules';
+import { Button, ReactComponent, WidgetReactComponentProps, getGlyphSvg } from '@/widgets/appModules';
 import { Settings } from './settings';
 import styles from './widget.module.scss';
 import { useRef, useState } from 'react';
@@ -44,7 +44,7 @@ function WidgetComp({settings, widgetApi}: WidgetReactComponentProps<Settings>) 
     resetTimer.current = setTimeout(() => setSendState('idle'), 2500);
   };
 
-  const glyphSvg = glyphsById[settings.glyph]?.svg;
+  const glyphSvg = getGlyphSvg(settings.glyph);
   const color = stateColors[sendState] ?? (settings.glyphColor || undefined);
 
   return (

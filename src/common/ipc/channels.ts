@@ -374,3 +374,8 @@ export type IpcSetWindowProjectRes = void;
 export const ipcFocusProjectWindowChannel = makeIpcChannelName('focus-project-window');
 export type IpcFocusProjectWindowArgs = [projectId: string];
 export type IpcFocusProjectWindowRes = boolean;
+
+/** The projects the other windows show or are opening (T024: a window's project switch skips them) */
+export const ipcGetOtherWindowsProjectsChannel = makeIpcChannelName('get-other-windows-projects');
+export type IpcGetOtherWindowsProjectsArgs = [];
+export type IpcGetOtherWindowsProjectsRes = string[];

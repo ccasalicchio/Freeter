@@ -6,6 +6,7 @@
 import { Controller } from '@/controllers/controller';
 import {
   IpcFocusProjectWindowArgs, ipcFocusProjectWindowChannel, IpcFocusProjectWindowRes,
+  IpcGetOtherWindowsProjectsArgs, ipcGetOtherWindowsProjectsChannel, IpcGetOtherWindowsProjectsRes,
   IpcGetWindowInfoArgs, ipcGetWindowInfoChannel, IpcGetWindowInfoRes,
   IpcOpenProjectWindowArgs, ipcOpenProjectWindowChannel, IpcOpenProjectWindowRes,
   IpcSetWindowProjectArgs, ipcSetWindowProjectChannel, IpcSetWindowProjectRes,
@@ -17,6 +18,7 @@ export interface WindowsControllerDeps {
   openProjectWindow: (projectId: string, candidateProjectIds: readonly string[]) => Promise<boolean>;
   setWindowProject: (webContentsId: number, projectId: string, projectName: string) => void;
   focusProjectWindow: (projectId: string, exceptWebContentsId: number) => boolean;
+  getOtherWindowsProjects: (exceptWebContentsId: number) => string[];
 }
 
 const isString = (v: unknown): v is string => typeof v === 'string';
@@ -28,6 +30,7 @@ export function createWindowsControllers(deps: WindowsControllerDeps): [
   Controller<IpcOpenProjectWindowArgs, IpcOpenProjectWindowRes>,
   Controller<IpcSetWindowProjectArgs, IpcSetWindowProjectRes>,
   Controller<IpcFocusProjectWindowArgs, IpcFocusProjectWindowRes>,
+  Controller<IpcGetOtherWindowsProjectsArgs, IpcGetOtherWindowsProjectsRes>,
 ] {
   return [{
     channel: ipcGetWindowInfoChannel,
@@ -50,5 +53,8 @@ export function createWindowsControllers(deps: WindowsControllerDeps): [
   }, {
     channel: ipcFocusProjectWindowChannel,
     handle: async (event, projectId) => isString(projectId) && projectId !== '' && deps.focusProjectWindow(projectId, event.sender.id ?? -1)
+  }, {
+    channel: ipcGetOtherWindowsProjectsChannel,
+    handle: async (event) => deps.getOtherWindowsProjects(event.sender.id ?? -1)
   }]
 }

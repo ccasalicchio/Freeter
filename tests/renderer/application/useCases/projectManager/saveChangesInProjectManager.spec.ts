@@ -28,7 +28,7 @@ import { createDeactivateWorkflowUseCase } from '@/application/useCases/memSaver
 
 const newItemId = 'NEW-ITEM-ID';
 
-async function setup(initState: AppState) {
+async function setup(initState: AppState, opts: { otherWindowsProjects?: string[]; isSecondary?: boolean } = {}) {
   const [appStore] = await fixtureAppStore(initState);
   let i = 1;
   const workflowIdGeneratorMock: jest.MockedFn<IdGenerator> = jest.fn().mockImplementation(() => newItemId + (i++))
@@ -53,15 +53,22 @@ async function setup(initState: AppState) {
     idGenerator: workflowIdGeneratorMock
   });
   const deactivateWorkflowUseCase = createDeactivateWorkflowUseCase({ appStore });
+  const windowProvider = {
+    getOtherWindowsProjects: jest.fn(async () => opts.otherWindowsProjects ?? []),
+    closeWindow: jest.fn(),
+  };
   const saveChangesInProjectManagerUseCase = createSaveChangesInProjectManagerUseCase({
     appStore,
     cloneWorkflowSubCase,
     createWorkflowSubCase,
     deactivateWorkflowUseCase,
+    windowProvider,
+    windowInfo: { isSecondary: !!opts.isSecondary, projectId: '' },
   });
 
   return {
     appStore,
+    windowProvider,
     saveChangesInProjectManagerUseCase,
     workflowIdGeneratorMock,
     widgetLayoutItemIdGeneratorMock,
@@ -681,5 +688,104 @@ describe('saveChangesInProjectManagerUseCase()', () => {
 
     const newState = appStore.get();
     expect(newState).toEqual(expectState);
+  });
+})
+
+describe('saveChangesInProjectManagerUseCase(): one window per project (T024)', () => {
+  const prjA = fixtureProjectA({ currentWorkflowId: '', workflowIds: [] });
+  const prjB = fixtureProjectB({ currentWorkflowId: '', workflowIds: [] });
+  const prjC = fixtureProjectC({ currentWorkflowId: '', workflowIds: [] });
+
+  function stateWith(projectIds: string[], currentProjectId: string, deleteIds: string[]) {
+    const all = [prjA, prjB, prjC].filter(p => projectIds.includes(p.id));
+    const projects = Object.fromEntries(all.map(p => [p.id, p]));
+    return fixtureAppState({
+      entities: { projects },
+      ui: {
+        projectSwitcher: fixtureProjectSwitcher({ projectIds, currentProjectId }),
+        modalScreens: fixtureModalScreens({
+          data: fixtureModalScreensData({
+            projectManager: fixtureProjectManager({
+              projects,
+              currentProjectId,
+              projectIds,
+              deleteProjectIds: Object.fromEntries(deleteIds.map(id => [id, true])),
+              duplicateProjectIds: {}
+            })
+          }),
+          order: ['projectManager']
+        })
+      }
+    })
+  }
+
+  it('deleting the current project skips the next project when another window shows it', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase, windowProvider } = await setup(
+      stateWith([prjA.id, prjB.id, prjC.id], prjA.id, [prjA.id]),
+      { otherWindowsProjects: [prjB.id] }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe(prjC.id);
+    expect(windowProvider.closeWindow).not.toHaveBeenCalled();
+  });
+
+  it('looks back up the list when every later project is shown elsewhere', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase } = await setup(
+      stateWith([prjA.id, prjB.id, prjC.id], prjC.id, [prjC.id]),
+      { otherWindowsProjects: [prjB.id] }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe(prjA.id);
+  });
+
+  it('the fallback for a missing current project skips projects shown elsewhere', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase } = await setup(
+      stateWith([prjB.id, prjA.id], 'NO-SUCH-ID', []),
+      { otherWindowsProjects: [prjB.id] }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe(prjA.id);
+  });
+
+  it('keeps the current project when it was not deleted', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase } = await setup(
+      stateWith([prjA.id, prjB.id, prjC.id], prjA.id, [prjB.id]),
+      { otherWindowsProjects: [prjC.id] }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe(prjA.id);
+  });
+
+  it('a secondary window closes when every remaining project is shown elsewhere', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase, windowProvider } = await setup(
+      stateWith([prjA.id, prjB.id], prjA.id, [prjA.id]),
+      { otherWindowsProjects: [prjB.id], isSecondary: true }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe('');
+    expect(appStore.get().ui.projectSwitcher.projectIds).toEqual([prjB.id]);
+    expect(windowProvider.closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('the primary window shows no project when every remaining project is shown elsewhere', async () => {
+    const { appStore, saveChangesInProjectManagerUseCase, windowProvider } = await setup(
+      stateWith([prjA.id, prjB.id], prjA.id, [prjA.id]),
+      { otherWindowsProjects: [prjB.id] }
+    );
+
+    await saveChangesInProjectManagerUseCase();
+
+    expect(appStore.get().ui.projectSwitcher.currentProjectId).toBe('');
+    expect(windowProvider.closeWindow).not.toHaveBeenCalled();
   });
 })
