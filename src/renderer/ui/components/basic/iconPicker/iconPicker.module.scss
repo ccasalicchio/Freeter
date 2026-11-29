@@ -3,14 +3,37 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
+.filter-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+// virtualized gallery: a fixed-height scroller; only the visible rows are mounted
+.icon-scroller {
+  height: 216px; // 6 rows of 32px cells + 4px gaps
+  overflow-y: auto;
+  padding: 2px; // = SCROLLER_PADDING
+  margin-bottom: 8px;
+}
+
+.icon-spacer {
+  position: relative;
+}
+
 .icon-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-bottom: 8px;
 }
 
 .icon-cell {
+  flex: none;
   width: 32px;
   height: 32px;
   display: flex;

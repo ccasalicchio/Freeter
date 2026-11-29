@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import path from 'path'
+import { phosphorPlugin } from './tools/phosphorPlugin'
 
 const r = (p: string) => path.resolve(__dirname, p)
 
@@ -54,6 +55,7 @@ export default defineConfig({
           // class assertions see original names and hover-hidden elements stay
           // visible to role queries (Jest-era specs assume an unstyled DOM)
         },
+        plugins: [phosphorPlugin({ coreDir: r('node_modules/@phosphor-icons/core') })],
         resolve: {
           // array form: the style-file regex must be matched before path aliases
           alias: [
