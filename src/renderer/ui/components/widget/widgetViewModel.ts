@@ -152,6 +152,8 @@ export function createWidgetViewModelHook({
     const [contextMenuFactoryViewMode, setContextMenuFactoryViewMode] = useState<WidgetContextMenuFactory | undefined>(undefined);
 
     const widgetType = useAppState.useWithStrictEq(state => entityStateActions.widgetTypes.getOne(state, widget.type));
+    // T020: bumped when another window changed this widget's data (remount: re-read it)
+    const dataRev = useAppState.useWithStrictEq(state => state.ui.widgetDataRevs?.[widget.id] ?? 0);
     const sharedState = useAppState(state => createSharedState(state, widgetType?.requiresState || []));
     const WidgetComp = useWidgetTypeComp(widgetType, 'widgetComp');
     const widgetApi = useMemo(() => getWidgetApiUseCase(
@@ -195,6 +197,7 @@ export function createWidgetViewModelHook({
       sharedState,
       dontShowActionBar,
       onContextMenuHandler,
+      dataRev,
     }
   }
 

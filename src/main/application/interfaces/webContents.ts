@@ -4,5 +4,7 @@
  */
 
 export interface WebContents {
+  /** Electron's webContents id (identifies a window's renderer) */
+  readonly id?: number;
   send(channel: string, ...args: unknown[]): void;
 }

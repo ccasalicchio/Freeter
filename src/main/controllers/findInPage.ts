@@ -9,9 +9,11 @@ import {
   ipcStopFindInPageChannel, IpcStopFindInPageArgs, IpcStopFindInPageRes
 } from '@common/ipc/channels';
 import { BrowserWindow } from 'electron';
+import { IpcMainEvent } from '@/controllers/interfaces/ipcMain';
 
 type Deps = {
-  getBrowserWindow: () => BrowserWindow | null;
+  /** the window that sent the request (T020: any Freeter window) */
+  getBrowserWindow: (event: IpcMainEvent) => BrowserWindow | null;
 }
 
 export function createFindInPageControllers({ getBrowserWindow }: Deps): [
@@ -20,16 +22,16 @@ export function createFindInPageControllers({ getBrowserWindow }: Deps): [
 ] {
   return [{
     channel: ipcFindInPageChannel,
-    handle: async (_event, text, forward, findNext) => {
-      const win = getBrowserWindow();
+    handle: async (event, text, forward, findNext) => {
+      const win = getBrowserWindow(event);
       if (win && text) {
         win.webContents.findInPage(text, { forward, findNext });
       }
     }
   }, {
     channel: ipcStopFindInPageChannel,
-    handle: async () => {
-      getBrowserWindow()?.webContents.stopFindInPage('clearSelection');
+    handle: async (event) => {
+      getBrowserWindow(event)?.webContents.stopFindInPage('clearSelection');
     }
   }]
 }

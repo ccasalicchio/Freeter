@@ -10,6 +10,7 @@ import { GetKeysFromWidgetDataStorageUseCase } from '@/application/useCases/widg
 import { GetTextFromWidgetDataStorageUseCase } from '@/application/useCases/widgetDataStorage/getTextFromWidgetDataStorage';
 import { SetTextInWidgetDataStorageUseCase } from '@/application/useCases/widgetDataStorage/setTextInWidgetDataStorage';
 import { Controller } from '@/controllers/controller';
+import { IpcMainEvent } from '@/controllers/interfaces/ipcMain';
 import { IpcCopyWidgetDataStorageArgs, ipcCopyWidgetDataStorageChannel, IpcCopyWidgetDataStorageRes, IpcWidgetDataStorageClearArgs, ipcWidgetDataStorageClearChannel, IpcWidgetDataStorageClearRes, IpcWidgetDataStorageDeleteArgs, ipcWidgetDataStorageDeleteChannel, IpcWidgetDataStorageDeleteRes, IpcWidgetDataStorageGetKeysArgs, ipcWidgetDataStorageGetKeysChannel, IpcWidgetDataStorageGetKeysRes, IpcWidgetDataStorageGetTextArgs, ipcWidgetDataStorageGetTextChannel, IpcWidgetDataStorageGetTextRes, IpcWidgetDataStorageSetTextArgs, ipcWidgetDataStorageSetTextChannel, IpcWidgetDataStorageSetTextRes } from '@common/ipc/channels';
 
 type Deps = {
@@ -19,6 +20,8 @@ type Deps = {
   clearWidgetDataStorageUseCase: ClearWidgetDataStorageUseCase;
   getKeysFromWidgetDataStorageUseCase: GetKeysFromWidgetDataStorageUseCase;
   copyWidgetDataStorageUseCase: CopyWidgetDataStorageUseCase;
+  /** a window changed the widget's data (T020: the other windows re-read it) */
+  onWidgetDataChanged?: (widgetId: string, event: IpcMainEvent) => void;
 }
 
 export function createWidgetDataStorageControllers({
@@ -28,6 +31,7 @@ export function createWidgetDataStorageControllers({
   deleteInWidgetDataStorageUseCase,
   getKeysFromWidgetDataStorageUseCase,
   copyWidgetDataStorageUseCase,
+  onWidgetDataChanged,
 }: Deps): [
     Controller<IpcWidgetDataStorageGetTextArgs, IpcWidgetDataStorageGetTextRes>,
     Controller<IpcWidgetDataStorageSetTextArgs, IpcWidgetDataStorageSetTextRes>,
@@ -41,18 +45,31 @@ export function createWidgetDataStorageControllers({
     handle: async (_event, widgetId, key) => getTextFromWidgetDataStorageUseCase(widgetId, key)
   }, {
     channel: ipcWidgetDataStorageSetTextChannel,
-    handle: async (_event, widgetId, key, text) => setTextInWidgetDataStorageUseCase(widgetId, key, text)
+    handle: async (event, widgetId, key, text) => {
+      await setTextInWidgetDataStorageUseCase(widgetId, key, text);
+      onWidgetDataChanged?.(widgetId, event);
+    }
   }, {
     channel: ipcWidgetDataStorageDeleteChannel,
-    handle: async (_event, widgetId, key) => deleteInWidgetDataStorageUseCase(widgetId, key)
+    handle: async (event, widgetId, key) => {
+      await deleteInWidgetDataStorageUseCase(widgetId, key);
+      onWidgetDataChanged?.(widgetId, event);
+    }
   }, {
     channel: ipcWidgetDataStorageClearChannel,
-    handle: async (_event, widgetId) => clearWidgetDataStorageUseCase(widgetId)
+    handle: async (event, widgetId) => {
+      await clearWidgetDataStorageUseCase(widgetId);
+      onWidgetDataChanged?.(widgetId, event);
+    }
   }, {
     channel: ipcWidgetDataStorageGetKeysChannel,
     handle: async (_event, widgetId) => getKeysFromWidgetDataStorageUseCase(widgetId)
   }, {
     channel: ipcCopyWidgetDataStorageChannel,
-    handle: async (_event, srcWidgetId, destWidgetId) => copyWidgetDataStorageUseCase(srcWidgetId, destWidgetId)
+    handle: async (event, srcWidgetId, destWidgetId) => {
+      const res = await copyWidgetDataStorageUseCase(srcWidgetId, destWidgetId);
+      onWidgetDataChanged?.(destWidgetId, event);
+      return res;
+    }
   }]
 }

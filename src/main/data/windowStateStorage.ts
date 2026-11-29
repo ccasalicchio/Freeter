@@ -10,6 +10,8 @@ import { WindowState, createPersistentWindowState, currentWindowStateVersion, mi
 export type WindowStateStorage = StateStorage<WindowState, PersistentWindowState>
 export function createWindowStateStorage(
   dataStorage: DataStorageJson,
+  /** the primary window's key by default; other windows (T020) have their own */
+  stateKey: string = windowStateDataStoragKey,
 ): WindowStateStorage {
-  return createStateStorage(dataStorage, windowStateDataStoragKey, currentWindowStateVersion, 5000, migrateWindowState, createPersistentWindowState);
+  return createStateStorage(dataStorage, stateKey, currentWindowStateVersion, 5000, migrateWindowState, createPersistentWindowState);
 }

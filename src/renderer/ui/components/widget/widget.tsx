@@ -29,6 +29,7 @@ export function createWidgetComponent({
       sharedState,
       dontShowActionBar,
       onContextMenuHandler,
+      dataRev,
     } = useWidgetViewModel(props);
 
     if (!widget) {
@@ -57,7 +58,7 @@ export function createWidgetComponent({
         ></ActionBar>
       </div>
       <div className={styles['widget-body']} data-widget-context="" {...{ inert: editMode ? true : undefined }}>
-        <WidgetComp id={widget.id} env={env} settings={widget.settings} widgetApi={widgetApi} sharedState={sharedState}></WidgetComp>
+        <WidgetComp key={dataRev} id={widget.id} env={env} settings={widget.settings} widgetApi={widgetApi} sharedState={sharedState}></WidgetComp>
       </div>
     </div>
   }

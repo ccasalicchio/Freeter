@@ -1,0 +1,90 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+/**
+ * Freeter's windows (T020, docs/multi-window-plan.md): one primary window (the
+ * first; hides to the tray on close, owns the tray and the main shortcut) and
+ * any number of secondary windows, each showing one project. A project is
+ * shown by at most one window.
+ */
+
+export interface RegisteredWindow<W> {
+  /** the window's webContents id */
+  id: number;
+  win: W;
+  isPrimary: boolean;
+  /** the project the window shows ('' = none reported yet) */
+  projectId: string;
+  /** for a secondary window: the project it was opened for */
+  openedForProjectId: string;
+  lastFocusedAt: number;
+}
+
+export function createWindowRegistry<W>(deps: { now: () => number; isFocused: (win: W) => boolean }) {
+  const windows = new Map<number, RegisteredWindow<W>>();
+
+  const list = () => [...windows.values()];
+
+  return {
+    add(id: number, win: W, isPrimary: boolean, openedForProjectId = ''): RegisteredWindow<W> {
+      const entry: RegisteredWindow<W> = { id, win, isPrimary, projectId: openedForProjectId, openedForProjectId, lastFocusedAt: deps.now() };
+      windows.set(id, entry);
+      return entry;
+    },
+    remove(id: number): void {
+      windows.delete(id);
+    },
+    get(id: number): RegisteredWindow<W> | undefined {
+      return windows.get(id);
+    },
+    has(win: W): boolean {
+      return list().some(e => e.win === win);
+    },
+    getAll(): RegisteredWindow<W>[] {
+      return list();
+    },
+    getPrimary(): RegisteredWindow<W> | undefined {
+      return list().find(e => e.isPrimary);
+    },
+    isPrimary(id: number): boolean {
+      return !!windows.get(id)?.isPrimary;
+    },
+    markFocused(id: number): void {
+      const entry = windows.get(id);
+      if (entry) {
+        entry.lastFocusedAt = deps.now();
+      }
+    },
+    /** the focused window, else the last focused one, else the primary */
+    getActive(): RegisteredWindow<W> | undefined {
+      const all = list();
+      const focused = all.find(e => deps.isFocused(e.win));
+      if (focused) {
+        return focused;
+      }
+      return [...all].sort((a, b) => b.lastFocusedAt - a.lastFocusedAt)[0] ?? this.getPrimary();
+    },
+    setProject(id: number, projectId: string): void {
+      const entry = windows.get(id);
+      if (entry) {
+        entry.projectId = projectId;
+      }
+    },
+    /** the window showing the project, other than `exceptId` */
+    findByProject(projectId: string, exceptId?: number): RegisteredWindow<W> | undefined {
+      if (!projectId) {
+        return undefined;
+      }
+      return list().find(e => e.id !== exceptId && e.projectId === projectId);
+    },
+    /** the first of the projects no window shows */
+    firstProjectInNoWindow(projectIds: readonly string[]): string | undefined {
+      const shown = new Set(list().map(e => e.projectId));
+      return projectIds.find(id => !shown.has(id));
+    },
+  }
+}
+
+export type WindowRegistry<W> = ReturnType<typeof createWindowRegistry<W>>;

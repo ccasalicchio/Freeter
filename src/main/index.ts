@@ -12,7 +12,6 @@ import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
 import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow as ElectronBrowserWindow, session } from 'electron';
-import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
 import { registerControllers } from '@/controllers/controller';
@@ -49,13 +48,12 @@ import { createAppMenuControllers } from '@/controllers/appMenu';
 import { createAppMenuProvider } from '@/infra/appMenuProvider/appMenuProvider';
 import { createSetAppMenuUseCase } from '@/application/useCases/appMenu/setAppMenu';
 import { createSetAppMenuAutoHideUseCase } from '@/application/useCases/appMenu/setAppMenuAutoHide';
-import { createWindowStore } from '@/data/windowStore';
-import { createWindowStateStorage } from '@/data/windowStateStorage';
-import { setTextOnlyIfChanged } from '@common/infra/dataStorage/setTextOnlyIfChanged';
-import { withJson } from '@common/infra/dataStorage/withJson';
-import { createGetWindowStateUseCase } from '@/application/useCases/browserWindow/getWindowState';
-import { createSetWindowStateUseCase } from '@/application/useCases/browserWindow/setWindowState';
 import { BrowserWindow } from '@/application/interfaces/browserWindow';
+import { AppWindows, createAppWindows, showWindow } from '@/infra/windows/appWindows';
+import { createAppStateSync } from '@/application/appStateSync/appStateSync';
+import { createAppStateSyncControllers } from '@/controllers/appStateSync';
+import { createWindowsControllers } from '@/controllers/windows';
+import { createWidgetDataChangeNotifier } from '@/application/windows/widgetDataChangeNotifier';
 import { createGlobalShortcutControllers } from '@/controllers/globalShortcut';
 import { createSetMainShortcutUseCase } from '@/application/useCases/globalShortcut/setMainShortcut';
 import { createGlobalShortcutProvider } from '@/infra/globalShortcut/globalShortcutProvider';
@@ -84,7 +82,7 @@ import { createCheckForUpdatesUseCase } from '@/application/useCases/updateCheck
 import { createUpdateCheckScheduler } from '@/application/useCases/updateCheck/updateCheckScheduler';
 import { createGithubReleasesProvider } from '@/infra/releasesProvider/githubReleasesProvider';
 import { sanitizeUpdateCheckConfig, updateReleasesApiUrl, UpdateCheckResult } from '@common/base/updateCheck';
-import { ipcUpdateStatusChangedChannel } from '@common/ipc/channels';
+import { ipcAppStateRemotePatchChannel, ipcUpdateStatusChangedChannel, ipcWidgetDataChangedChannel } from '@common/ipc/channels';
 import { createSafeStorageEncryptUseCase, createSafeStorageDecryptUseCase } from '@/application/useCases/safeStorage/safeStorage';
 import { createSafeStorageProvider } from '@/infra/safeStorageProvider/safeStorageProvider';
 import { createProfileControllers } from '@/controllers/profile';
@@ -107,7 +105,8 @@ import { createPluginControllers } from '@/controllers/plugin';
 import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { resolveUserDataPaths } from '@/infra/userDataPaths/userDataPaths';
 
-let appWindow: BrowserWindow | null = null; // ref to the app window
+// the app's windows (T020: one primary window, plus per-project windows)
+let appWindows: AppWindows | null = null;
 
 // Distinct app identity so Freeter 3 runs side-by-side with Freeter 1.x/2.x:
 // its own userData dir (cache, single-instance lock) and its own data dir.
@@ -134,14 +133,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } {
   app.on('second-instance', (_event, _commandLine, _workingDirectory, _additionalData) => {
-    if (appWindow) {
-      if (!appWindow.isVisible()) {
-        appWindow.show();
-      }
-      if (appWindow.isMinimized()) {
-        appWindow.restore()
-      }
-      appWindow.focus()
+    // focus the primary window
+    const primary = appWindows?.getPrimaryWindow();
+    if (primary) {
+      showWindow(primary);
     }
   })
 
@@ -181,8 +176,16 @@ if (!app.requestSingleInstanceLock()) {
     const ipcMain = createIpcMain(ipcMainEventValidator);
 
     const appDataStorage = await createFileDataStorage('string', dataDirRoot);
-    const getTextFromAppDataStorageUseCase = createGetTextFromAppDataStorageUseCase({ appDataStorage });
-    const setTextInAppDataStorageUseCase = createSetTextInAppDataStorageUseCase({ appDataStorage });
+    // T020: the single writer of the `app` key; every other main-process writer
+    // of it (MCP, profile import, the legacy set-text IPC) goes through its lock
+    const appStateSync = createAppStateSync({
+      appDataStorage,
+      broadcast: (seq, patch, senderId) => appWindows?.broadcast(ipcAppStateRemotePatchChannel, [seq, patch], senderId),
+      log: (level, msg) => logToFile(level, msg),
+    });
+    const lockedAppDataStorage = appStateSync.wrapDataStorage(appDataStorage);
+    const getTextFromAppDataStorageUseCase = createGetTextFromAppDataStorageUseCase({ appDataStorage: lockedAppDataStorage });
+    const setTextInAppDataStorageUseCase = createSetTextInAppDataStorageUseCase({ appDataStorage: lockedAppDataStorage });
 
     const getWidgetDataStoragePath = (id: string) => join(dataDirRoot, 'widgets', id);
     const widgetDataStorageManager = createObjectManager(
@@ -229,7 +232,7 @@ if (!app.requestSingleInstanceLock()) {
 
     // localhost MCP server for AI clients (Settings > AI / MCP)
     const mcpServer = createFreeterMcpServer({
-      appDataStorage,
+      appDataStorage: lockedAppDataStorage,
       widgetDataStorageManager,
       safeStorageProvider,
       appVersion: app.getVersion(),
@@ -240,7 +243,8 @@ if (!app.requestSingleInstanceLock()) {
       showNotification: showDesktopNotification,
       backupNow: () => autoBackup.runNow(),
       execCmdLines: execCmdLinesInTerminalUseCase,
-      reloadRenderer: () => (appWindow as unknown as ElectronBrowserWindow | null)?.reload()
+      // every window, after each one sent its pending edits (merged onto the MCP write)
+      reloadRenderer: () => { void appWindows?.reloadAll(true); }
     });
     try {
       const appJson = await appDataStorage.getText('app');
@@ -255,11 +259,16 @@ if (!app.requestSingleInstanceLock()) {
     app.on('before-quit', evt => {
       if (!onCloseBackupDone) {
         evt.preventDefault();
-        autoBackup.runOnCloseIfEnabled().finally(() => {
+        // every window sends its pending edits first (T020), then the on-close backup
+        (appWindows?.flushAll() ?? Promise.resolve()).catch(() => undefined).then(() => autoBackup.runOnCloseIfEnabled()).finally(() => {
           onCloseBackupDone = true;
           app.quit();
         });
       }
+    });
+    const widgetDataChangeNotifier = createWidgetDataChangeNotifier({
+      notify: (widgetId, writerId) => appWindows?.broadcast(ipcWidgetDataChangedChannel, [widgetId], writerId) ?? [],
+      now: () => Date.now(),
     });
     const getTextFromWidgetDataStorageUseCase = createGetTextFromWidgetDataStorageUseCase({ widgetDataStorageManager });
     const setTextInWidgetDataStorageUseCase = createSetTextInWidgetDataStorageUseCase({ widgetDataStorageManager });
@@ -304,6 +313,19 @@ if (!app.requestSingleInstanceLock()) {
 
     const showBrowserWindowUseCase = createShowBrowserWindowUseCase();
 
+    // T020: the main shortcut acts on the focused Freeter window (else the last
+    // focused one, else the primary)
+    const getActiveWindow = () => appWindows?.getActiveWindow() ?? null;
+    const activeWindowTarget: BrowserWindow = {
+      isMinimized: () => !!getActiveWindow()?.isMinimized(),
+      restore: () => getActiveWindow()?.restore(),
+      focus: () => getActiveWindow()?.focus(),
+      hide: () => getActiveWindow()?.hide(),
+      show: () => getActiveWindow()?.show(),
+      isVisible: () => !!getActiveWindow()?.isVisible(),
+      isFocused: () => !!getActiveWindow()?.isFocused(),
+    };
+
 
     const openAppUseCase = createOpenAppUseCase({ childProcessProvider, processProvider })
 
@@ -317,12 +339,7 @@ if (!app.requestSingleInstanceLock()) {
       getDownloadsDir: () => app.getPath('downloads'),
       pathExists: path => existsSync(path),
       shell: shellProvider,
-      emit: info => {
-        const win = appWindow as unknown as ElectronBrowserWindow | null;
-        if (win && !win.isDestroyed()) {
-          win.webContents.send(ipcDownloadChangedChannel, info);
-        }
-      },
+      emit: info => appWindows?.broadcast(ipcDownloadChangedChannel, [info]),
       newId: () => randomUUID(),
       now: () => Date.now()
     });
@@ -340,12 +357,7 @@ if (!app.requestSingleInstanceLock()) {
       appVersion: app.getVersion(),
       log: logToFile,
     });
-    const pushUpdateResult = (result: UpdateCheckResult) => {
-      const win = appWindow as unknown as ElectronBrowserWindow | null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send(ipcUpdateStatusChangedChannel, result);
-      }
-    };
+    const pushUpdateResult = (result: UpdateCheckResult) => appWindows?.broadcast(ipcUpdateStatusChangedChannel, [result]);
     const updateCheckScheduler = createUpdateCheckScheduler({
       check: checkForUpdatesUseCase.checkForUpdates,
       onResult: pushUpdateResult,
@@ -369,6 +381,8 @@ if (!app.requestSingleInstanceLock()) {
         deleteInWidgetDataStorageUseCase,
         getKeysFromWidgetDataStorageUseCase,
         copyWidgetDataStorageUseCase,
+        // T020: the other windows remount the widget to re-read its data
+        onWidgetDataChanged: (widgetId, event) => widgetDataChangeNotifier.changed(widgetId, event.sender.id ?? -1),
       }),
       ...createContextMenuControllers({ popupContextMenuUseCase }),
       ...createClipboardControllers({ writeBookmarkIntoClipboardUseCase, writeTextIntoClipboardUseCase, readTextFromClipboardUseCase }),
@@ -381,8 +395,15 @@ if (!app.requestSingleInstanceLock()) {
         showSaveFileDialogUseCase
       }),
       ...createAppMenuControllers({ setAppMenuUseCase, setAppMenuAutoHideUseCase }),
-      ...createGlobalShortcutControllers({ setMainShortcutUseCase }),
-      ...createTrayMenuControllers({ setTrayMenuUseCase }),
+      // T020: the primary window sets the main shortcut, which shows/hides the active window
+      ...createGlobalShortcutControllers({
+        setMainShortcutUseCase,
+        resolveTarget: event => appWindows?.registry.isPrimary(event.sender.id ?? -1) ? activeWindowTarget : null
+      }),
+      ...createTrayMenuControllers({
+        setTrayMenuUseCase,
+        isTrayOwner: event => !!appWindows?.registry.isPrimary(event.sender.id ?? -1)
+      }),
       ...createBrowserWindowControllers({ showBrowserWindowUseCase }),
       ...createTerminalControllers({ execCmdLinesInTerminalUseCase }),
       ...createSnippetRunnerControllers({
@@ -392,14 +413,17 @@ if (!app.requestSingleInstanceLock()) {
       ...createSafeStorageControllers({ safeStorageEncryptUseCase, safeStorageDecryptUseCase }),
       ...createPluginControllers({ pluginProvider }),
       ...createProfileControllers({
-        appDataStorage,
+        // an import replaces the state: locked, but never rebased on window patches
+        appDataStorage: appStateSync.wrapDataStorage(appDataStorage, { rebaseWrites: false }),
         widgetDataStorageManager,
         // the composition root knows the runtime window is a real Electron
-        // BrowserWindow; the appWindow ref is typed as the narrow app interface
-        getBrowserWindow: () => appWindow as unknown as ElectronBrowserWindow | null
+        // BrowserWindow; the sender's window is typed as the narrow app interface
+        getBrowserWindow: event => event.getSenderBrowserWindow() as unknown as ElectronBrowserWindow | null,
+        // the importing window reloads itself; the others have stale state
+        onImported: event => { void appWindows?.reloadAll(false, event.sender.id); }
       }),
       ...createFindInPageControllers({
-        getBrowserWindow: () => appWindow as unknown as ElectronBrowserWindow | null
+        getBrowserWindow: event => event.getSenderBrowserWindow() as unknown as ElectronBrowserWindow | null
       }),
       ...createLoginItemControllers(),
       ...createHttpRequestControllers(),
@@ -415,49 +439,42 @@ if (!app.requestSingleInstanceLock()) {
         getLastResult: checkForUpdatesUseCase.getLastResult,
         configureScheduler: cfg => updateCheckScheduler.configure(cfg),
         onResult: pushUpdateResult,
-      })
+      }),
+      ...createAppStateSyncControllers({
+        appStateSync,
+        flushDone: requestId => appWindows?.flushDone(requestId),
+      }),
+      ...createWindowsControllers({
+        getWindowInfo: id => appWindows?.getWindowInfo(id) ?? { isSecondary: false, projectId: '' },
+        openProjectWindow: async (projectId, candidates) => !!appWindows && appWindows.openProjectWindow(projectId, candidates),
+        setWindowProject: (id, projectId, name) => appWindows?.setWindowProject(id, projectId, name),
+        focusProjectWindow: (projectId, exceptId) => !!appWindows?.focusProjectWindow(projectId, exceptId),
+      }),
     ])
 
-    const [windowStore] = createWindowStore({
-      stateStorage: createWindowStateStorage(
-        setTextOnlyIfChanged(withJson(appDataStorage))
-      )
-    }, {
-      h: 0,
-      w: 0,
-      x: 0,
-      y: 0,
-      isFull: false,
-      isMaxi: false,
-      isMini: false
-    }, () => {
-      const getWindowStateUseCase = createGetWindowStateUseCase({ windowStore })
-      const setWindowStateUseCase = createSetWindowStateUseCase({ windowStore })
-      logToFile('info', 'creating app window');
-      appWindow = createRendererWindow(
-        // preload is built to dist/preload, next to dist/main (__dirname)
-        join(__dirname, '..', 'preload', 'preload.js'),
-        `${schemeFreeterFile}://${hostFreeterApp}/index.html`,
-        isLinux ? join(__dirname, 'assets', 'app-icons', '256.png') : undefined,
-        uaOriginal,
-        {
-          getWindowStateUseCase,
-          setWindowStateUseCase
-        },
-        {
-          devTools: isDevMode,
-        }
-      )
+    appWindows = createAppWindows({
+      // preload is built to dist/preload, next to dist/main (__dirname)
+      preload: join(__dirname, '..', 'preload', 'preload.js'),
+      url: `${schemeFreeterFile}://${hostFreeterApp}/index.html`,
+      icon: isLinux ? join(__dirname, 'assets', 'app-icons', '256.png') : undefined,
+      uaOriginal,
+      devTools: isDevMode,
+      appDataStorage,
+      onFocus: webContentsId => appMenuProvider.activate(webContentsId),
+    });
 
-      app.on('browser-window-created', (_e, win) => {
-        // Disable menu in child windows
-        if (win !== appWindow) {
+    app.on('browser-window-created', (_e, win) => {
+      // Disable menu in child windows (webview popups), not in Freeter windows;
+      // checked once the window is registered (this fires inside its constructor)
+      setImmediate(() => {
+        if (!win.isDestroyed() && !appWindows?.isFreeterWindow(win)) {
           win.removeMenu();
         }
       });
+    });
 
-      initTrayUseCase(appWindow);
-    })
+    const primaryWindow = await appWindows.openPrimary();
+    initTrayUseCase(primaryWindow as unknown as BrowserWindow);
   }).catch(err => reportFatalError('startup', err));
 
 }
