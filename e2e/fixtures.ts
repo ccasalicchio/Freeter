@@ -31,11 +31,26 @@ export function launchApp(profileDir: string): Promise<ElectronApplication> {
 
 /** The primary window (the first one), once the renderer has loaded */
 export async function primaryPage(electronApp: ElectronApplication): Promise<Page> {
-  const page = await electronApp.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
+  // firstWindow() is the first page Playwright noticed, not necessarily the primary: after a
+  // relaunch the restored windows' pages can register first (seen on Linux CI). The primary
+  // window is created before any other, so it has the lowest BrowserWindow id.
+  await electronApp.firstWindow();
+  const primaryId = await electronApp.evaluate(({ BrowserWindow }) => Math.min(...BrowserWindow.getAllWindows().map(w => w.id)));
+  let page: Page | undefined;
+  await expect.poll(async () => {
+    for (const candidate of electronApp.windows()) {
+      const id = await (await electronApp.browserWindow(candidate)).evaluate(w => w.id);
+      if (id === primaryId) {
+        page = candidate;
+        return true;
+      }
+    }
+    return false;
+  }, { message: 'the primary window page' }).toBe(true);
+  await page!.waitForLoadState('domcontentloaded');
   // the main screen is rendered once the renderer has loaded the app state
-  await expect(page.getByTestId('main-screen')).toBeVisible();
-  return page;
+  await expect(page!.getByTestId('main-screen')).toBeVisible();
+  return page!;
 }
 
 export { expect };
