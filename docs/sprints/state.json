@@ -730,6 +730,40 @@
       "started_at": "2026-11-29",
       "progress_note": "subagent opus, wt-multiwin",
       "done_at": "2026-11-29"
+    },
+    {
+      "id": "B010",
+      "ref": null,
+      "title": "New Window race: two quick requests opened the same project twice; the duplicate closed itself (found via a Linux CI e2e flake)",
+      "type": "bug",
+      "epic": null,
+      "priority": "S3",
+      "status": "done",
+      "sprint": 6,
+      "found_in_sprint": 6,
+      "found_at": "2026-11-29",
+      "evidence": "PR #50 merged, CI green incl. e2e; installed MSI: File > New Window triggered twice at once opened two distinct project windows, none closed; profile unchanged",
+      "paperclip": {
+        "issue_id": null,
+        "synced": false
+      }
+    },
+    {
+      "id": "B011",
+      "ref": null,
+      "title": "Flaky: a tests/main/infra/mcpServer/mcpServerActions.spec.ts webhook test can fail with 'fetch failed' under full-suite load",
+      "type": "bug",
+      "epic": null,
+      "priority": "S4",
+      "status": "todo",
+      "sprint": null,
+      "found_in_sprint": null,
+      "found_at": "2026-11-29",
+      "evidence": "1 failure in ~6 full runs on 2026-11-29 (passes alone 3/3); exact test name not captured",
+      "paperclip": {
+        "issue_id": null,
+        "synced": false
+      }
     }
   ],
   "daily": [
