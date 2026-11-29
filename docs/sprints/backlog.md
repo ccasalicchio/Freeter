@@ -53,3 +53,5 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] B007 MCP could retarget a webhook/link/commander and then trigger it — PR #37
 - [x] B008 create_widget could not create the monitoring widget types — PR #38
 - [x] B009 Preload `removeListener` never removes listeners (listeners leak) — PR #45
+- [x] B010 New Window race: quick double request opened the same project twice — PR #50
+- [ ] B011 (S4, flaky test) an mcpServerActions webhook test can fail with "fetch failed" under full-suite load
