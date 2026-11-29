@@ -9,7 +9,7 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] Merge upgrade/v3-roadmap into master — already done via PRs #19-#28 (2026-08-12..14); filed in error from a stale local ref
 - [x] Refresh ROADMAP.md status to match shipped work (monitoring A-C, MCP phases 1-2, port watcher, reminders, shelf bulk-pin, favicon cache) — PR #29
 - [x] Auto-update wiring: electron-updater + GitHub release channel (publish config exists, unused) — PR #42 — shipped as a notify-only update check (MSI can't be auto-updated; builds unsigned)
-- [ ] MSI code signing (blocked: needs purchased certificate)
+- [ ] MSI code signing — deferred 2026-11-29: ship unsigned for now; needs a purchased certificate
 
 ## Security
 - [x] Secret widget settings: `secretSettings` keys stored as `enc:v1:` ciphertext, encrypted in the settings-commit use case and in MCP update_widget (the widget safeStorage API itself already exists) — PR #31

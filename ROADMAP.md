@@ -135,8 +135,9 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 Sprints 1-6 are closed (reports in docs/sprints/); remaining items in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
-- Code signing for the MSI (T004, blocked: requires a purchased
-  code-signing certificate). Silent auto-install stays out of scope until
+- Code signing for the MSI (T004): **deferred** — Freeter 3 ships unsigned for
+  now (decided 2026-11-29; SmartScreen guidance in the README) until a
+  code-signing certificate is bought. Silent auto-install stays out of scope until
   then; with signing in place it would also need an NSIS (or msi-wrapped)
   target and a migration path from the MSI
 - Plugin distribution as npm packages (Phase 10 remainder); plugin http

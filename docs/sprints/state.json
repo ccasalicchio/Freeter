@@ -311,9 +311,11 @@
       "type": "task",
       "epic": null,
       "priority": "",
-      "status": "todo",
+      "status": "blocked",
       "sprint": null,
-      "source_done_at_import": false
+      "source_done_at_import": false,
+      "blocked_on": "deferred by the user on 2026-11-29: ship unsigned for now (SmartScreen/Gatekeeper warning documented in README); revisit when a code-signing certificate is bought",
+      "blocked_at": "2026-11-29"
     },
     {
       "id": "T005",
