@@ -179,6 +179,10 @@ export function createAppWindows({ preload, url, icon, uaOriginal, devTools, app
         return true;
       }
       try {
+        // the opener may have just created the project (e.g. Add Project, then New
+        // Window): its patch is still in the 300 ms save debounce, and a window that
+        // loads state without its project closes itself. Flush every window first.
+        await flusher.flush(liveEntries().map(e => e.id));
         await openWindow(false, pick.open);
       } finally {
         opening.delete(pick.open);
