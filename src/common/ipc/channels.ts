@@ -20,6 +20,7 @@ import { ExecFileResult } from '@common/base/exec';
 import { RunSnippetResult } from '@common/base/snippetRunner';
 import { MessageBoxConfig, MessageBoxResult, OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig, SaveDialogResult, SaveFileDialogConfig } from '@common/base/dialog';
 import { FsListDirResult } from '@common/base/fsEntries';
+import { DownloadInfo, DownloadSavePolicy } from '@common/base/download';
 
 /** Get a text value from application-level data storage. */
 export const ipcAppDataStorageGetTextChannel = makeIpcChannelName('app-data-storage-get-text');
@@ -223,3 +224,38 @@ export type IpcShowNotificationRes = void;
 export const ipcSetLoginItemSettingsChannel = makeIpcChannelName('set-login-item-settings');
 export type IpcSetLoginItemSettingsArgs = [openAtLogin: boolean];
 export type IpcSetLoginItemSettingsRes = void;
+
+/**
+ * Webpage widget downloads. The renderer refers to downloads by id only; main
+ * keeps the file paths and decides where files go. The widget registers its
+ * webview (guest webContents id) once it is ready.
+ */
+export const ipcDownloadsRegisterWebviewChannel = makeIpcChannelName('downloads-register-webview');
+export type IpcDownloadsRegisterWebviewArgs = [widgetId: string, webContentsId: number, savePolicy: DownloadSavePolicy];
+export type IpcDownloadsRegisterWebviewRes = void;
+
+export const ipcDownloadsListChannel = makeIpcChannelName('downloads-list');
+export type IpcDownloadsListArgs = [widgetId: string];
+export type IpcDownloadsListRes = DownloadInfo[];
+
+export const ipcDownloadsCancelChannel = makeIpcChannelName('downloads-cancel');
+export type IpcDownloadsCancelArgs = [downloadId: string];
+export type IpcDownloadsCancelRes = void;
+
+/** Opens a completed download; resolves to '' or an error text. */
+export const ipcDownloadsOpenChannel = makeIpcChannelName('downloads-open');
+export type IpcDownloadsOpenArgs = [downloadId: string];
+export type IpcDownloadsOpenRes = string;
+
+export const ipcDownloadsShowInFolderChannel = makeIpcChannelName('downloads-show-in-folder');
+export type IpcDownloadsShowInFolderArgs = [downloadId: string];
+export type IpcDownloadsShowInFolderRes = boolean;
+
+/** Removes finished downloads of a widget from the in-memory list. */
+export const ipcDownloadsClearFinishedChannel = makeIpcChannelName('downloads-clear-finished');
+export type IpcDownloadsClearFinishedArgs = [widgetId: string];
+export type IpcDownloadsClearFinishedRes = void;
+
+/** Pushed from main to the renderer whenever a download is added or changes (payload: IpcDownloadChangedArgs). */
+export const ipcDownloadChangedChannel = makeIpcChannelName('download-changed');
+export type IpcDownloadChangedArgs = [download: DownloadInfo];

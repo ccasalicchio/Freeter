@@ -9,6 +9,7 @@ import { ShellProvider } from '@/application/interfaces/shellProvider';
 export function createShellProvider(): ShellProvider {
   return {
     openExternal: (url) => Electron.shell.openExternal(url),
-    openPath: (path) => Electron.shell.openPath(path)
+    openPath: (path) => Electron.shell.openPath(path),
+    showItemInFolder: (path) => Electron.shell.showItemInFolder(path)
   }
 }

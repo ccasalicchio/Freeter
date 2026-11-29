@@ -10,6 +10,7 @@ import { initFileLog, logToFile } from '@/infra/logger/fileLog';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
+import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow as ElectronBrowserWindow } from 'electron';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
@@ -87,6 +88,10 @@ import { createHttpRequestControllers } from '@/controllers/httpRequest';
 import { createFsListDirControllers } from '@/controllers/fsListDir';
 import { createMcpConfigControllers } from '@/controllers/mcpConfig';
 import { createNotificationControllers } from '@/controllers/notification';
+import { createDownloadsControllers } from '@/controllers/downloads';
+import { createDownloadManager } from '@/application/downloads/downloadManager';
+import { resolveWebviewGuest } from '@/infra/downloads/webviewGuest';
+import { ipcDownloadChangedChannel } from '@common/ipc/channels';
 import { createExecFileControllers } from '@/controllers/execFile';
 import { createFreeterMcpServer } from '@/infra/mcpServer/mcpServer';
 import { createAutoBackup } from '@/infra/autoBackup/autoBackup';
@@ -300,6 +305,21 @@ if (!app.requestSingleInstanceLock()) {
 
     const pluginProvider = createPluginProvider();
 
+    // Webpage widget downloads (will-download of the webview sessions)
+    const downloadManager = createDownloadManager({
+      getDownloadsDir: () => app.getPath('downloads'),
+      pathExists: path => existsSync(path),
+      shell: shellProvider,
+      emit: info => {
+        const win = appWindow as unknown as ElectronBrowserWindow | null;
+        if (win && !win.isDestroyed()) {
+          win.webContents.send(ipcDownloadChangedChannel, info);
+        }
+      },
+      newId: () => randomUUID(),
+      now: () => Date.now()
+    });
+
     registerControllers(ipcMain, [
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),
       ...createWidgetDataStorageControllers({
@@ -348,7 +368,8 @@ if (!app.requestSingleInstanceLock()) {
       }),
       ...createExecFileControllers(),
       ...createFsListDirControllers(),
-      ...createNotificationControllers()
+      ...createNotificationControllers(),
+      ...createDownloadsControllers({ downloadManager, resolveGuest: resolveWebviewGuest })
     ])
 
     const [windowStore] = createWindowStore({

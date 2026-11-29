@@ -17,6 +17,7 @@ import { FsListDirResult } from '@common/base/fsEntries';
 import { ExecFileResult } from '@common/base/exec';
 import { OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig } from '@common/base/dialog';
 import { RunSnippetResult } from '@common/base/snippetRunner';
+import { DownloadInfo, DownloadSavePolicy } from '@common/base/download';
 
 /**
  * Common API methods available to all widgets.
@@ -104,6 +105,21 @@ interface WidgetApiModules {
     run: (code: string, language: string, interpreter: string) => Promise<RunSnippetResult>;
     /** whether this exact code of the widget was last written by an AI client over MCP (true when unsure) */
     isCodeWrittenByMcp: (code: string) => Promise<boolean>;
+  }
+  /** Downloads started by the widget's <webview>. Main owns file paths: downloads are addressed by id only. */
+  readonly downloads: {
+    /** hands the widget's webview (guest webContents id) over to the download handler of main */
+    registerWebview: (webContentsId: number, savePolicy: DownloadSavePolicy) => Promise<void>;
+    /** the downloads of this widget made during the app session */
+    list: () => Promise<DownloadInfo[]>;
+    cancel: (downloadId: string) => Promise<void>;
+    /** opens a completed download with the OS default app; resolves to '' or an error text */
+    open: (downloadId: string) => Promise<string>;
+    showInFolder: (downloadId: string) => Promise<boolean>;
+    /** removes finished downloads from the list */
+    clearFinished: () => Promise<void>;
+    /** subscribes to changes of this widget's downloads; returns the unsubscribe function */
+    onChanged: (listener: (download: DownloadInfo) => void) => () => void;
   }
   readonly widgets: {
     getWidgetsInCurrentWorkflow<T extends object>(widgetTypeId: string): ReadonlyArray<WidgetApiWidget<T>>;
