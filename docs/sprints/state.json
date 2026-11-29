@@ -205,7 +205,7 @@
         },
         "gaps": {
           "state": "pass",
-          "note": "Planned 4 (T003,T018,T019,T022); all delivered. T003 shipped as notify-only (auto-install not possible for unsigned MSI); the newer-version notice is unit-tested only (fork has no releases). B009 found and left unscheduled.",
+          "note": "Planned 4 (T003,T018,T019,T022); all delivered. T003 shipped as notify-only (auto-install not possible for unsigned MSI); the newer-version notice is unit-tested only (fork has no releases). B009 found and left unscheduled. Follow-up 2026-11-29: alpha->alpha MSI upgrade verified locally (3.0.0-alpha.2 over alpha.1 and back): one \"Freeter 3\" entry each time (major upgrade via RemoveExistingProducts), exe version updated, profile byte-identical. Windows lists every alpha as 3.0.0.0.",
           "at": "2026-11-28"
         },
         "e2e": {
