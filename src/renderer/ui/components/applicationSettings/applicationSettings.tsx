@@ -11,12 +11,20 @@ import { SettingsScreen } from '@/ui/components/basic/settingsScreen/settingsScr
 import { SettingBlock } from '@/widgets/appModules';
 import { memo, useState } from 'react';
 import { convertBoolToStr, convertStrToBool } from '@/base/convTypes';
+import { PluginStatus } from '@common/base/plugin';
 
 type Deps = {
   useApplicationSettingsViewModel: ApplicationSettingsViewModelHook;
 }
 
-type SettingsTab = 'general' | 'appearance' | 'shortcuts' | 'backup' | 'ai';
+type SettingsTab = 'general' | 'appearance' | 'shortcuts' | 'backup' | 'ai' | 'plugins';
+
+const pluginStatusText: Record<PluginStatus, string> = {
+  disabled: 'Disabled',
+  enabled: 'Enabled',
+  changed: 'Changed since approval: disabled until you enable it again',
+  invalid: 'Invalid',
+};
 
 const themeOverrideVars: { key: string; name: string }[] = [
   { key: 'background', name: 'Background' },
@@ -40,6 +48,10 @@ export function createApplicationSettingsComponent({
     const {
       appConfig,
       appVersion,
+      plugins,
+      onPluginEnabledChange,
+      onReloadPluginsClick,
+      onOpenPluginsFolderClick,
       includePrereleases,
       updateChecking,
       updateStatusText,
@@ -64,6 +76,7 @@ export function createApplicationSettingsComponent({
       { id: 'shortcuts', name: 'Shortcuts' },
       { id: 'backup', name: 'Backup' },
       { id: 'ai', name: 'AI / MCP' },
+      { id: 'plugins', name: 'Plugins' },
     ];
 
     return (<SettingsScreen title='Application Settings' onOkClick={onOkClickHandler} onCancelClick={onCancelClickHandler}>
@@ -417,6 +430,47 @@ export function createApplicationSettingsComponent({
               }
             }, null, 2)} />
           </SettingBlock>
+        </div>
+        <div className={clsx(styles['settings-tab-panel'], tab === 'plugins' && styles['is-active'])}>
+          <SettingBlock
+            title='Widget Plugins'
+            moreInfo='A plugin is a folder with a package.json (freeterPlugin: true) in the plugins folder. Plugins are disabled until you enable them here. Enabling or disabling a plugin applies at once.'
+          >
+            <p className={styles['plugins-warning']}>
+              {'Plugins are third-party code. Freeter runs each plugin in a sandbox where it can only read its own widget settings and store data for its own widgets: no network, files, or system access. Only enable plugins from authors you trust. A plugin whose files change is disabled again until you re-approve it.'}
+            </p>
+            <div className={styles['plugins-actions']}>
+              <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>
+              <button onClick={onReloadPluginsClick}>Reload Plugins</button>
+            </div>
+          </SettingBlock>
+          {plugins.length === 0
+            ? <p>{'No plugins found. Copy a plugin folder into the plugins folder, then click Reload Plugins.'}</p>
+            : <ul className={styles['plugins-list']} aria-label='Plugins'>
+              {plugins.map(p => {
+                const m = p.manifest;
+                const label = m?.widgetName ?? p.dir;
+                return <li key={p.dir} className={styles['plugins-item']} data-testid='plugin-item'>
+                  <div>
+                    <strong>{label}</strong>
+                    {m && <span>{` ${m.name} ${m.version}`}</span>}
+                    {' — '}<span>{pluginStatusText[p.status]}</span>
+                  </div>
+                  {m && (m.widgetDescription || m.description) && <div>{m.widgetDescription || m.description}</div>}
+                  <div className={styles['plugins-path']}>{p.path}</div>
+                  {p.error && <div className={styles['plugins-error']}>{p.error}</div>}
+                  {m && p.status !== 'invalid' && <label>
+                    <input
+                      type='checkbox'
+                      aria-label={`Enable plugin ${label}`}
+                      checked={p.status === 'enabled'}
+                      onChange={e => onPluginEnabledChange(m.typeId, e.target.checked)}
+                    />
+                    {' Enabled'}
+                  </label>}
+                </li>;
+              })}
+            </ul>}
         </div>
       </div>
     </SettingsScreen>)

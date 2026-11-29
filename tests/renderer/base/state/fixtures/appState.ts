@@ -58,6 +58,7 @@ const appState: AppState = {
     shelf: {
       widgetList: []
     },
+    plugins: { list: [], loaded: false },
     updateCheck: { checking: false, lastResult: null, availableUpdate: null },
     worktable: {}
   }

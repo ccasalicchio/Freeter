@@ -1,48 +1,25 @@
-// My Freeter Plugin
-// This widget displays a customizable greeting.
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
 
-const widgetType = {
-  id: 'my-plugin-widget',
-  name: 'My Plugin Widget',
-  icon: '',
-  minSize: { w: 2, h: 2 },
-  description: 'A widget created from the plugin starter template.',
-  maximizable: true,
-  createSettingsState: (settings) => ({
-    message: settings.message || 'Hello from my plugin!',
-  }),
-  settingsEditorComp: {
-    type: 'react',
-    Comp: function Settings({ settings, settingsApi }) {
-      return React.createElement('div', null,
-        React.createElement('label', null, 'Message: ',
-          React.createElement('input', {
-            type: 'text',
-            value: settings.message,
-            onChange: (e) => settingsApi.updateSettings({ ...settings, message: e.target.value }),
-          })
-        )
-      );
-    }
-  },
-  widgetComp: {
-    type: 'react',
-    Comp: function Widget({ settings }) {
-      return React.createElement('div', {
-        style: {
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '100%',
-          padding: '16px',
-          fontSize: '16px',
-          textAlign: 'center',
-          color: 'var(--freeter-componentColor)',
-        }
-      }, settings.message);
-    }
-  },
-  requiresApi: [],
-};
+// My Freeter plugin: shows a greeting set in the widget settings.
+//
+// This file runs in a sandboxed frame. Use plain DOM APIs (or bundle a UI
+// library into this one file). The only API is window.freeterPlugin
+// (see ../sdk/freeter-plugin.d.ts).
 
-export default widgetType;
+(function () {
+  'use strict';
+  var root = document.getElementById('root');
+  var el = document.createElement('div');
+  el.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;padding:16px;box-sizing:border-box;font-size:16px;text-align:center';
+  root.appendChild(el);
+
+  function render(settings) {
+    el.textContent = settings.message || 'Hello from my plugin!';
+  }
+
+  window.freeterPlugin.onSettingsChange(render);
+  window.freeterPlugin.getSettings().then(render);
+})();

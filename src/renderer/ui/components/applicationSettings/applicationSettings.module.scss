@@ -56,3 +56,37 @@
     display: block;
   }
 }
+
+.plugins-warning {
+  margin: 0 0 8px;
+}
+
+.plugins-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.plugins-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plugins-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.plugins-path {
+  font-size: 0.9em;
+  opacity: 0.75;
+  word-break: break-all;
+}
+
+.plugins-error {
+  color: var(--freeter-errorColor, #d9534f);
+}

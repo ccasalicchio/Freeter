@@ -6,11 +6,12 @@
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { app, net } from 'electron';
-import { registerProtocol } from '@/infra/protocolHandler/protocolHandler';
+import { appFileSchemePrivileges, ProtocolRegistration } from '@/infra/protocolHandler/protocolHandler';
 import { serveFavicon } from '@/infra/protocolHandler/faviconCache';
 import { hostFavicon, hostFreeterApp, hostLocalFile, schemeFreeterFile } from '@common/infra/network';
 
-export function registerAppFileProtocol(devMode: boolean) {
+/** The freeter-file:// protocol (app page, local images, favicons); registered with registerProtocols() */
+export function createAppFileProtocol(devMode: boolean): ProtocolRegistration {
   let fetchAppFile: (pathname: string) => Promise<Response>;
   if (devMode) {
     fetchAppFile = pathname => net.fetch('http://localhost:4000' + pathname)
@@ -18,9 +19,10 @@ export function registerAppFileProtocol(devMode: boolean) {
     fetchAppFile = pathname => net.fetch(pathToFileURL(join(__dirname, '..', 'renderer', pathname)).toString())
   }
   const reImageFile = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i;
-  registerProtocol(
-    schemeFreeterFile,
-    req => {
+  return {
+    scheme: schemeFreeterFile,
+    privileges: appFileSchemePrivileges,
+    handler: req => {
       const urlObj = new URL(req.url);
       if (urlObj.host === hostLocalFile) {
         // serves user-selected local images (project logos, custom icons);
@@ -42,5 +44,5 @@ export function registerAppFileProtocol(devMode: boolean) {
       }
       return fetchAppFile(urlObj.pathname)
     }
-  )
+  };
 }

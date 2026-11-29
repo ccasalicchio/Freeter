@@ -1,20 +1,22 @@
-import { IpcGetPluginsArgs, ipcGetPluginsChannel, IpcGetPluginsRes, IpcLoadPluginArgs, ipcLoadPluginChannel, IpcLoadPluginRes } from '@common/ipc/channels';
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+import {
+  IpcPluginsGetDirArgs, ipcPluginsGetDirChannel, IpcPluginsGetDirRes,
+  IpcPluginsListArgs, ipcPluginsListChannel, IpcPluginsListRes,
+  IpcPluginsSetEnabledArgs, ipcPluginsSetEnabledChannel, IpcPluginsSetEnabledRes,
+} from '@common/ipc/channels';
 import { electronIpcRenderer } from '@/infra/mainApi/mainApi';
-import { PluginManifest } from '@common/base/plugin';
+import { PluginProvider } from '@/application/interfaces/pluginProvider';
 
-export interface PluginManager {
-  getPlugins: () => Promise<PluginManifest[]>;
-  loadPluginCode: (pluginPath: string) => Promise<string | undefined>;
-}
-
-export function createPluginManager(): PluginManager {
+export function createPluginProvider(): PluginProvider {
   return {
-    getPlugins: async () => electronIpcRenderer.invoke<IpcGetPluginsArgs, IpcGetPluginsRes>(
-      ipcGetPluginsChannel
+    list: () => electronIpcRenderer.invoke<IpcPluginsListArgs, IpcPluginsListRes>(ipcPluginsListChannel),
+    setEnabled: (typeId, enabled) => electronIpcRenderer.invoke<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>(
+      ipcPluginsSetEnabledChannel, typeId, enabled
     ),
-    loadPluginCode: async (pluginPath) => electronIpcRenderer.invoke<IpcLoadPluginArgs, IpcLoadPluginRes>(
-      ipcLoadPluginChannel,
-      pluginPath
-    ),
+    getPluginsDir: () => electronIpcRenderer.invoke<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>(ipcPluginsGetDirChannel),
   }
 }

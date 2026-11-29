@@ -169,6 +169,11 @@ import { createSetProjectSwitcherPositionUseCase } from '@/application/useCases/
 import { createSetEditTogglePositionUseCase } from '@/application/useCases/setEditTogglePosition';
 import { createGetWidgetsInCurrentWorkflowUseCase } from '@/application/useCases/widget/widgetApiWidgets/getWidgetsInCurrentWorkflow';
 import { createSetExposedApiUseCase } from '@/application/useCases/widget/setExposedApi';
+import { createPluginProvider } from '@/infra/pluginProvider/pluginProvider';
+import { createRefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlugins';
+import { createSetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
+import { createOpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
+import { createPluginWidgetType } from '@/ui/components/pluginHost/pluginWidgetType';
 
 function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRenderer {
   return setTextOnlyIfChanged(withJson(dataStorage));
@@ -509,6 +514,12 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
 
   const setExposedApiUseCase = createSetExposedApiUseCase(deps);
 
+  // widget plugins: discovery and consent live in main; plugin code only runs in sandboxed frames
+  const pluginProvider = createPluginProvider();
+  const refreshPluginsUseCase = createRefreshPluginsUseCase({ ...deps, pluginProvider, createPluginWidgetType });
+  const setPluginEnabledUseCase = createSetPluginEnabledUseCase({ pluginProvider, refreshPluginsUseCase });
+  const openPluginsFolderUseCase = createOpenPluginsFolderUseCase({ pluginProvider, shellProvider });
+
   return {
     dragWidgetFromWorktableLayoutUseCase,
     dragOverWorktableLayoutUseCase,
@@ -625,7 +636,11 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     deactivateWorkflowUseCase,
     initMemSaverUseCase,
 
-    setExposedApiUseCase
+    setExposedApiUseCase,
+
+    refreshPluginsUseCase,
+    setPluginEnabledUseCase,
+    openPluginsFolderUseCase,
   }
 }
 
@@ -782,8 +797,10 @@ export async function init() {
   const store = createStore();
   const useCases = await createUseCases(store);
 
-  const { initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase } = useCases;
+  const { initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase, refreshPluginsUseCase } = useCases;
   store.appStoreReady.then(_ => {
+    // after the persisted state is loaded, so the plugin widget types aren't overwritten
+    void refreshPluginsUseCase();
     initMainShortcutUseCase();
     initAppMenuUseCase();
     initTrayMenuUseCase();

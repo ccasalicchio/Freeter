@@ -45,7 +45,7 @@ export function initAppStateWidgets(appState: AppState): AppState {
 }
 
 export function createPersistentAppState(appState: AppState) {
-  const { copy, dragDrop, editMode, palette, memSaver, modalScreens, updateCheck, worktable, ...persistentUi } = appState.ui
+  const { copy, dragDrop, editMode, palette, plugins, memSaver, modalScreens, updateCheck, worktable, ...persistentUi } = appState.ui
   const { widgetTypes, widgets, ...persistentEntities } = appState.entities;
   return {
     entities: {
