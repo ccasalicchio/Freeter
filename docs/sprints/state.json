@@ -256,6 +256,45 @@
       },
       "closed_on": "2026-11-29",
       "note": "work delivered early (2026-11-29), ahead of the planned calendar window"
+    },
+    {
+      "number": 7,
+      "start": "2027-01-11",
+      "end": "2027-01-17",
+      "status": "closed",
+      "gates": {
+        "soft_go_live": {
+          "state": "pass",
+          "note": "Combined MSI of all sprint 7 branches installed over the real profile (backup taken): launch left entities, all 130 widget data files and settings byte-identical. v3.0.0-alpha.1 published as a GitHub pre-release. Master equals the tested build plus two test-only files (#59).",
+          "at": "2026-11-29"
+        },
+        "qa": {
+          "state": "pass",
+          "note": "Integration: clean frozen install; vitest 331 files / 2783 passed / 3 skipped; typecheck incl. src; lint 0 errors; build-storybook; e2e 13/13 twice; MSI. Every merge gated on all CI jobs incl. Linux e2e.",
+          "at": "2026-11-29"
+        },
+        "audit": {
+          "state": "pass",
+          "note": "Found and fixed during integration: B012 (new window closed itself when opened right after creating its project - Linux CI e2e on every lane PR), B013 (six widget icons rendered as solid blocks), lane D lockfile damage (clean install could not package), Storybook missing the Phosphor plugin (cross-lane), two test-only flakes (primaryPage picked a restored window; icon-grid waitFor too tight).",
+          "at": "2026-11-29"
+        },
+        "reflection": {
+          "state": "pass",
+          "note": "Agents check packaging against already-installed node_modules, which hides lockfile damage - always verify a clean --frozen-lockfile install + package. Linux CI e2e caught two real timing bugs (B010, B012) that Windows runs never showed; keep the e2e gate strict. Cross-lane integration bugs (Storybook x Phosphor, fixtures) only appear in the combined build, so integrate before merging the last lane.",
+          "at": "2026-11-29"
+        },
+        "gaps": {
+          "state": "pass",
+          "note": "Planned 10 (T023-T031, B011) plus B012/B013 found in sprint; all delivered. T030 needed the release published (user approved). Known limits documented: a window still closing at quit is reopened; WebRTC TCP relay via TURN untested; Phosphor ships regular+fill weights only. T004 (code signing) deferred by decision.",
+          "at": "2026-11-29"
+        },
+        "e2e": {
+          "state": "pass",
+          "note": "Installed MSI with a copy of the real profile: File > New Window from the real per-window menu opened Celebrate Dental and CMO Syndicate; closed one by hand, quit, relaunch restored only the other with the primary focused; after closing it, nothing restored. Update notice verified live (alpha.0 build saw published alpha.1). Healthchecks provider verified against a self-hosted Healthchecks. Plugins/icons covered by the e2e suite against the same build (my installed-app UI check of those two could not open the hidden top bar).",
+          "at": "2026-11-29"
+        }
+      },
+      "closed_on": "2026-11-29"
     }
   ],
   "items": [
@@ -757,15 +796,189 @@
       "type": "bug",
       "epic": null,
       "priority": "S4",
-      "status": "todo",
-      "sprint": null,
+      "status": "done",
+      "sprint": 7,
       "found_in_sprint": null,
       "found_at": "2026-11-29",
-      "evidence": "1 failure in ~6 full runs on 2026-11-29 (passes alone 3/3); exact test name not captured",
+      "evidence": "PR #55 merged (plus Storybook phosphor-plugin fix found in integration), CI green incl. build-storybook; MCP server spec port race fixed (10/10 single, 5/5 full); lockfile regenerated after yarn add dropped dependency blocks",
       "paperclip": {
         "issue_id": null,
         "synced": false
-      }
+      },
+      "started_at": "2026-11-29",
+      "progress_note": "subagent sonnet, wt-dx",
+      "done_at": "2026-11-29"
+    },
+    {
+      "id": "T023",
+      "ref": null,
+      "title": "Multi-window: restore open windows on next launch",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-mw2",
+      "done_at": "2026-11-29",
+      "evidence": "PR #53 merged, CI green incl. Linux e2e; restore verified with the installed MSI on a copy of the real profile (2 windows opened via the real per-window File menu, one closed by hand, quit -> relaunch restored only Celebrate Dental with the primary focused; after closing it, relaunch restored none); e2e covers Save guard and per-window menus"
+    },
+    {
+      "id": "T024",
+      "ref": null,
+      "title": "Multi-window: Project Manager Save cannot switch a window to a project open in another window",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-mw2",
+      "done_at": "2026-11-29",
+      "evidence": "PR #53 merged, CI green incl. Linux e2e; restore verified with the installed MSI on a copy of the real profile (2 windows opened via the real per-window File menu, one closed by hand, quit -> relaunch restored only Celebrate Dental with the primary focused; after closing it, relaunch restored none); e2e covers Save guard and per-window menus"
+    },
+    {
+      "id": "T025",
+      "ref": null,
+      "title": "Multi-window: app menu state per window on Windows/Linux",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-mw2",
+      "done_at": "2026-11-29",
+      "evidence": "PR #53 merged, CI green incl. Linux e2e; restore verified with the installed MSI on a copy of the real profile (2 windows opened via the real per-window File menu, one closed by hand, quit -> relaunch restored only Celebrate Dental with the primary focused; after closing it, relaunch restored none); e2e covers Save guard and per-window menus"
+    },
+    {
+      "id": "T026",
+      "ref": null,
+      "title": "Plugins: http allow-list (per-plugin, user-approved) and theme tokens in plugin frames; harden WebRTC",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-plug2",
+      "done_at": "2026-11-29",
+      "evidence": "PR #57 merged, CI green; e2e 13/13 incl. brokered http to allowed origin / refused elsewhere, theme vars in frame, npm install from a registry stub with integrity check, update never downgrades, publisher-change warning; nested-srcdoc WebRTC bypass closed; installer exercised against the real npm registry (rejects non-plugins)"
+    },
+    {
+      "id": "T027",
+      "ref": null,
+      "title": "Plugins: install/distribute plugins from npm packages (consent + hash approval)",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-plug2",
+      "done_at": "2026-11-29",
+      "evidence": "PR #57 merged, CI green; e2e 13/13 incl. brokered http to allowed origin / refused elsewhere, theme vars in frame, npm install from a registry stub with integrity check, update never downgrades, publisher-change warning; nested-srcdoc WebRTC bypass closed; installer exercised against the real npm registry (rejects non-plugins)"
+    },
+    {
+      "id": "T028",
+      "ref": null,
+      "title": "Icons: Phosphor icon set in the icon gallery (v3-plan headline: ~7000 icons)",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent sonnet, wt-icons",
+      "done_at": "2026-11-29",
+      "evidence": "PR #54 merged, CI green; 3,024 Phosphor glyphs lazily loaded (MSI +0.26%); e2e: search rocket, pick, save, reload"
+    },
+    {
+      "id": "T029",
+      "ref": null,
+      "title": "Phase 11: make Storybook and Changesets real (or remove dead scaffolding)",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent sonnet, wt-dx",
+      "done_at": "2026-11-29",
+      "evidence": "PR #55 merged (plus Storybook phosphor-plugin fix found in integration), CI green incl. build-storybook; MCP server spec port race fixed (10/10 single, 5/5 full); lockfile regenerated after yarn add dropped dependency blocks"
+    },
+    {
+      "id": "T030",
+      "ref": null,
+      "title": "Verify the \"new version available\" notice live (needs a published release)",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "blocked_on": "needs v3.0.0-alpha.1 to be published (user decision); then install a local 3.0.0-alpha.0 build and confirm the notice offers alpha.1",
+      "blocked_at": "2026-11-29",
+      "done_at": "2026-11-29",
+      "evidence": "Published v3.0.0-alpha.1 (pre-release, 2026-11-29). Installed a local 3.0.0-alpha.0 MSI: scheduled check logged '3.0.0-alpha.1 available (current 3.0.0-alpha.0, channel pre-releases)'; notice 'Freeter 3.0.0-alpha.1 (pre-release) is available — you have 3.0.0-alpha.0' with What's new (release notes shown as text), Download, dismiss. Reinstalled alpha.1: check reports up to date"
+    },
+    {
+      "id": "T031",
+      "ref": null,
+      "title": "Validate Uptime Status Healthchecks provider against a real (self-hosted) Healthchecks",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 7,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "done_at": "2026-11-29",
+      "evidence": "Self-hosted Healthchecks (healthchecks/healthchecks, API v3) in Docker with up/down/new/paused checks: parser on the real response -> statuses up/down/unknown/paused, '1 up · 1 down · 1 paused · 1 unknown'; installed MSI widget rendered the same summary and per-check last-ping times; API key written over MCP stored enc:v1 and decrypted on use"
+    },
+    {
+      "id": "B012",
+      "ref": null,
+      "title": "New window closed itself when opened right after creating its project (opener's 300 ms save not yet in main)",
+      "type": "bug",
+      "epic": null,
+      "priority": "S2",
+      "status": "done",
+      "sprint": 7,
+      "found_in_sprint": 7,
+      "found_at": "2026-11-29",
+      "evidence": "PR #56 merged: windows flushed before opening a project window; all sprint 7 PR e2e jobs went green with it (failed without)",
+      "paperclip": {
+        "issue_id": null,
+        "synced": false
+      },
+      "done_at": "2026-11-29"
+    },
+    {
+      "id": "B013",
+      "ref": null,
+      "title": "Six widget icons rendered as solid blocks (path fill-rule:nonzero overrode root evenodd)",
+      "type": "bug",
+      "epic": null,
+      "priority": "S3",
+      "status": "done",
+      "sprint": 7,
+      "found_in_sprint": 7,
+      "found_at": "2026-11-29",
+      "evidence": "PR #58 merged: six widget icons fixed (render scan of 49 icons)",
+      "paperclip": {
+        "issue_id": null,
+        "synced": false
+      },
+      "done_at": "2026-11-29"
     }
   ],
   "daily": [
@@ -864,6 +1077,20 @@
       "project_pct": 96.8,
       "remaining": 0,
       "ideal_remaining": 3.0,
+      "in_progress": 0,
+      "blocked": 0
+    },
+    {
+      "date": "2026-11-29",
+      "sprint": 7,
+      "sprint_done": 12,
+      "sprint_total": 12,
+      "sprint_pct": 100.0,
+      "project_done": 43,
+      "project_total": 44,
+      "project_pct": 97.7,
+      "remaining": 0,
+      "ideal_remaining": 12.0,
       "in_progress": 0,
       "blocked": 0
     }

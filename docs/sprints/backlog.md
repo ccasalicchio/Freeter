@@ -55,3 +55,16 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] B009 Preload `removeListener` never removes listeners (listeners leak) — PR #45
 - [x] B010 New Window race: quick double request opened the same project twice — PR #50
 - [x] B011 (S4, flaky test) the MCP server specs could fail with "fetch failed" under full-suite load: the free port they picked could be taken before the server bound it, and nothing verified the server was theirs. Fixed by `startMcpTestServer` (handshake-verified start with retry on a new port), `closeAllConnections` in `stop()` and a 30 s timeout for the main project
+
+## Gaps closed in sprint 7
+- [x] T023 Restore open windows on next launch — PR #53
+- [x] T024 Project Manager Save never switches a window onto a project open elsewhere — PR #53
+- [x] T025 Per-window app menus on Windows/Linux — PR #53
+- [x] T026 Plugin http to approved origins, theme tokens, WebRTC hardening — PR #57
+- [x] T027 Install/update/uninstall plugins from npm — PR #57
+- [x] T028 Phosphor icons in the gallery — PR #54
+- [x] T029 Storybook and Changesets made real — PR #55
+- [x] T030 Update notice verified live against the published alpha.1
+- [x] T031 Healthchecks provider verified against a self-hosted Healthchecks
+- [x] B012 New window closed itself right after creating its project — PR #56
+- [x] B013 Six widget icons rendered as solid blocks — PR #58
