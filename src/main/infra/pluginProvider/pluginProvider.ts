@@ -122,7 +122,7 @@ export function createPluginProvider({ pluginsDir, approvalsFilePath }: {
       const realDir = await fs.realpath(dirPath);
       const realMain = await fs.realpath(path.join(dirPath, ...manifest.main.split('/')));
       if (!isInside(realDir, realMain)) {
-        return invalid(`"main" resolves outside the plugin directory`, manifest);
+        return invalid('"main" resolves outside the plugin directory', manifest);
       }
       const st = await fs.stat(realMain);
       if (!st.isFile()) {

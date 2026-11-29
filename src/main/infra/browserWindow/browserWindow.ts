@@ -151,7 +151,7 @@ export function createRendererWindow(
       frameUrl: details.frame?.url ?? '',
       ancestorUrls,
       isChildOfMainFrame: isSameFrame(details.frame?.parent),
-      initiatedByMainFrame: details.initiator == null || isSameFrame(details.initiator),
+      initiatedByMainFrame: details.initiator === null || details.initiator === undefined || isSameFrame(details.initiator),
     });
     if (!allowed) {
       logToFile('warn', `blocked a subframe navigation to ${details.url.slice(0, 200)}`);

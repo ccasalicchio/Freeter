@@ -14,9 +14,12 @@ import { PluginProvider } from '@/application/interfaces/pluginProvider';
 export function createPluginProvider(): PluginProvider {
   return {
     list: () => electronIpcRenderer.invoke<IpcPluginsListArgs, IpcPluginsListRes>(ipcPluginsListChannel),
-    setEnabled: (typeId, enabled) => electronIpcRenderer.invoke<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>(
-      ipcPluginsSetEnabledChannel, typeId, enabled
+    setEnabled: (typeId, enabled) => {
+      const args: IpcPluginsSetEnabledArgs = [typeId, enabled];
+      return electronIpcRenderer.invoke<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>(ipcPluginsSetEnabledChannel, ...args);
+    },
+    getPluginsDir: () => electronIpcRenderer.invoke<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>(
+      ipcPluginsGetDirChannel
     ),
-    getPluginsDir: () => electronIpcRenderer.invoke<IpcPluginsGetDirArgs, IpcPluginsGetDirRes>(ipcPluginsGetDirChannel),
   }
 }

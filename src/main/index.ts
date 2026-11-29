@@ -337,8 +337,7 @@ if (!app.requestSingleInstanceLock()) {
       callback(!isPluginPermissionRequester(details.requestingUrl));
     });
     session.defaultSession.setPermissionCheckHandler((_wc, _permission, requestingOrigin, details) =>
-      !isPluginPermissionRequester(details.requestingUrl, requestingOrigin)
-    );
+      !isPluginPermissionRequester(details.requestingUrl, requestingOrigin));
 
     // Webpage widget downloads (will-download of the webview sessions)
     const downloadManager = createDownloadManager({

@@ -103,7 +103,10 @@ function serializedSize(v: unknown): number | undefined {
 }
 
 /** Keeps only the declared settings, coerced to their declared types (defaults otherwise). */
-export function sanitizePluginSettings(decls: readonly PluginSettingDecl[], settings: Record<string, unknown> | undefined): Record<string, string | number | boolean> {
+export function sanitizePluginSettings(
+  decls: readonly PluginSettingDecl[],
+  settings: Record<string, unknown> | undefined
+): Record<string, string | number | boolean> {
   const res: Record<string, string | number | boolean> = {};
   for (const d of decls) {
     const v = settings?.[d.key];
