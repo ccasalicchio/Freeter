@@ -350,7 +350,7 @@ test('File > New Window: two windows edit different projects, and both edits sur
   // a new window opens the first project no window shows
   const [second] = await Promise.all([
     electronApp.waitForEvent('window'),
-    clickAppMenuItem(electronApp, 'New Window'),
+    clickAppMenuItem(electronApp, 'New Window', page),
   ]);
   await second.waitForLoadState('domcontentloaded');
   await expect(second.getByTestId('main-screen')).toBeVisible();

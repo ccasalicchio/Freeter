@@ -134,7 +134,7 @@ export async function clickAppMenuItem(electronApp: ElectronApplication, label: 
 export async function showTopBar(electronApp: ElectronApplication, page: Page): Promise<void> {
   const toolbar = page.getByRole('toolbar', { name: 'Quick Actions' });
   if (!await toolbar.isVisible()) {
-    await clickAppMenuItem(electronApp, 'Show Top Bar');
+    await clickAppMenuItem(electronApp, 'Show Top Bar', page);
   }
   await expect(toolbar).toBeVisible();
 }
