@@ -43,7 +43,9 @@ describe('IconPicker', () => {
     await phosphorLoaded();
     const first = cells()[0].getAttribute('aria-label');
     fireEvent.scroll(grid(), { target: { scrollTop: 36 * 200 } });
-    await waitFor(() => expect(cells()[0].getAttribute('aria-label')).not.toBe(first));
+    // generous timeout: the virtualized grid re-renders after the scroll; under full-suite load on
+    // CI that took just over the 1 s default
+    await waitFor(() => expect(cells()[0].getAttribute('aria-label')).not.toBe(first), { timeout: 5000 });
     expect(cells().length).toBeLessThan(120);
   });
 
