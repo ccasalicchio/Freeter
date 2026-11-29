@@ -219,6 +219,46 @@
       },
       "closed_on": "2026-11-28",
       "note": "work delivered early (2026-11-27..28), ahead of the planned calendar window"
+    },
+    {
+      "number": 6,
+      "start": "2027-01-04",
+      "end": "2027-01-10",
+      "status": "closed",
+      "gates": {
+        "soft_go_live": {
+          "state": "pass",
+          "note": "Combined MSI (#44+#45, plus the debounce-flush fix) installed over the real profile (backups taken) and verified before merge; master differs from the tested build only by a Node 20 test fix.",
+          "at": "2026-11-29"
+        },
+        "qa": {
+          "state": "pass",
+          "note": "vitest 317 files / 2483 passed / 3 skipped on the combined build; Playwright e2e 8/8 in 2 consecutive runs (branch runs: plugins 7/7 x3, multi-window 7/7 x3); typecheck incl. src, lint 0 errors; CI green on both PRs.",
+          "at": "2026-11-29"
+        },
+        "audit": {
+          "state": "pass",
+          "note": "Merge review found 3 integration defects neither branch could see: plugin runtime state would have been persisted (excluded in getPersistentUiState), consent dialog referenced the removed single appWindow (now focused/primary window), e2e file broken by the merge (rebuilt). CI found a Node 20 incompatibility (Promise.withResolvers in a test). T021 evidence corrected after the Plugins tab was actually checked in the installed MSI.",
+          "at": "2026-11-29"
+        },
+        "reflection": {
+          "state": "pass",
+          "note": "The real-profile click-through found a data-loss bug the agent and its e2e missed: note text typed right before closing a secondary window was lost (3 s widget-data debounce not flushed). Fixed generally (debounce registry + flush on window flush), e2e extended and shown to fail without the fix. Also learned Playwright page.close() bypasses BrowserWindow close handlers, so close tests must use BrowserWindow.close().",
+          "at": "2026-11-29"
+        },
+        "gaps": {
+          "state": "pass",
+          "note": "Planned 3 (T020, T021, B009); all delivered. Not done (documented): restoring all windows on next launch; Project Manager Save can switch a window to a project open elsewhere; plugins have no http allow-list or theme; WebRTC blocked best-effort only.",
+          "at": "2026-11-29"
+        },
+        "e2e": {
+          "state": "pass",
+          "note": "Installed MSI on the real profile: launch left entities + all 128 widget data files byte-identical; real File > New Window opened a second window, notes typed in both windows saved; text typed right before a real window close saved (after the fix); Settings > Plugins renders with Open Plugins Folder / Reload Plugins; plugin sandbox behaviour covered by the prod-build e2e.",
+          "at": "2026-11-29"
+        }
+      },
+      "closed_on": "2026-11-29",
+      "note": "work delivered early (2026-11-29), ahead of the planned calendar window"
     }
   ],
   "items": [
@@ -590,13 +630,17 @@
       "type": "task",
       "epic": null,
       "priority": "",
-      "status": "todo",
-      "sprint": null,
+      "status": "done",
+      "sprint": 6,
       "source_done_at_import": false,
       "paperclip": {
         "issue_id": null,
         "synced": false
-      }
+      },
+      "started_at": "2026-11-29",
+      "progress_note": "subagent opus, wt-multiwin",
+      "done_at": "2026-11-29",
+      "evidence": "PR #45 merged (3c959c8), CI green; installed MSI on the real profile: launch left all 128 widget data files + entities byte-identical; real File > New Window opened a 2nd window, notes edited in both windows saved; found + fixed loss of note text typed right before closing a secondary window (debounce flush, e2e fails without fix); verified fixed in the reinstalled MSI with a real BrowserWindow.close()"
     },
     {
       "id": "T021",
@@ -605,13 +649,17 @@
       "type": "task",
       "epic": null,
       "priority": "",
-      "status": "todo",
-      "sprint": null,
+      "status": "done",
+      "sprint": 6,
       "source_done_at_import": false,
       "paperclip": {
         "issue_id": null,
         "synced": false
-      }
+      },
+      "started_at": "2026-11-29",
+      "progress_note": "subagent opus, wt-plugins",
+      "done_at": "2026-11-29",
+      "evidence": "PR #44 merged, CI green; 8/8 e2e against the prod build incl. plugin test (enable after consent, palette add, sandbox: window.freeter/electron/require/process undefined, origin null, parent+fetch blocked, separate process, re-approval after code change); installed MSI: Settings > Plugins tab renders the third-party-code warning with Open Plugins Folder / Reload Plugins (no plugins installed on the real profile)"
     },
     {
       "id": "T022",
@@ -797,15 +845,18 @@
       "type": "bug",
       "epic": null,
       "priority": "S3",
-      "status": "todo",
-      "sprint": null,
+      "status": "done",
+      "sprint": 6,
       "found_in_sprint": 5,
       "found_at": "2026-11-28",
-      "evidence": "src/renderer/preload/index.ts; found in T018 review (downloads provider works around it with one app-lifetime subscription)",
+      "evidence": "PR #45 (0e1cf8f): preload on/once register the stored wrapper and return an unsubscribe; 6 tests fail on the old code",
       "paperclip": {
         "issue_id": null,
         "synced": false
-      }
+      },
+      "started_at": "2026-11-29",
+      "progress_note": "subagent opus, wt-multiwin",
+      "done_at": "2026-11-29"
     }
   ],
   "daily": [
@@ -890,6 +941,20 @@
       "project_pct": 87.1,
       "remaining": 0,
       "ideal_remaining": 4.0,
+      "in_progress": 0,
+      "blocked": 0
+    },
+    {
+      "date": "2026-11-29",
+      "sprint": 6,
+      "sprint_done": 3,
+      "sprint_total": 3,
+      "sprint_pct": 100.0,
+      "project_done": 30,
+      "project_total": 31,
+      "project_pct": 96.8,
+      "remaining": 0,
+      "ideal_remaining": 3.0,
       "in_progress": 0,
       "blocked": 0
     }
@@ -1693,6 +1758,87 @@
       "issue_type": "task",
       "reason": "done",
       "queued_at": "2026-11-28",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T020",
+      "title": "Multi-window (open a project in its own window)",
+      "issue_type": "task",
+      "reason": "planned",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T021",
+      "title": "Plugin discovery (Phase 10)",
+      "issue_type": "task",
+      "reason": "planned",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "B009",
+      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
+      "issue_type": "bug",
+      "reason": "planned",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T020",
+      "title": "Multi-window (open a project in its own window)",
+      "issue_type": "task",
+      "reason": "started",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "B009",
+      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
+      "issue_type": "bug",
+      "reason": "started",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T021",
+      "title": "Plugin discovery (Phase 10)",
+      "issue_type": "task",
+      "reason": "started",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T021",
+      "title": "Plugin discovery (Phase 10)",
+      "issue_type": "task",
+      "reason": "done",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "T020",
+      "title": "Multi-window (open a project in its own window)",
+      "issue_type": "task",
+      "reason": "done",
+      "queued_at": "2026-11-29",
+      "synced": false,
+      "issue_id": null
+    },
+    {
+      "item_id": "B009",
+      "title": "Preload ipc removeListener never removes: on() stores wrappedListener but registers a different arrow, so listeners leak",
+      "issue_type": "bug",
+      "reason": "done",
+      "queued_at": "2026-11-29",
       "synced": false,
       "issue_id": null
     }

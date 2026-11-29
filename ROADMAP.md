@@ -102,6 +102,12 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   archived items excluded from switcher, palette and shortcuts
 - Per-project accent color
 - Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs
+- **Multiple windows**: File → New Window / Open in New Window; each window shows
+  its own project, the main process owns persistence (entity-level patches,
+  no lost writes across windows; see docs/multi-window-plan.md)
+- **Widget plugins**: discovered in `<data dir>/plugins`, disabled until approved
+  (code-hash re-approval on change), each running in a sandboxed frame with a
+  minimal message API (see docs/plugins.md)
 - Top-bar quick-actions toolbar (palette, apps, import/export, settings)
 - Click-hold-and-drag scrolling on all scrollable areas (tabs, shelf, lists)
 - **Secrets at rest** (#31): token/password settings of GitHub CI/PRs,
@@ -126,17 +132,15 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 
 ### 🔜 Pending (specced, not yet built)
 
-Scheduled across sprints 1-5 (2026-11-30 → 2027-01-03) in
+Sprints 1-6 are closed (reports in docs/sprints/); remaining items in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
 - Code signing for the MSI (T004, blocked: requires a purchased
   code-signing certificate). Silent auto-install stays out of scope until
   then; with signing in place it would also need an NSIS (or msi-wrapped)
   target and a migration path from the MSI
-- Remaining roadmap phases that have not shipped: multi-window (Phase 10).
-  Plugin discovery shipped in T021 (sandboxed widget plugins, see
-  [docs/plugins.md](docs/plugins.md)); distributing plugins as npm packages is
-  still open
+- Plugin distribution as npm packages (Phase 10 remainder); plugin http
+  allow-list and theme tokens for plugin frames
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and
 **[docs/developer-features-and-mcp-plan.md](docs/developer-features-and-mcp-plan.md)**
