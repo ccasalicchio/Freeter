@@ -39,11 +39,11 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] Browser widget reader mode — PR #40
 
 ## Application (Phase 9-11 remainder)
-- [ ] Multi-window (open a project in its own window)
-- [ ] Plugin discovery (Phase 10)
+- [x] Multi-window (open a project in its own window) — PR #45 (main-owned persistence; docs/multi-window-plan.md)
+- [x] Plugin discovery (Phase 10) — PR #44 (sandboxed frames, consent + code-hash approval; docs/plugins.md)
 - [x] Make Playwright E2E real for Electron (currently non-functional scaffolding) — PR #41
 
-## Defects (found during sprints 1-5)
+## Defects (found during sprints 1-6)
 - [x] B001 CI and Build red since 2026-08-13 (lockfile, lint, typecheck) — PR #30
 - [x] B002 Freeter 1 importer: searches lose their engine — PR #34
 - [x] B003 Freeter 1 re-import duplicates projects; re-sync by name instead — PR #34
@@ -52,4 +52,4 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] B006 get_widget masked secrets by key name only — PR #35
 - [x] B007 MCP could retarget a webhook/link/commander and then trigger it — PR #37
 - [x] B008 create_widget could not create the monitoring widget types — PR #38
-- [ ] B009 Preload `removeListener` never removes listeners (listeners leak)
+- [x] B009 Preload `removeListener` never removes listeners (listeners leak) — PR #45
