@@ -14,6 +14,8 @@ export interface WindowProvider {
   setWindowProject(projectId: string, projectName: string): Promise<void>;
   /** true (and that window focused) when another window shows the project */
   focusProjectWindow(projectId: string): Promise<boolean>;
+  /** the projects the other windows show (or are opening) */
+  getOtherWindowsProjects(): Promise<string[]>;
   /** another window changed the data of a widget; returns an unsubscribe function */
   onWidgetDataChanged(listener: (widgetId: string) => void): () => void;
   closeWindow(): void;

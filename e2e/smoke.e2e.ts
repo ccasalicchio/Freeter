@@ -7,7 +7,7 @@ import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync } from 'n
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { ElectronApplication, Page } from '@playwright/test';
-import { clickAppMenuItem, expect, showTopBar, test } from './fixtures';
+import { appMenuLabels, clickAppMenuItem, expect, launchApp, primaryPage, showTopBar, test } from './fixtures';
 
 async function createProject(page: Page, name: string) {
   await page.getByRole('button', { name: 'Manage Projects' }).click();
@@ -350,7 +350,7 @@ test('File > New Window: two windows edit different projects, and both edits sur
   // a new window opens the first project no window shows
   const [second] = await Promise.all([
     electronApp.waitForEvent('window'),
-    clickAppMenuItem(electronApp, 'New Window'),
+    clickAppMenuItem(electronApp, 'New Window', page),
   ]);
   await second.waitForLoadState('domcontentloaded');
   await expect(second.getByTestId('main-screen')).toBeVisible();
@@ -360,6 +360,12 @@ test('File > New Window: two windows edit different projects, and both edits sur
 
   // edit the app state (add a widget) and widget data (its text) in both windows
   await second.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  // each window's menu shows its own state (T025): only window 2 is in edit mode
+  await expect.poll(() => appMenuLabels(electronApp, second)).toContain('Disable Edit Mode');
+  expect(await appMenuLabels(electronApp, page)).toContain('Enable Edit Mode');
+  expect(await appMenuLabels(electronApp, page)).not.toContain('Disable Edit Mode');
+  // ...and on Windows/Linux no application menu is set: Electron would show it in every window
+  expect(await electronApp.evaluate(({ Menu }) => process.platform === 'darwin' || Menu.getApplicationMenu() === null)).toBe(true);
   await addNoteWithText(second, 'edited-in-window-2');
   await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
   await addNoteWithText(page, 'edited-in-window-1');
@@ -409,4 +415,76 @@ test('File > New Window: two windows edit different projects, and both edits sur
   const widgetsDir = join(profileDir, 'freeter-data', 'widgets');
   const noteTexts = readdirSync(widgetsDir).map(id => join(widgetsDir, id, 'note')).filter(existsSync).map(f => readFileSync(f, 'utf-8'));
   expect(noteTexts).toContain('edited-in-window-2 +typed-right-before-close');
+});
+
+const windowTitles = (electronApp: ElectronApplication) =>
+  electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.getTitle()).sort());
+
+/** Opens File > New Window from `page`'s window and returns the new window, loaded */
+async function openNewWindow(electronApp: ElectronApplication, page: Page): Promise<Page> {
+  const [win] = await Promise.all([
+    electronApp.waitForEvent('window'),
+    clickAppMenuItem(electronApp, 'New Window', page),
+  ]);
+  await win.waitForLoadState('domcontentloaded');
+  await expect(win.getByTestId('main-screen')).toBeVisible();
+  return win;
+}
+
+test('windows open at quit come back on the next launch; a window closed by hand does not', async ({ profileDir }) => {
+  const first = await launchApp(profileDir);
+  try {
+    const page = await primaryPage(first);
+    await createProject(page, 'Restore One');
+    await createProject(page, 'Restore Two');
+    await createProject(page, 'Restore Three');
+    await expect(currentProjectName(page)).toHaveText('Restore One');
+
+    const second = await openNewWindow(first, page);
+    await expect(currentProjectName(second)).toHaveText('Restore Two');
+    const third = await openNewWindow(first, page);
+    await expect(currentProjectName(third)).toHaveText('Restore Three');
+    await expect.poll(() => windowTitles(first)).toContain('Freeter 3 — Restore Three');
+
+    // closed by hand (through its close handlers, as a user would): not reopened
+    await first.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Restore Three'))?.close();
+    });
+    await expect.poll(() => first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2);
+    // the set is saved live (most sessions of a tray app end with a shutdown, not Quit)
+    const savedNow = () => {
+      try {
+        return JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'windows-restore'), 'utf-8')).projectIds.length;
+      } catch {
+        return -1;
+      }
+    };
+    await expect.poll(savedNow, { message: 'the closed window left the saved set' }).toBe(1);
+  } finally {
+    // quits the app (the regular quit path, like the tray's or the app menu's Quit)
+    await first.close();
+  }
+
+  // the window still open at quit is the one saved to be reopened
+  const doc = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'app'), 'utf-8'));
+  const projectId = (name: string) =>
+    (Object.values(doc.obj.entities.projects) as { id: string; settings: { name: string } }[]).find(p => p.settings.name === name)?.id;
+  const saved = JSON.parse(readFileSync(join(profileDir, 'freeter-data', 'windows-restore'), 'utf-8'));
+  expect(saved.projectIds).toEqual([projectId('Restore Two')]);
+
+  // relaunch on the same profile: the second window comes back with its project
+  const relaunched = await launchApp(profileDir);
+  try {
+    const page = await primaryPage(relaunched);
+    await expect.poll(() => windowTitles(relaunched)).toContain('Freeter 3 — Restore Two');
+    await expect.poll(() => relaunched.windows().length).toBe(2);
+    const restored = relaunched.windows().find(w => w !== page)!;
+    await expect(restored.getByTestId('main-screen')).toBeVisible();
+    await expect(currentProjectName(restored)).toHaveText('Restore Two');
+    await expect(currentProjectName(page)).toHaveText('Restore One');
+    // the primary gets the focus back once the restore is done
+    await expect.poll(() => relaunched.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.getTitle() ?? '')).toBe('Freeter 3');
+  } finally {
+    await relaunched.close();
+  }
 });

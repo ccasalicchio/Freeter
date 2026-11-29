@@ -104,7 +104,10 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs
 - **Multiple windows**: File → New Window / Open in New Window; each window shows
   its own project, the main process owns persistence (entity-level patches,
-  no lost writes across windows; see docs/multi-window-plan.md)
+  no lost writes across windows; see docs/multi-window-plan.md). The windows
+  open at quit reopen on the next launch (Settings → General, on by default),
+  every project switch including Project Manager "Save" keeps one window per
+  project, and on Windows/Linux each window has its own menu bar
 - **Widget plugins**: discovered in `<data dir>/plugins`, disabled until approved
   (code-hash re-approval on change), each running in a sandboxed frame with a
   minimal message API (see docs/plugins.md)

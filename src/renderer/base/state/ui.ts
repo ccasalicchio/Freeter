@@ -258,6 +258,7 @@ export function createUiState(): UiState {
       uiTheme: autoThemeId,
       autoBackup: createDefaultAutoBackupConfig(),
       launchAtStartup: false,
+      reopenWindowsOnStartup: true,
       mcp: createDefaultMcpConfig(),
       shortcuts: createDefaultShortcutsConfig(),
       themeOverrides: {},

@@ -21,6 +21,13 @@ export interface AppStateSyncOptions {
    * persisted one, restored at start).
    */
   windowLocal: boolean;
+  /**
+   * When another window deletes this window's current project: 'first' falls
+   * back to the first remaining project (default); 'none' leaves no current
+   * project, for the caller to pick one no other window shows (the primary
+   * window, which asks main which projects are taken)
+   */
+  lostProjectFallback?: 'first' | 'none';
 }
 
 type SyncedCollection = Exclude<keyof EntitiesState, 'widgetTypes'>;
@@ -274,7 +281,7 @@ export function rebaseOnRemotePatch(
         ...nextLocal.ui,
         projectSwitcher: {
           ...nextLocal.ui.projectSwitcher,
-          currentProjectId: projectIds.find(id => !!nextLocal.entities.projects[id]) ?? ''
+          currentProjectId: opts.lostProjectFallback === 'none' ? '' : projectIds.find(id => !!nextLocal.entities.projects[id]) ?? ''
         }
       }
     }
