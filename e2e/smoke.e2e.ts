@@ -136,6 +136,34 @@ test('text boxes: the mouse selects their text, Ctrl+C / Ctrl+V copy and paste i
   await expect(name).toHaveValue('select me please / select me please');
 });
 
+test('a long note scrolls inside its editor, with the wheel and by dragging its scrollbar', async ({ page }) => {
+  await createProject(page, 'Scroll Project');
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await addNoteWithText(page, 'first line');
+  await page.keyboard.type(Array.from({ length: 80 }, (_, i) => `\nline ${i + 2}`).join(''));
+
+  // the editor fits the widget: CodeMirror's scroller is the element that scrolls
+  const scroller = page.locator('.cm-scroller');
+  await expect.poll(() => scroller.evaluate(e => e.scrollHeight - e.clientHeight)).toBeGreaterThan(200);
+  // a scrollbar wide enough to grab
+  expect(await scroller.evaluate((e: HTMLElement) => e.offsetWidth - e.clientWidth)).toBeGreaterThanOrEqual(10);
+
+  await scroller.evaluate(e => { e.scrollTop = 0; });
+  const box = (await scroller.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => scroller.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+
+  // drag the scrollbar thumb from the top down to the bottom
+  await scroller.evaluate(e => { e.scrollTop = 0; });
+  const x = box.x + box.width - 5;
+  await page.mouse.move(x, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + box.height - 4, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => scroller.evaluate(e => e.scrollTop + e.clientHeight >= e.scrollHeight - 30)).toBe(true);
+});
+
 test('project icon: search "rocket" in the gallery, pick a Phosphor icon, save; it is still shown after a reload', async ({ page, profileDir }) => {
   await createProject(page, 'Icon Project');
 

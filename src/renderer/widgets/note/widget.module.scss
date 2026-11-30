@@ -8,16 +8,18 @@
   font-style: italic;
 }
 
+// CodeMirror's own class names: global, or CSS modules would hash them and the rules
+// wouldn't match. The editor fits the widget and scrolls inside its .cm-scroller.
 .editor {
   width: 100%;
   height: 100%;
-  overflow: auto;
+  overflow: hidden;
 
-  .cm-editor {
+  :global(.cm-editor) {
     height: 100%;
   }
 
-  .cm-scroller {
+  :global(.cm-scroller) {
     overflow: auto;
   }
 }
@@ -34,11 +36,11 @@
   overflow: hidden;
   border-right: 1px solid var(--freeter-headerBorder);
 
-  .cm-editor {
+  :global(.cm-editor) {
     height: 100%;
   }
 
-  .cm-scroller {
+  :global(.cm-scroller) {
     overflow: auto;
   }
 }
