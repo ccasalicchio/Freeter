@@ -17,6 +17,12 @@
   <a href="#license">License</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/ccasalicchio/Freeter/releases/download/v3.0.0-alpha.2/Freeter3-3.0.0-alpha.2-win-x64.msi"><strong>⬇ Download Freeter 3 for Windows (MSI, 3.0.0-alpha.2)</strong></a><br/>
+  macOS, Linux and other versions: <a href="https://github.com/ccasalicchio/Freeter/releases/latest">latest release</a> •
+  <a href="#installing-freeter-3-pre-release">install notes</a> (the installers are not code-signed yet)
+</p>
+
 ---
 
 > **This fork** tracks the official [FreeterApp/Freeter](https://github.com/FreeterApp/Freeter) and layers a v3 upgrade roadmap on top.  
@@ -819,7 +825,8 @@ Research of Notion, Obsidian, Franz, Station, Wavebox, Rambox, Coda, Dasheroo, D
 
 ## Installing Freeter 3 (pre-release)
 
-Freeter 3 pre-releases are published as **GitHub Releases** of this fork:
+Freeter 3 pre-releases are published as **GitHub Releases** of this fork: the newest is
+<https://github.com/ccasalicchio/Freeter/releases/latest>, all of them are at
 <https://github.com/ccasalicchio/Freeter/releases>. On Windows, download
 `Freeter3-<version>-win-x64.msi`; it installs per user, side by side with Freeter 1.x/2.x,
 and keeps its own data in `%APPDATA%\freeter3`.
