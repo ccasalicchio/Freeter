@@ -1,5 +1,16 @@
 # freeter
 
+## 3.0.0-alpha.2
+
+### Minor Changes
+
+- 7b15813: Plugins from npm are now checked against the npm registry's signature before they are downloaded. A version with a missing or invalid signature is refused, and so is any install while the registry's signing keys can't be fetched. The consent dialog shows that the signature was verified. It also shows the package's build provenance, if it has any, as an unverified claim ("built by GitHub Actions from repo@commit"). New in Settings → Plugins: **Browse plugins…** searches npm for packages with the `freeter-plugin` keyword and installs one through the usual checks, disabled. Plugins installed from npm now show "Update available: X → Y", with a count on the Plugins tab, when a newer version is out. Nothing is installed automatically. To turn the check off, use Settings → General → Updates → "Check plugins for updates".
+- Multiple windows: windows that were open when Freeter quit (including on Windows shutdown) reopen on the next launch; a window you close yourself stays closed (Settings → General → "Reopen windows on startup"). Project Manager Save never moves a window onto a project open in another window, and each window has its own menu on Windows and Linux. A new window opened right after creating its project no longer closes itself.
+
+  Plugins can call websites you approve (listed in the plugin and shown in the consent dialog), receive the app's theme colours, and can be installed, updated (never downgraded) and uninstalled from npm; a change of npm publisher is flagged. WebRTC is blocked more thoroughly inside plugin frames.
+
+  The icon gallery adds the Phosphor icon set (3,024 icons, searchable, loaded on demand). Six widget icons that drew as solid blocks (API Request, Code Snippet, Kanban, Password Vault, System Monitor) are fixed, and long widget names no longer break the Add Widget menu.
+
 ## 3.0.0-alpha.1
 
 ### Major Changes

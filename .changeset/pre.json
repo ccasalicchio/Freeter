@@ -1,0 +1,11 @@
+{
+  "mode": "pre",
+  "tag": "alpha",
+  "initialVersions": {
+    "freeter": "3.0.0-alpha.1"
+  },
+  "changesets": [
+    "plugin-provenance-catalogue",
+    "sprint-7-gaps"
+  ]
+}
