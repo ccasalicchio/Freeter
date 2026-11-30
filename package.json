@@ -1,6 +1,6 @@
 {
   "name": "freeter",
-  "version": "3.0.0-alpha.2",
+  "version": "3.0.0-alpha.3",
   "main": "dist/main/main.js",
   "homepage": "https://freeter.io/",
   "repository": "https://github.com/FreeterApp/Freeter.git",
