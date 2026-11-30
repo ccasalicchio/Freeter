@@ -112,6 +112,30 @@ test('create a project, see it in the switcher, then rename it', async ({ page }
   await expect(page.getByRole('option', { name: 'E2E Alpha' })).toHaveCount(0);
 });
 
+test('text boxes: the mouse selects their text, Ctrl+C / Ctrl+V copy and paste it', async ({ electronApp, page }) => {
+  await page.getByRole('button', { name: 'Manage Projects' }).click();
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  const name = page.getByLabel('Name', { exact: true });
+  await name.fill('select me please');
+  await expect(name).toHaveCSS('user-select', 'text');
+
+  // drag across the text from its left edge
+  const box = (await name.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 3, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 3, y, { steps: 10 });
+  await page.mouse.up();
+  expect(await name.evaluate((e: HTMLInputElement) => e.value.slice(e.selectionStart ?? 0, e.selectionEnd ?? 0))).toBe('select me please');
+
+  await page.keyboard.press('ControlOrMeta+C');
+  await expect.poll(() => electronApp.evaluate(({ clipboard }) => clipboard.readText())).toBe('select me please');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' / ');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(name).toHaveValue('select me please / select me please');
+});
+
 test('project icon: search "rocket" in the gallery, pick a Phosphor icon, save; it is still shown after a reload', async ({ page, profileDir }) => {
   await createProject(page, 'Icon Project');
 

@@ -10,6 +10,13 @@ body {
   background-color: var(--freeter-background);
 }
 
+// the app chrome isn't selectable, but text boxes are: without this they inherit
+// `user-select: none` and the mouse can't select their text
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 body, select, a, input, textarea, button {
   font-family: Roboto;
   font-size: 14px;
