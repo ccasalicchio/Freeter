@@ -185,7 +185,7 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 
 ### 🔜 Pending (specced, not yet built)
 
-Sprints 1-7 are closed (reports in docs/sprints/); sprint 8 delivered T032-T034; remaining items in
+Sprints 1-8 are closed (reports in docs/sprints/); sprint 8 delivered T032-T034; remaining items in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
 - Code signing for the MSI (T004): **deferred** — Freeter 3 ships unsigned for

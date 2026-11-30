@@ -68,3 +68,8 @@ docs/developer-features-and-mcp-plan.md, v3-plan.md. ROADMAP.md's status section
 - [x] T031 Healthchecks provider verified against a self-hosted Healthchecks
 - [x] B012 New window closed itself right after creating its project — PR #56
 - [x] B013 Six widget icons rendered as solid blocks — PR #58
+
+## Sprint 8 (plugin follow-ups)
+- [x] T032 npm registry signatures verified before download; provenance shown as an unverified claim — PR #61
+- [x] T033 Browse plugins (npm search, keyword freeter-plugin) — PR #61
+- [x] T034 Update notice for npm-installed plugins — PR #61

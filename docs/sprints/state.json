@@ -295,6 +295,45 @@
         }
       },
       "closed_on": "2026-11-29"
+    },
+    {
+      "number": 8,
+      "start": "2027-01-18",
+      "end": "2027-01-24",
+      "status": "closed",
+      "gates": {
+        "soft_go_live": {
+          "state": "pass",
+          "note": "MSI from the sprint 8 branch installed over the real profile (backup taken); entities, all widget data and settings byte-identical after launch; master equals the tested branch.",
+          "at": "2026-11-29"
+        },
+        "qa": {
+          "state": "pass",
+          "note": "vitest 338 files / 2891 passed / 3 skipped; typecheck; lint 0 errors; prod; build-storybook; e2e 14/14 x3 on Windows and green on Linux CI. No dependency changes.",
+          "at": "2026-11-29"
+        },
+        "audit": {
+          "state": "pass",
+          "note": "Agent skipped lint/typecheck after its last commit; rerun by reviewer, green. ROADMAP moved the plugin follow-ups to Done; Sigstore cryptographic verification stays Pending (documented).",
+          "at": "2026-11-29"
+        },
+        "reflection": {
+          "state": "pass",
+          "note": "Real-data checks paid off again: known-answer tests on real npm signatures (incl. an expired key) and a live install against registry.npmjs.org. Provenance is shown as an unverified claim rather than adding the whole Sigstore stack.",
+          "at": "2026-11-29"
+        },
+        "gaps": {
+          "state": "pass",
+          "note": "Planned 3 (T032-T034); all delivered. Not done (documented): full Sigstore verification; no manual plugin-update check button; time[version] is unsigned (same limitation as npm).",
+          "at": "2026-11-29"
+        },
+        "e2e": {
+          "state": "pass",
+          "note": "Installed MSI on a profile copy against the real npm registry: Settings > Plugins > Install from npm (left-pad) -> refused after signature/integrity as \"not a valid Freeter plugin\"; Browse plugins -> \"No plugins found.\" Plugin update check ran with no request. Signed install, tampered signature, catalogue install and update notice covered by the e2e suite.",
+          "at": "2026-11-29"
+        }
+      },
+      "closed_on": "2026-11-29"
     }
   ],
   "items": [
@@ -979,6 +1018,51 @@
         "synced": false
       },
       "done_at": "2026-11-29"
+    },
+    {
+      "id": "T032",
+      "ref": null,
+      "title": "Plugins: verify npm registry signatures (and report SLSA provenance) before installing",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 8,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-plug3",
+      "done_at": "2026-11-29",
+      "evidence": "PR #61 merged, CI green incl. Linux e2e (14 tests); installed MSI over the real profile left entities/data/settings byte-identical and logged 'plugin update check: 0 npm plugin(s)' (no request); on a profile copy, Install from npm of the real left-pad passed signature+integrity and was refused as not a Freeter plugin; Browse plugins against real npm returned 'No plugins found'"
+    },
+    {
+      "id": "T033",
+      "ref": null,
+      "title": "Plugins: in-app catalogue (search npm for Freeter plugins) with install",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 8,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-plug3",
+      "done_at": "2026-11-29",
+      "evidence": "PR #61 merged, CI green incl. Linux e2e (14 tests); installed MSI over the real profile left entities/data/settings byte-identical and logged 'plugin update check: 0 npm plugin(s)' (no request); on a profile copy, Install from npm of the real left-pad passed signature+integrity and was refused as not a Freeter plugin; Browse plugins against real npm returned 'No plugins found'"
+    },
+    {
+      "id": "T034",
+      "ref": null,
+      "title": "Plugins: update notice for npm-installed plugins (never auto-installs)",
+      "type": "task",
+      "epic": null,
+      "priority": null,
+      "status": "done",
+      "sprint": 8,
+      "source_done_at_import": false,
+      "started_at": "2026-11-27",
+      "progress_note": "subagent opus, wt-plug3",
+      "done_at": "2026-11-29",
+      "evidence": "PR #61 merged, CI green incl. Linux e2e (14 tests); installed MSI over the real profile left entities/data/settings byte-identical and logged 'plugin update check: 0 npm plugin(s)' (no request); on a profile copy, Install from npm of the real left-pad passed signature+integrity and was refused as not a Freeter plugin; Browse plugins against real npm returned 'No plugins found'"
     }
   ],
   "daily": [
@@ -1091,6 +1175,20 @@
       "project_pct": 97.7,
       "remaining": 0,
       "ideal_remaining": 12.0,
+      "in_progress": 0,
+      "blocked": 0
+    },
+    {
+      "date": "2026-11-29",
+      "sprint": 8,
+      "sprint_done": 3,
+      "sprint_total": 3,
+      "sprint_pct": 100.0,
+      "project_done": 46,
+      "project_total": 47,
+      "project_pct": 97.9,
+      "remaining": 0,
+      "ideal_remaining": 3.0,
       "in_progress": 0,
       "blocked": 0
     }
