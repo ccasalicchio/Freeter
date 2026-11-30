@@ -4,22 +4,20 @@
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { isValidNpmPackageName } from '@common/base/pluginCatalogue';
+import { pickRegistrySignatures, RegistrySignature } from '@/infra/pluginProvider/npmSignatures';
 
 /*
  * npm registry metadata ("packument") handling for "Install from npm". Pure:
- * the installer does the I/O. Packages are trust-on-install: the registry is
- * trusted to say which tarball a version is and what its sha512 is; Freeter
- * verifies the download against that before reading a byte of it.
+ * the installer does the I/O. The registry is trusted to say which tarball a
+ * version is and what its sha512 is, and it signs that statement (see
+ * npmSignatures): Freeter checks the signature before downloading, and the
+ * download against the sha512 before reading a byte of it.
  */
 
-/** npm package names: optional @scope/, lowercase URL-safe characters, at most 214 */
-const reNpmName = /^(?:@[a-z0-9-*~][a-z0-9-*._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
-const reExactSemver = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?$/;
+export { isValidNpmPackageName };
 
-export function isValidNpmPackageName(name: unknown): name is string {
-  return typeof name === 'string' && name.length > 0 && name.length <= 214 && reNpmName.test(name)
-    && !name.includes('..') && name !== 'node_modules' && name !== 'favicon.ico';
-}
+const reExactSemver = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?$/;
 
 export function isExactSemver(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 140 && reExactSemver.test(v);
@@ -84,6 +82,14 @@ export interface ResolvedNpmPackage {
   integrity: string;
   /** `_npmUser.name` of that version, sanitised for display */
   publisher: string;
+  /** dist.integrity verbatim (what the registry signature covers) */
+  signedIntegrity: string;
+  /** dist.signatures, validated (undefined: none or malformed) */
+  signatures: RegistrySignature[] | undefined;
+  /** time[version] of the packument (ISO), if any */
+  publishedAt: string | undefined;
+  /** dist.attestations, unvalidated (see npmAttestationsUrl) */
+  attestations: unknown;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -163,12 +169,17 @@ export function resolveNpmPackage(meta: unknown, name: string, registryUrl: stri
     throw new Error('the package has no sha512 integrity');
   }
   const npmUser = entry._npmUser;
+  const time = isPlainObject(meta.time) && Object.prototype.hasOwnProperty.call(meta.time, version) ? meta.time[version] : undefined;
   return {
     name,
     version,
     tarballUrl: tarball.href,
     integrity,
     publisher: sanitizeDisplayText(isPlainObject(npmUser) ? npmUser.name : undefined),
+    signedIntegrity: typeof dist.integrity === 'string' && dist.integrity.length <= 1000 ? dist.integrity : integrity,
+    signatures: pickRegistrySignatures(dist.signatures),
+    publishedAt: typeof time === 'string' && time.length <= 40 ? time : undefined,
+    attestations: dist.attestations,
   };
 }
 

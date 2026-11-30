@@ -771,6 +771,125 @@ test('plugins: install from npm (local registry stub), enable, update, refuse a 
   expect(log).toContain('integrity mismatch, refused');
 });
 
+test('plugins: npm registry signatures, Browse plugins, and the update notice', async ({ profileDir, npmRegistry }) => {
+  // two launches on the same profile
+  test.setTimeout(120_000);
+  const counterCode = readFileSync(resolve(__dirname, '..', 'packages', 'create-freeter-plugin', 'examples', 'counter', 'index.js'), 'utf-8');
+  const entries = (name: string, version: string, typeId: string): TarEntry[] => [
+    { path: 'package/package.json', data: JSON.stringify({
+      name, version, main: 'index.js', freeterPlugin: true, keywords: ['freeter-plugin'], freeterWidget: { typeId, name: 'Signed Demo' },
+    }, null, 2) },
+    { path: 'package/index.js', data: counterCode },
+  ];
+  const demo = 'freeter-plugin-signed-demo';
+  npmRegistry.publish(demo, '1.0.0', entries(demo, '1.0.0', 'io.freeter.test.signed-demo'), {
+    publisher: 'e2e-publisher', keywords: ['freeter-plugin'], description: 'A signed <b>demo</b> plugin', provenance: true,
+  });
+  // listed in the catalogue too, but its registry signature doesn't match
+  npmRegistry.publish('freeter-plugin-badsig', '1.0.0', entries('freeter-plugin-badsig', '1.0.0', 'io.freeter.test.badsig'), {
+    signature: 'bad', keywords: ['freeter-plugin'], description: 'tampered demo',
+  });
+  // not a Freeter plugin: never listed
+  npmRegistry.publish('left-pad-demo', '1.0.0', entries('left-pad-demo', '1.0.0', 'io.freeter.test.leftpad'), { description: 'demo' });
+  const env = { FREETER_E2E_NPM_REGISTRY: npmRegistry.origin, FREETER_E2E_PLUGIN_UPDATE_DELAY_MS: '500' };
+  const pluginsDir = join(profileDir, 'freeter-data', 'plugins');
+  const logPath = join(profileDir, 'freeter-data', 'logs', 'freeter.log');
+  const readLog = () => existsSync(logPath) ? readFileSync(logPath, 'utf-8') : '';
+
+  const first = await launchApp(profileDir, env);
+  try {
+    const page = await primaryPage(first);
+    // the first automatic update check ran with no npm plugin installed: no registry request at all
+    await expect.poll(readLog, { message: 'the first plugin update check', timeout: 30_000 }).toContain('plugin update check: 0 npm plugin(s), 0 update(s) available');
+    expect(npmRegistry.requests).toEqual([]);
+
+    await openSettings(first, page);
+    await page.getByRole('tab', { name: 'Plugins' }).click();
+    const status = page.getByTestId('plugin-npm-status');
+
+    // a tampered registry signature is refused before the tarball is downloaded
+    await page.getByRole('button', { name: 'Install from npm…' }).click();
+    await page.getByLabel('npm package').fill('freeter-plugin-badsig');
+    await page.getByRole('button', { name: 'Install', exact: true }).click();
+    await expect(status).toHaveText(/registry signature check failed: the signature of freeter-plugin-badsig@1.0.0 does not match its integrity/);
+    expect(existsSync(join(pluginsDir, 'freeter-plugin-badsig'))).toBe(false);
+    expect(npmRegistry.requests).toContain('/-/npm/v1/keys');
+    expect(npmRegistry.requests.some(r => r.endsWith('freeter-plugin-badsig-1.0.0.tgz'))).toBe(false);
+
+    // Browse plugins lists the stub's freeter-plugin packages, as text
+    await page.getByRole('button', { name: 'Browse plugins…' }).click();
+    await page.getByLabel('Search npm plugins').fill('demo');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    const results = page.getByTestId('plugin-catalogue-item');
+    await expect(results).toHaveCount(2);
+    await expect(page.getByTestId('plugin-catalogue-status')).toHaveText('Showing 2 of 2 plugins.');
+    const demoResult = results.filter({ hasText: demo });
+    await expect(demoResult).toContainText('A signed <b>demo</b> plugin');
+    await expect(demoResult).toContainText('Published by e2e-publisher');
+    await expect(page.getByTestId('plugin-catalogue').locator('b, a[href]')).toHaveCount(0);
+    expect(npmRegistry.requests.some(r => r.startsWith('/-/v1/search?text=keywords:freeter-plugin+demo&size=20&from=0'))).toBe(true);
+
+    // ...and installs one through the regular flow: signature checked, installed disabled
+    await page.getByRole('button', { name: `Install ${demo}` }).click();
+    await expect(status).toHaveText(`Installed ${demo} 1.0.0. Enable it to use it.`);
+    await expect(page.getByRole('button', { name: `Install ${demo}` })).toBeDisabled();
+    const item = page.getByTestId('plugin-item');
+    await expect(item).toContainText('Disabled');
+    await expect(item).toContainText(`From npm: ${demo} 1.0.0, published by e2e-publisher`);
+    await expect(page.getByTestId('plugin-npm-signature')).toHaveText('npm registry signature: verified');
+    const claim = `Unverified provenance claim: built by GitHub Actions from https://github.com/e2e/${demo}@0123456789abcdef0123456789abcdef01234567`
+      + ' (Freeter did not verify its Sigstore signature)';
+    await expect(page.getByTestId('plugin-provenance')).toHaveText(claim);
+    expect(readdirSync(join(pluginsDir, demo)).sort()).toEqual(['index.js', 'package.json']);
+
+    // the consent dialog names the signature and the (unverified) provenance claim
+    const consentPrompts = await stubConsentDialog(first);
+    const enable = page.getByRole('checkbox', { name: 'Enable plugin Signed Demo' });
+    await enable.click();
+    await expect(enable).toBeChecked();
+    const prompt = (await consentPrompts())[0];
+    expect(prompt).toContain('npm registry signature: verified.');
+    expect(prompt).toContain(`Unverified provenance claim: built by GitHub Actions from https://github.com/e2e/${demo}@`);
+    expect(npmRegistry.requests).toContain(`/-/npm/v1/attestations/${demo}@1.0.0`);
+    await expect(page.getByTestId('plugins-update-count')).toHaveCount(0);
+  } finally {
+    await first.close();
+  }
+
+  // the registry publishes a newer version: after the next start's check, a notice (never an install)
+  npmRegistry.publish(demo, '1.1.0', entries(demo, '1.1.0', 'io.freeter.test.signed-demo'), {
+    publisher: 'e2e-publisher', keywords: ['freeter-plugin'], description: 'A signed demo plugin',
+  });
+  const requestsBefore = npmRegistry.requests.length;
+  const relaunched = await launchApp(profileDir, env);
+  try {
+    const page = await primaryPage(relaunched);
+    await expect.poll(readLog, { message: 'the plugin update check after the relaunch', timeout: 30_000 })
+      .toContain(`plugin update check: 1 npm plugin(s), 1 update(s) available (${demo} 1.0.0 -> 1.1.0)`);
+    await openSettings(relaunched, page);
+    await expect(page.getByTestId('plugins-update-count')).toHaveText('1');
+    await page.getByRole('tab', { name: 'Plugins' }).click();
+    await expect(page.getByTestId('plugin-update-available')).toHaveText('Update available: 1.0.0 → 1.1.0');
+    const item = page.getByTestId('plugin-item');
+    await expect(item).toContainText(`From npm: ${demo} 1.0.0`);
+    await expect(page.getByRole('checkbox', { name: 'Enable plugin Signed Demo' })).toBeChecked();
+    // only metadata was read: nothing downloaded or installed
+    const since = npmRegistry.requests.slice(requestsBefore);
+    expect(since).toContain(`/${demo}`);
+    expect(since.some(r => r.endsWith('.tgz'))).toBe(false);
+    expect(JSON.parse(readFileSync(join(pluginsDir, demo, 'package.json'), 'utf-8')).version).toBe('1.0.0');
+
+    // the manual Update re-verifies and installs it (re-approval needed); the notice clears
+    await page.getByRole('button', { name: 'Update plugin Signed Demo' }).click();
+    await expect(page.getByTestId('plugin-npm-status')).toHaveText(`Updated ${demo} to 1.1.0. Review it and enable it again.`);
+    await expect(page.getByTestId('plugin-update-available')).toHaveCount(0);
+    await expect(page.getByTestId('plugins-update-count')).toHaveCount(0);
+    await expect(item).toContainText('Changed since approval');
+  } finally {
+    await relaunched.close();
+  }
+});
+
 test('File > New Window: two windows edit different projects, and both edits survive a reload', async ({ electronApp, page, profileDir }) => {
   await createProject(page, 'Window One Project');
   await createProject(page, 'Window Two Project');

@@ -11,6 +11,9 @@ import {
   IpcPluginsNpmInstallArgs, ipcPluginsNpmInstallChannel, IpcPluginsNpmInstallRes,
   IpcPluginsNpmUpdateArgs, ipcPluginsNpmUpdateChannel, IpcPluginsNpmUpdateRes,
   IpcPluginsNpmUninstallArgs, ipcPluginsNpmUninstallChannel, IpcPluginsNpmUninstallRes,
+  IpcPluginsNpmSearchArgs, ipcPluginsNpmSearchChannel, IpcPluginsNpmSearchRes,
+  IpcPluginsUpdatesGetStatusArgs, ipcPluginsUpdatesGetStatusChannel, IpcPluginsUpdatesGetStatusRes,
+  IpcPluginsUpdatesChangedArgs, ipcPluginsUpdatesChangedChannel,
 } from '@common/ipc/channels';
 import { electronIpcRenderer } from '@/infra/mainApi/mainApi';
 import { PluginProvider } from '@/application/interfaces/pluginProvider';
@@ -41,5 +44,14 @@ export function createPluginProvider(): PluginProvider {
       const args: IpcPluginsNpmUninstallArgs = [typeId];
       return electronIpcRenderer.invoke<IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes>(ipcPluginsNpmUninstallChannel, ...args);
     },
+    npmSearch: (query, from) => {
+      const args: IpcPluginsNpmSearchArgs = [query, from];
+      return electronIpcRenderer.invoke<IpcPluginsNpmSearchArgs, IpcPluginsNpmSearchRes>(ipcPluginsNpmSearchChannel, ...args);
+    },
+    getUpdatesStatus: () => electronIpcRenderer.invoke<IpcPluginsUpdatesGetStatusArgs, IpcPluginsUpdatesGetStatusRes>(
+      ipcPluginsUpdatesGetStatusChannel
+    ),
+    onUpdatesChanged: listener =>
+      electronIpcRenderer.on<IpcPluginsUpdatesChangedArgs>(ipcPluginsUpdatesChangedChannel, listener),
   }
 }

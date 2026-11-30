@@ -137,6 +137,27 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   the package, version and publisher. Update (latest or an exact newer
   version; never a downgrade; needs re-approval; a publisher change is flagged
   as a possible takeover, with Cancel as the default) and Uninstall
+- **npm registry signatures and provenance** (T032): before downloading, an npm
+  install or update verifies the version's ECDSA P-256 registry signature over
+  `name@version:integrity` against `registry.npmjs.org/-/npm/v1/keys` (rules as
+  in `npm audit signatures`: every signature must verify, and a key that expired
+  before the version was published is refused). Freeter also refuses versions
+  with no signature. When the keys can't be fetched it fails closed. The keys are
+  cached in memory for 6 hours. An SLSA provenance claim is shown in the consent
+  dialog as "Unverified provenance claim: built by GitHub Actions from repo@commit"
+  after checking that it is about this tarball. Its Sigstore signature is not
+  verified (no `sigstore` dependency); docs/plugins.md explains why
+- **Browse plugins** (T033): Settings → Plugins → Browse plugins… searches npm for
+  the `freeter-plugin` keyword, with pages of 20, a minute's cache and at most 10
+  searches a minute. Results are untrusted text, capped and shown as text.
+  Links go only to the package's npm page or its validated https repository,
+  through the shell provider. Install runs the regular npm install flow
+- **Plugin update notice** (T034): about 30 s after start and then every 12 h,
+  Freeter checks the `latest` of each npm-installed plugin. Newer ones show
+  "Update available: X → Y" with a count on the Plugins tab. It never installs
+  anything (Update stays manual: re-verified, re-approved, never a downgrade)
+  and sends no request when no plugin came from npm. It is controlled by
+  Settings → General → Updates → "Check plugins for updates" (default on)
 - Add Widget palette: the hover menu drops down out of flow and truncates long
   widget names with an ellipsis and a tooltip (a long name used to make it
   flicker and become unusable)
@@ -164,7 +185,7 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 
 ### 🔜 Pending (specced, not yet built)
 
-Sprints 1-7 are closed (reports in docs/sprints/); remaining items in
+Sprints 1-7 are closed (reports in docs/sprints/); sprint 8 delivered T032-T034; remaining items in
 [docs/sprints/backlog.md](docs/sprints/backlog.md):
 
 - Code signing for the MSI (T004): **deferred** — Freeter 3 ships unsigned for
@@ -172,9 +193,9 @@ Sprints 1-7 are closed (reports in docs/sprints/); remaining items in
   code-signing certificate is bought. Silent auto-install stays out of scope until
   then; with signing in place it would also need an NSIS (or msi-wrapped)
   target and a migration path from the MSI
-- Plugin follow-ups (after T026/T027): plugin signing or provenance checks
-  (npm installs are trust-on-install today), an in-app plugin catalogue/search,
-  and an update notice for npm-installed plugins (Update is manual today)
+- Plugin follow-up: cryptographic verification of npm provenance bundles
+  (Sigstore). T032 shows provenance as an unverified claim; verifying it would
+  need the `sigstore` package and its TUF trust root
 
 See **[docs/v1-v2-parity-plan.md](docs/v1-v2-parity-plan.md)** and
 **[docs/developer-features-and-mcp-plan.md](docs/developer-features-and-mcp-plan.md)**

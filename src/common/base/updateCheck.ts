@@ -192,6 +192,8 @@ export interface UpdateCheckConfig {
   checkAutomatically: boolean;
   /** null: automatic (see resolveIncludePrereleases) */
   includePrereleases: boolean | null;
+  /** also check npm-installed plugins for newer versions (absent or not a boolean: on) */
+  checkPlugins?: boolean;
 }
 
 /** Validates an untrusted (IPC / saved JSON) config; null when malformed. */
@@ -199,14 +201,18 @@ export function sanitizeUpdateCheckConfig(cfg: unknown): UpdateCheckConfig | nul
   if (!cfg || typeof cfg !== 'object') {
     return null;
   }
-  const { checkAutomatically, includePrereleases } = cfg as Record<string, unknown>;
+  const { checkAutomatically, includePrereleases, checkPlugins } = cfg as Record<string, unknown>;
   if (typeof checkAutomatically !== 'boolean') {
     return null;
   }
   if (includePrereleases !== null && includePrereleases !== undefined && typeof includePrereleases !== 'boolean') {
     return null;
   }
-  return { checkAutomatically, includePrereleases: typeof includePrereleases === 'boolean' ? includePrereleases : null };
+  return {
+    checkAutomatically,
+    includePrereleases: typeof includePrereleases === 'boolean' ? includePrereleases : null,
+    ...(typeof checkPlugins === 'boolean' ? { checkPlugins } : {}),
+  };
 }
 
 function plainText(val: unknown, max: number): string {

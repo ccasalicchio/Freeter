@@ -11,7 +11,8 @@ import { SettingsScreen } from '@/ui/components/basic/settingsScreen/settingsScr
 import { SettingBlock } from '@/widgets/appModules';
 import { memo, useState } from 'react';
 import { convertBoolToStr, convertStrToBool } from '@/base/convTypes';
-import { PluginStatus } from '@common/base/plugin';
+import { describeNpmProvenance, describeNpmSignature, PluginStatus } from '@common/base/plugin';
+import { PluginCatalogueEntry, pluginCatalogueLimits } from '@common/base/pluginCatalogue';
 
 type Deps = {
   useApplicationSettingsViewModel: ApplicationSettingsViewModelHook;
@@ -52,6 +53,9 @@ export function createApplicationSettingsComponent({
       onInstallPluginFromNpm,
       onUpdateNpmPlugin,
       onUninstallNpmPlugin,
+      onSearchPluginCatalogue,
+      onOpenPluginCatalogueLink,
+      pluginUpdates,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,
@@ -86,6 +90,29 @@ export function createApplicationSettingsComponent({
       return res;
     };
 
+    // Browse plugins: npm search results (untrusted text, rendered as text only)
+    const [catalogueOpen, setCatalogueOpen] = useState(false);
+    const [catalogueQuery, setCatalogueQuery] = useState('');
+    const [catalogueBusy, setCatalogueBusy] = useState(false);
+    const [catalogueError, setCatalogueError] = useState<string | null>(null);
+    const [catalogue, setCatalogue] = useState<{ query: string; entries: PluginCatalogueEntry[]; total: number; next: number } | null>(null);
+    const searchCatalogue = async (query: string, from: number) => {
+      setCatalogueBusy(true);
+      setCatalogueError(null);
+      const res = await onSearchPluginCatalogue(query, from);
+      setCatalogueBusy(false);
+      if (!res.ok) {
+        setCatalogueError(res.message);
+        return;
+      }
+      setCatalogue(prev => ({
+        query,
+        entries: from > 0 && prev ? [...prev.entries, ...res.page.entries.filter(e => !prev.entries.some(x => x.name === e.name))] : res.page.entries,
+        total: res.page.total,
+        next: res.page.from + pluginCatalogueLimits.pageSize,
+      }));
+    };
+
     if (!appConfig) {
       return null;
     }
@@ -109,7 +136,11 @@ export function createApplicationSettingsComponent({
               aria-selected={tab === t.id}
               className={clsx(styles['settings-tab'], tab === t.id && styles['is-active'])}
               onClick={() => setTab(t.id)}
-            >{t.name}</button>
+            >{t.name}{t.id === 'plugins' && pluginUpdates.size > 0 && <span
+              className={styles['settings-tab-badge']}
+              data-testid='plugins-update-count'
+              aria-label={`${pluginUpdates.size} plugin update${pluginUpdates.size === 1 ? '' : 's'} available`}
+            >{pluginUpdates.size}</span>}</button>
           ))}
         </div>
 
@@ -165,7 +196,7 @@ export function createApplicationSettingsComponent({
           <SettingBlock
             titleForId='updates-check-automatically'
             title='Updates'
-            moreInfo={`Freeter checks GitHub Releases for a newer version on startup and every 6 hours, and shows a notice when one is out. Nothing is downloaded or installed automatically: Download opens the release page, and you run the installer yourself. You have ${appVersion}.`}
+            moreInfo={`Freeter checks GitHub Releases for a newer version on startup and every 6 hours, and shows a notice when one is out. Nothing is downloaded or installed automatically: Download opens the release page, and you run the installer yourself. You have ${appVersion}. "Check plugins for updates" also asks the npm registry, shortly after start and every 12 hours, whether the plugins you installed from npm have a newer version, and shows it in Settings > Plugins; it never installs anything (use the plugin's Update button).`}
           >
             <div>
               <label>
@@ -174,6 +205,15 @@ export function createApplicationSettingsComponent({
                   updates: { ...appConfig.updates, checkAutomatically: !appConfig.updates.checkAutomatically }
                 })} />
                 {' Check for updates automatically'}
+              </label>
+            </div>
+            <div>
+              <label>
+                <input type='checkbox' id='updates-check-plugins' checked={appConfig.updates.checkPlugins !== false} onChange={_ => updateSettings({
+                  ...appConfig,
+                  updates: { ...appConfig.updates, checkPlugins: appConfig.updates.checkPlugins === false }
+                })} />
+                {' Check plugins for updates'}
               </label>
             </div>
             <SettingBlock
@@ -479,7 +519,68 @@ export function createApplicationSettingsComponent({
               <button onClick={onOpenPluginsFolderClick}>Open Plugins Folder</button>
               <button onClick={onReloadPluginsClick}>Reload Plugins</button>
               <button onClick={() => setNpmFormOpen(!npmFormOpen)} aria-expanded={npmFormOpen}>Install from npm…</button>
+              <button onClick={() => setCatalogueOpen(!catalogueOpen)} aria-expanded={catalogueOpen}>Browse plugins…</button>
             </div>
+            {catalogueOpen && <div className={styles['plugins-catalogue']} data-testid='plugin-catalogue'>
+              <form
+                className={styles['plugins-npm-form']}
+                role='search'
+                aria-label='Browse plugins'
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (!catalogueBusy) {
+                    void searchCatalogue(catalogueQuery, 0);
+                  }
+                }}
+              >
+                <label>{'Search npm plugins'}<input
+                  type='search'
+                  value={catalogueQuery}
+                  placeholder='e.g. clock'
+                  spellCheck={false}
+                  maxLength={pluginCatalogueLimits.maxQueryLength}
+                  onChange={e => setCatalogueQuery(e.target.value)}
+                /></label>
+                <button type='submit' disabled={catalogueBusy}>Search</button>
+              </form>
+              <p className={styles['plugins-warning']}>
+                {'Lists npm packages that have the freeter-plugin keyword. Anyone can publish one: the list is not a review or a recommendation. Installing a plugin from here is the same as Install from npm: it is checked against the registry\'s signature and sha512 and installed disabled.'}
+              </p>
+              <p role='status' className={clsx(catalogueError && styles['plugins-error'])} data-testid='plugin-catalogue-status'>
+                {catalogueBusy
+                  ? 'Searching…'
+                  : catalogueError ?? (catalogue
+                    ? (catalogue.entries.length === 0 ? 'No plugins found.' : `Showing ${catalogue.entries.length} of ${catalogue.total} plugin${catalogue.total === 1 ? '' : 's'}.`)
+                    : '')}
+              </p>
+              {catalogue && catalogue.entries.length > 0 && <ul className={styles['plugins-catalogue-list']} aria-label='Plugin search results'>
+                {catalogue.entries.map(entry => {
+                  const installed = plugins.some(p => p.npm?.name === entry.name);
+                  return <li key={entry.name} className={styles['plugins-catalogue-item']} data-testid='plugin-catalogue-item'>
+                    <div><strong>{entry.name}</strong>{` ${entry.version}`}</div>
+                    {entry.description && <div>{entry.description}</div>}
+                    <div>{`Published by ${entry.publisher || 'unknown'}${entry.date ? ` on ${entry.date.slice(0, 10)}` : ''}`}</div>
+                    <div className={styles['plugins-item-actions']}>
+                      <button
+                        disabled={npmBusy || installed}
+                        aria-label={`Install ${entry.name}`}
+                        onClick={() => void runNpm(() => onInstallPluginFromNpm(entry.name, entry.version), `Installing ${entry.name}…`)}
+                      >{installed ? 'Installed' : 'Install'}</button>
+                      <button aria-label={`Open the npm page of ${entry.name}`} onClick={() => onOpenPluginCatalogueLink(entry, entry.npmUrl)}>npm</button>
+                      {entry.repositoryUrl && <button
+                        aria-label={`Open the repository of ${entry.name}`}
+                        title={entry.repositoryUrl}
+                        onClick={() => onOpenPluginCatalogueLink(entry, entry.repositoryUrl!)}
+                      >Repository</button>}
+                    </div>
+                  </li>;
+                })}
+              </ul>}
+              {catalogue && catalogue.next < catalogue.total && catalogue.next <= pluginCatalogueLimits.maxFrom && <button
+                disabled={catalogueBusy}
+                onClick={() => void searchCatalogue(catalogue.query, catalogue.next)}
+              >More results</button>}
+            </div>}
             {npmFormOpen && <form
               className={styles['plugins-npm-form']}
               aria-label='Install from npm'
@@ -522,6 +623,11 @@ export function createApplicationSettingsComponent({
                     ? 'Web access: none'
                     : `Web access: ${m.httpAllowedOrigins.join(', ')}`}</div>}
                   {p.npm && <div>{`From npm: ${p.npm.name} ${p.npm.version}, published by ${p.npm.publisher || 'unknown'}`}</div>}
+                  {p.npm && <div data-testid='plugin-npm-signature'>{describeNpmSignature(p.npm)}</div>}
+                  {p.npm && <div data-testid='plugin-provenance'>{describeNpmProvenance(p.npm.provenance)}</div>}
+                  {pluginUpdates.get(p.dir) && <div className={styles['plugins-update']} data-testid='plugin-update-available'>
+                    {`Update available: ${pluginUpdates.get(p.dir)!.current} → ${pluginUpdates.get(p.dir)!.latest}`}
+                  </div>}
                   {p.npm?.previousPublisher !== undefined && p.npm.previousPublisher !== p.npm.publisher && <div className={styles['plugins-error']} data-testid='plugin-publisher-changed'>
                     {`⚠ Publisher changed from ${p.npm.previousPublisher || 'unknown'} to ${p.npm.publisher || 'unknown'} — this can mean the package was taken over.`}
                   </div>}

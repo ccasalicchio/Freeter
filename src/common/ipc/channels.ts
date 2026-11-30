@@ -13,7 +13,8 @@
 
 import { MenuItemsIpc } from '@common/base/menu';
 import { ProcessInfo, SystemMetrics } from '@common/base/process';
-import { PluginInfo } from '@common/base/plugin';
+import { PluginInfo, PluginUpdatesStatus } from '@common/base/plugin';
+import { PluginCataloguePage } from '@common/base/pluginCatalogue';
 import { PluginHttpRequest, PluginHttpResult } from '@common/base/pluginHttp';
 import { makeIpcChannelName } from '@common/ipc/ipc';
 import { HttpRequestConfig, HttpResponse } from '@common/base/http';
@@ -217,6 +218,23 @@ export type IpcPluginsNpmUpdateRes = IpcPluginsNpmRes;
 export const ipcPluginsNpmUninstallChannel = makeIpcChannelName('plugins-npm-uninstall');
 export type IpcPluginsNpmUninstallArgs = [typeId: string];
 export type IpcPluginsNpmUninstallRes = IpcPluginsNpmRes;
+
+/**
+ * Settings > Plugins > Browse plugins: searches npm for packages with the
+ * freeter-plugin keyword (main sanitises the results and rate-limits).
+ */
+export const ipcPluginsNpmSearchChannel = makeIpcChannelName('plugins-npm-search');
+export type IpcPluginsNpmSearchArgs = [query: string, from: number];
+export type IpcPluginsNpmSearchRes = { ok: true; page: PluginCataloguePage } | { ok: false; error: string };
+
+/** The last plugin update check (null before the first). Notify only: nothing is installed. */
+export const ipcPluginsUpdatesGetStatusChannel = makeIpcChannelName('plugins-updates-get-status');
+export type IpcPluginsUpdatesGetStatusArgs = [];
+export type IpcPluginsUpdatesGetStatusRes = PluginUpdatesStatus | null;
+
+/** main → renderer event: a plugin update check finished. */
+export const ipcPluginsUpdatesChangedChannel = makeIpcChannelName('plugins-updates-changed');
+export type IpcPluginsUpdatesChangedArgs = [status: PluginUpdatesStatus];
 
 export const ipcExportProfileChannel = makeIpcChannelName('export-profile');
 export type IpcExportProfileArgs = [];

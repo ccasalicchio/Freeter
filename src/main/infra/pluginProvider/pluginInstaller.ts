@@ -8,7 +8,8 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { HttpRequestConfig, HttpRequestOptions, HttpResponse } from '@common/base/http';
-import { PluginInfo, PluginManifest } from '@common/base/plugin';
+import { PluginInfo, PluginManifest, PluginNpmProvenance, PluginUpdateInfo } from '@common/base/plugin';
+import { PluginCataloguePage, pluginCatalogueLimits, sanitizeCatalogueQuery } from '@common/base/pluginCatalogue';
 import { PluginProvider, maxPluginMainBytes } from '@/infra/pluginProvider/pluginProvider';
 import { parsePluginManifest } from '@/infra/pluginProvider/pluginManifest';
 import { PluginOriginPolicy } from '@/infra/pluginProvider/pluginHttp';
@@ -17,18 +18,28 @@ import {
   compareSemver, isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, resolveNpmPackage, ResolvedNpmPackage, verifyIntegrity,
 } from '@/infra/pluginProvider/npmRegistry';
 import { readInstallRecords, writeInstallRecords } from '@/infra/pluginProvider/pluginInstallRecords';
+import {
+  checkRegistrySignatures, createRegistryKeysCache, describeSignatureFailure, npmKeysLimits, RegistryKey,
+} from '@/infra/pluginProvider/npmSignatures';
+import { npmAttestationsUrl, npmProvenanceLimits, parseNpmProvenance } from '@/infra/pluginProvider/npmProvenance';
+import { createNpmSearchThrottle, npmSearchLimits, npmSearchUrl, parseNpmSearch } from '@/infra/pluginProvider/npmSearch';
 
 /*
  * "Install from npm" (Settings > Plugins). The flow, in this order:
  * 1. registry metadata from <registry>/<name> (https; a loopback stub only in
  *    e2e mode), validated; the version is the exact one asked for or latest;
- * 2. the tarball, from the registry's own origin, size-capped, no redirects;
- * 3. its sha512 checked against dist.integrity BEFORE it is decompressed;
- * 4. gunzip with an output cap (gzip bombs), then the ustar read in memory
+ * 2. the version's npm ECDSA registry signature, checked against the keys of
+ *    https://registry.npmjs.org/-/npm/v1/keys (never any other keys outside
+ *    e2e mode): no valid signature, no download (see npmSignatures);
+ *    the provenance claim, if any, is read for the consent dialog (inform
+ *    only, unverified; see npmProvenance);
+ * 3. the tarball, from the registry's own origin, size-capped, no redirects;
+ * 4. its sha512 checked against dist.integrity BEFORE it is decompressed;
+ * 5. gunzip with an output cap (gzip bombs), then the ustar read in memory
  *    (tarReader refuses links, devices, traversal, odd names, oversize);
- * 5. package.json validated like any plugin; it must match the registry's
+ * 6. package.json validated like any plugin; it must match the registry's
  *    name and version; `main` must be in the archive;
- * 6. ONLY package.json and the main bundle are written, into a dot-staging
+ * 7. ONLY package.json and the main bundle are written, into a dot-staging
  *    dir under the plugins dir (the scan skips dot dirs), then renamed into
  *    <plugins>/<safe-name>.
  * No npm lifecycle script ever runs and no dependency is installed: a plugin
@@ -58,6 +69,14 @@ export interface PluginInstaller {
   uninstall: (typeId: string, confirm: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>) => Promise<NpmInstallResult>;
   /** removes staging/backup dot-dirs an interrupted install or update left behind */
   cleanup: () => Promise<void>;
+  /** Settings > Plugins > Browse plugins: npm packages with the freeter-plugin keyword (rate-limited) */
+  search: (query: string, from: number) => Promise<PluginCataloguePage>;
+  /**
+   * The npm-installed plugins whose registry `latest` is newer than the
+   * installed version. Reads metadata only, never installs; no request at all
+   * when no plugin was installed from npm.
+   */
+  checkUpdates: () => Promise<PluginUpdateInfo[]>;
 }
 
 export interface PluginInstallerDeps {
@@ -65,12 +84,15 @@ export interface PluginInstallerDeps {
   installsFilePath: string;
   /** https://registry.npmjs.org, or a loopback stub in e2e mode (see pluginE2eMode) */
   registryUrl: string;
+  /** https://registry.npmjs.org/-/npm/v1/keys, or the stub's in e2e mode (see pluginE2eMode) */
+  keysUrl: string;
   originPolicy?: PluginOriginPolicy;
   provider: PluginProvider;
   /** the main-process http helper (performHttpRequest) */
   request: (config: HttpRequestConfig, options: HttpRequestOptions) => Promise<HttpResponse>;
   log: (level: 'info' | 'warn', message: string) => void;
   randomId?: () => string;
+  now?: () => number;
 }
 
 interface Fetched {
@@ -78,11 +100,16 @@ interface Fetched {
   manifest: PluginManifest;
   pkgJson: Buffer;
   main: Buffer;
+  keyids: string[];
+  provenance: PluginNpmProvenance;
 }
 
+/** the most npm plugins one update check looks at */
+export const maxPluginUpdateChecks = 50;
+
 export function createPluginInstaller({
-  pluginsDir, installsFilePath, registryUrl, originPolicy = {}, provider, request, log,
-  randomId = () => randomBytes(8).toString('hex'),
+  pluginsDir, installsFilePath, registryUrl, keysUrl, originPolicy = {}, provider, request, log,
+  randomId = () => randomBytes(8).toString('hex'), now = Date.now,
 }: PluginInstallerDeps): PluginInstaller {
   let queue: Promise<unknown> = Promise.resolve();
   /** one install/update/uninstall at a time */
@@ -106,6 +133,66 @@ export function createPluginInstaller({
     return res;
   }
 
+  const keysCache = createRegistryKeysCache({
+    now,
+    fetchKeys: async () => {
+      const res = await get(keysUrl, 'application/json', npmKeysLimits.maxResponseBytes, false);
+      if (res.status !== 200) {
+        throw new Error(`the keys endpoint answered ${res.status}`);
+      }
+      return JSON.parse(res.body);
+    },
+  });
+  const searchThrottle = createNpmSearchThrottle({ now });
+
+  async function registryKeys(refresh: boolean): Promise<RegistryKey[]> {
+    try {
+      return await keysCache.get(refresh);
+    } catch (e) {
+      log('warn', `plugin npm: could not get the registry signing keys: ${(e as Error).message.slice(0, 120)}`);
+      throw new Error(`registry signature check failed: could not get the registry's signing keys (${(e as Error).message.slice(0, 120)})`);
+    }
+  }
+
+  /** the registry signature, checked BEFORE the tarball is downloaded; fails closed */
+  async function verifySignature(pkg: ResolvedNpmPackage): Promise<string[]> {
+    const signed = { name: pkg.name, version: pkg.version, integrity: pkg.signedIntegrity, signatures: pkg.signatures, publishedAt: pkg.publishedAt };
+    let check = checkRegistrySignatures(signed, await registryKeys(false));
+    if (!check.ok && check.reason === 'unknown-key') {
+      // the registry may have added a key since the cached copy was fetched
+      check = checkRegistrySignatures(signed, await registryKeys(true));
+    }
+    if (!check.ok) {
+      log('warn', `plugin npm install ${pkg.name}@${pkg.version}: registry signature ${check.reason}, refused`);
+      throw new Error(describeSignatureFailure(check, `${pkg.name}@${pkg.version}`));
+    }
+    return check.keyids;
+  }
+
+  /** the provenance claim, if any (inform only: never fails the install) */
+  async function readProvenance(pkg: ResolvedNpmPackage): Promise<PluginNpmProvenance> {
+    if (pkg.attestations === undefined || pkg.attestations === null) {
+      return { status: 'none' };
+    }
+    const url = npmAttestationsUrl(pkg.attestations, registryUrl);
+    if (!url) {
+      return { status: 'unavailable' };
+    }
+    try {
+      const res = await get(url, 'application/json', npmProvenanceLimits.maxResponseBytes, false);
+      if (res.status !== 200) {
+        return { status: 'unavailable' };
+      }
+      const p = parseNpmProvenance(JSON.parse(res.body), pkg.name, pkg.version, pkg.integrity);
+      if (p.status === 'mismatch') {
+        log('warn', `plugin npm install ${pkg.name}@${pkg.version}: the provenance claim is not about this package, ignored`);
+      }
+      return p;
+    } catch {
+      return { status: 'unavailable' };
+    }
+  }
+
   async function fetchPlugin(name: string, version?: string): Promise<Fetched> {
     const metaRes = await get(npmMetadataUrl(registryUrl, name), 'application/json', npmInstallLimits.maxMetadataBytes, false);
     if (metaRes.status === 404) {
@@ -121,6 +208,8 @@ export function createPluginInstaller({
       throw new Error('invalid registry metadata');
     }
     const pkg = resolveNpmPackage(meta, name, registryUrl, version);
+    const keyids = await verifySignature(pkg);
+    const provenance = await readProvenance(pkg);
 
     const tgzRes = await get(pkg.tarballUrl, 'application/octet-stream', npmInstallLimits.maxTarballBytes, true);
     if (tgzRes.status !== 200) {
@@ -163,7 +252,7 @@ export function createPluginInstaller({
     if (main.length > maxPluginMainBytes) {
       throw new Error(`"main" is larger than ${maxPluginMainBytes / 1024 / 1024} MB`);
     }
-    return { pkg, manifest, pkgJson, main };
+    return { pkg, manifest, pkgJson, main, keyids, provenance };
   }
 
   /** writes package.json and main only, into a fresh dot-dir under the plugins dir */
@@ -198,6 +287,8 @@ export function createPluginInstaller({
       recs.installs[dir] = {
         name: f.pkg.name, version: f.pkg.version, publisher: f.pkg.publisher, integrity: f.pkg.integrity,
         ...(previousPublisher !== undefined ? { previousPublisher } : {}),
+        signature: { keyids: f.keyids },
+        provenance: f.provenance,
       };
     } else {
       delete recs.installs[dir];
@@ -330,6 +421,66 @@ export function createPluginInstaller({
       log('info', `plugin npm uninstall ${current.npm!.name} (plugins/${current.dir})`);
       return { list: await provider.list(), message: `Uninstalled ${current.npm!.name}.` };
     }),
+
+    search: async (query, from) => {
+      const q = sanitizeCatalogueQuery(query);
+      const offset = Number.isInteger(from) && from >= 0 && from <= pluginCatalogueLimits.maxFrom ? from : 0;
+      const key = `${q}\n${offset}`;
+      const cached = searchThrottle.cached(key);
+      if (cached) {
+        return cached;
+      }
+      if (!searchThrottle.take()) {
+        throw new Error('too many searches: wait a minute and try again');
+      }
+      const res = await request(
+        { url: npmSearchUrl(registryUrl, q, offset), method: 'GET', headers: { accept: 'application/json' }, timeoutMs: npmSearchLimits.timeoutMs },
+        { redirect: 'manual', maxResponseBytes: npmSearchLimits.maxResponseBytes }
+      );
+      if (res.status === 0) {
+        throw new Error(`could not reach the registry: ${(res.error ?? 'network error').slice(0, 120)}`);
+      }
+      if (res.error) {
+        throw new Error(res.error.slice(0, 200));
+      }
+      if (res.status !== 200) {
+        throw new Error(`the registry answered ${res.status}`);
+      }
+      let json: unknown;
+      try {
+        json = JSON.parse(res.body);
+      } catch {
+        throw new Error('invalid search response');
+      }
+      const page = parseNpmSearch(json, offset);
+      searchThrottle.store(key, page);
+      return page;
+    },
+
+    checkUpdates: async () => {
+      const npmPlugins = (await provider.list()).filter(p => p.npm && p.manifest).slice(0, maxPluginUpdateChecks);
+      const updates: PluginUpdateInfo[] = [];
+      for (const p of npmPlugins) {
+        const npm = p.npm!;
+        try {
+          // the abbreviated document is enough for dist-tags
+          const res = await get(npmMetadataUrl(registryUrl, npm.name), 'application/vnd.npm.install-v1+json', npmInstallLimits.maxMetadataBytes, false);
+          if (res.status !== 200) {
+            continue;
+          }
+          const meta = JSON.parse(res.body) as { name?: unknown; 'dist-tags'?: { latest?: unknown } };
+          const latest = meta?.['dist-tags']?.latest;
+          if (meta?.name === npm.name && isExactSemver(latest) && isExactSemver(npm.version) && compareSemver(latest, npm.version) > 0) {
+            updates.push({ dir: p.dir, typeId: p.manifest!.typeId, name: npm.name, current: npm.version, latest });
+          }
+        } catch {
+          // one unreachable package doesn't stop the others
+        }
+      }
+      log('info', `plugin update check: ${npmPlugins.length} npm plugin(s), ${updates.length} update(s) available`
+        + (updates.length ? ` (${updates.map(u => `${u.name} ${u.current} -> ${u.latest}`).join(', ')})` : ''));
+      return updates;
+    },
 
     cleanup: () => serial(async () => {
       let names: string[];

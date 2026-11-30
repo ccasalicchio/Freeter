@@ -106,6 +106,72 @@ export interface PluginNpmInfo {
    * (possible account takeover); cleared once the user approves the plugin.
    */
   previousPublisher?: string;
+  /**
+   * The npm ECDSA registry signature(s) Freeter verified before downloading
+   * the tarball (the keys' ids). Absent on records written before Freeter
+   * verified signatures.
+   */
+  signature?: { keyids: string[] };
+  /** the package's SLSA provenance claim, unverified (see npmProvenance); absent on older records */
+  provenance?: PluginNpmProvenance;
+}
+
+/**
+ * What a version's provenance attestation claims. Freeter checks that the
+ * claim is about this exact tarball, but not its Sigstore signature, so a
+ * `claim` is never shown as verified.
+ * - none: the version has no provenance (not an error)
+ * - unavailable: it lists one, but it could not be fetched or read
+ * - mismatch: the claim is about another package, version or tarball
+ * - claim: built by `builder` from `repository` at `commit`
+ */
+export type PluginNpmProvenance =
+  | { status: 'none' }
+  | { status: 'unavailable' }
+  | { status: 'mismatch' }
+  | { status: 'claim'; builder: string; repository: string; commit: string; workflow?: string };
+
+/** One line for the consent dialog and the plugin list. */
+export function describeNpmProvenance(p: PluginNpmProvenance | undefined): string {
+  switch (p?.status) {
+    case 'claim':
+      return `Unverified provenance claim: built by ${p.builder} from ${p.repository}@${p.commit}`
+        + ' (Freeter did not verify its Sigstore signature)';
+    case 'mismatch':
+      return '⚠ The package\'s provenance claim is not about this package or tarball: ignored';
+    case 'unavailable':
+      return 'Provenance: the package lists a provenance attestation, but it could not be read';
+    case 'none':
+      return 'No provenance';
+    default:
+      return 'Provenance: not checked (installed before Freeter read provenance)';
+  }
+}
+
+/** One line on the registry signature, for the consent dialog and the plugin list. */
+export function describeNpmSignature(info: PluginNpmInfo): string {
+  return info.signature
+    ? 'npm registry signature: verified'
+    : 'npm registry signature: not checked (installed before Freeter verified signatures)';
+}
+
+/** An npm-installed plugin whose registry `latest` is newer (Settings > Plugins "Update available"). */
+export interface PluginUpdateInfo {
+  /** the plugin directory */
+  dir: string;
+  typeId: string;
+  /** npm package name */
+  name: string;
+  /** the installed version */
+  current: string;
+  /** the registry's `latest` */
+  latest: string;
+}
+
+/** The last plugin update check (main-owned, pushed to the renderer). */
+export interface PluginUpdatesStatus {
+  checkedAt: number;
+  updates: PluginUpdateInfo[];
 }
 
 /** The URL of a plugin's frame. The hash makes a re-approved version a new URL. */

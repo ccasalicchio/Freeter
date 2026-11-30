@@ -199,6 +199,14 @@ describe('updateCheck (common)', () => {
   })
 
   describe('sanitizeUpdateCheckConfig()', () => {
+    it('keeps a boolean checkPlugins (plugin update checks) and drops anything else', () => {
+      expect(sanitizeUpdateCheckConfig({ checkAutomatically: true, checkPlugins: false }))
+        .toEqual({ checkAutomatically: true, includePrereleases: null, checkPlugins: false });
+      expect(sanitizeUpdateCheckConfig({ checkAutomatically: false, checkPlugins: true }))
+        .toEqual({ checkAutomatically: false, includePrereleases: null, checkPlugins: true });
+      expect(sanitizeUpdateCheckConfig({ checkAutomatically: true, checkPlugins: 'no' })).toEqual({ checkAutomatically: true, includePrereleases: null });
+    })
+
     it('accepts valid configs and normalizes a missing channel to automatic', () => {
       expect(sanitizeUpdateCheckConfig({ checkAutomatically: true, includePrereleases: null })).toEqual({ checkAutomatically: true, includePrereleases: null });
       expect(sanitizeUpdateCheckConfig({ checkAutomatically: false })).toEqual({ checkAutomatically: false, includePrereleases: null });

@@ -23,7 +23,7 @@ const appConfig: AppConfig = {
   mcp: { enabled: false, port: 39587, token: '', allowExternal: false, allowActions: false },
   shortcuts: { projectSwitch: 'ctrl', workflowSwitch: 'alt', editModeToggle: 'ctrl+e' },
   themeOverrides: {},
-  updates: { checkAutomatically: true, includePrereleases: null, dismissedVersion: '' }
+  updates: { checkAutomatically: true, includePrereleases: null, dismissedVersion: '', checkPlugins: true }
 }
 
 export const fixtureAppConfig = (testData?: Partial<AppConfig>): AppConfig => deepFreeze({

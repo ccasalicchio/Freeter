@@ -33,7 +33,7 @@ describe('applyPluginsToState()', () => {
     const next = applyPluginsToState(state, list, createType);
     expect(Object.keys(next.entities.widgetTypes).sort()).toEqual([a.id, b.id, 'com.example.changed', 'com.example.off', 'com.example.on'].sort());
     expect(next.ui.palette.widgetTypeIds).toEqual([a.id, 'com.example.on', b.id]);
-    expect(next.ui.plugins).toEqual({ list, loaded: true });
+    expect(next.ui.plugins).toEqual({ list, loaded: true, updates: [] });
   })
 
   it('should skip plugins without a manifest, with a non-plugin id, or with a built-in id', () => {

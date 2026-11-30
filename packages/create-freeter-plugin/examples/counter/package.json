@@ -4,6 +4,7 @@
   "description": "Sample Freeter plugin: a click counter that keeps its count per widget.",
   "main": "index.js",
   "license": "GPL-3.0-or-later",
+  "keywords": ["freeter-plugin"],
   "freeterPlugin": true,
   "freeterWidget": {
     "typeId": "io.freeter.example.counter",

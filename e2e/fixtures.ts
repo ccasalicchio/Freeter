@@ -8,8 +8,8 @@ import type { Menu, MenuItem } from 'electron';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createServer } from 'node:http';
-import { makeTgz, packument, TarEntry } from '../tests/utils/tarball';
+import { createServer, ServerResponse } from 'node:http';
+import { makeTgz, packument, provenanceBundle, PublishedVersion, registryKeysJson, sha512Integrity, TarEntry } from '../tests/utils/tarball';
 
 const repoRoot = resolve(__dirname, '..');
 const mainEntry = join(repoRoot, 'dist', 'main', 'main.js');
@@ -58,11 +58,23 @@ export async function primaryPage(electronApp: ElectronApplication): Promise<Pag
 
 export { expect };
 
-/** A local npm registry stub (FREETER_E2E_NPM_REGISTRY, honoured only in e2e mode). */
+/**
+ * A local npm registry stub (FREETER_E2E_NPM_REGISTRY, honoured only in e2e mode). It can't
+ * produce real npm signatures, so it serves its own `/-/npm/v1/keys` with a test key and signs
+ * every version with it (in e2e mode only, the app takes the keys from the stub; see pluginE2eMode).
+ * It also serves `/-/v1/search` (packages with the freeter-plugin keyword) and, for versions
+ * published with `provenance`, an attestation bundle.
+ */
 export interface NpmRegistryStub {
   origin: string;
-  /** publishes a version of a package; `integrity` overrides the computed dist.integrity (to simulate tampering) */
-  publish: (name: string, version: string, entries: TarEntry[], opts?: { publisher?: string; integrity?: string }) => void;
+  /**
+   * publishes a version of a package; `integrity` overrides the computed dist.integrity (to
+   * simulate a tampered tarball: the stub still signs it), `signature` breaks the signature
+   */
+  publish: (name: string, version: string, entries: TarEntry[], opts?: {
+    publisher?: string; integrity?: string; signature?: PublishedVersion['signature'];
+    keywords?: string[]; description?: string; provenance?: boolean;
+  }) => void;
   /** sets dist-tags.latest (default: the last published version) */
   setLatest: (name: string, version: string) => void;
   /** paths requested so far */
@@ -88,13 +100,54 @@ export const test = base.extend<Fixtures>({
 
   // eslint-disable-next-line no-empty-pattern
   npmRegistry: async ({}, use) => {
-    const versions = new Map<string, { version: string; tgz: Buffer; publisher?: string; integrity?: string }[]>();
+    const versions = new Map<string, (PublishedVersion & { provenance?: boolean })[]>();
     const requests: string[] = [];
     const latest = new Map<string, string>();
     let origin = '';
+    const json = (res: ServerResponse, body: unknown) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(body));
+    };
+    const latestOf = (name: string) => {
+      const vs = versions.get(name)!;
+      const tag = latest.get(name) ?? vs[vs.length - 1].version;
+      return vs.find(v => v.version === tag)!;
+    };
     const server = createServer((req, res) => {
       const url = decodeURIComponent(req.url ?? '');
       requests.push(url);
+      if (url === '/-/npm/v1/keys') {
+        json(res, registryKeysJson());
+        return;
+      }
+      if (url.startsWith('/-/v1/search?')) {
+        const q = new URL(req.url ?? '', origin).searchParams;
+        const words = (q.get('text') ?? '').split(' ').filter(w => w && !w.startsWith('keywords:'));
+        const from = Number(q.get('from') ?? 0);
+        const size = Number(q.get('size') ?? 20);
+        const hits = [...versions.keys()].map(n => ({ name: n, v: latestOf(n) }))
+          .filter(({ v }) => v.keywords?.includes('freeter-plugin'))
+          .filter(({ name, v }) => words.every(w => name.includes(w) || (v.description ?? '').includes(w)));
+        json(res, {
+          total: hits.length,
+          objects: hits.slice(from, from + size).map(({ name, v }) => ({
+            package: {
+              name, version: v.version, description: v.description ?? '', keywords: v.keywords,
+              date: '2026-01-01T00:00:00.000Z', publisher: { username: v.publisher ?? 'alice' },
+              links: { npm: `https://www.npmjs.com/package/${name}`, repository: `git+https://github.com/e2e/${name.replace('/', '-')}.git` },
+            },
+          })),
+        });
+        return;
+      }
+      const att = /^\/-\/npm\/v1\/attestations\/(.+)@(\d+\.\d+\.\d+)$/.exec(url);
+      if (att) {
+        const v = versions.get(att[1])?.find(x => x.version === att[2] && x.provenance);
+        if (v) {
+          json(res, provenanceBundle(att[1], v.version, v.integrity ?? sha512Integrity(v.tgz), { repository: `https://github.com/e2e/${att[1]}` }));
+          return;
+        }
+      }
       const tarball = /^\/(.+)\/-\/[^/]+-(\d+\.\d+\.\d+)\.tgz$/.exec(url);
       if (tarball) {
         const v = versions.get(tarball[1])?.find(x => x.version === tarball[2]);
@@ -121,7 +174,11 @@ export const test = base.extend<Fixtures>({
       requests,
       publish: (name, version, entries, opts) => {
         const list = versions.get(name) ?? [];
-        versions.set(name, [...list.filter(v => v.version !== version), { version, tgz: makeTgz(entries), ...opts }]);
+        const { provenance, ...rest } = opts ?? {};
+        versions.set(name, [...list.filter(v => v.version !== version), {
+          version, tgz: makeTgz(entries), ...rest,
+          ...(provenance ? { provenance, attestations: { url: `${origin}/-/npm/v1/attestations/${name}@${version}`, provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } } : {}),
+        }]);
         latest.delete(name);
       },
       setLatest: (name, version) => { latest.set(name, version); },

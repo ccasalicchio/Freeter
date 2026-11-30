@@ -182,6 +182,8 @@ import { createRefreshPluginsUseCase } from '@/application/useCases/plugins/refr
 import { createSetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
 import { createOpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
 import { createInstallPluginFromNpmUseCase, createUninstallNpmPluginUseCase, createUpdateNpmPluginUseCase } from '@/application/useCases/plugins/npmPlugins';
+import { createOpenPluginCatalogueLinkUseCase, createSearchPluginCatalogueUseCase } from '@/application/useCases/plugins/pluginCatalogue';
+import { createInitPluginUpdatesUseCase } from '@/application/useCases/plugins/pluginUpdates';
 import { createPluginWidgetType } from '@/ui/components/pluginHost/pluginWidgetType';
 
 function prepareDataStorageForRenderer(dataStorage: DataStorage): DataStorageRenderer {
@@ -561,6 +563,9 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   const installPluginFromNpmUseCase = createInstallPluginFromNpmUseCase({ pluginProvider, refreshPluginsUseCase });
   const updateNpmPluginUseCase = createUpdateNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
   const uninstallNpmPluginUseCase = createUninstallNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
+  const searchPluginCatalogueUseCase = createSearchPluginCatalogueUseCase({ pluginProvider });
+  const openPluginCatalogueLinkUseCase = createOpenPluginCatalogueLinkUseCase({ shellProvider });
+  const initPluginUpdatesUseCase = createInitPluginUpdatesUseCase({ appStore: store.appStore, pluginProvider });
 
   return {
     initWindowUseCase,
@@ -691,6 +696,9 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     installPluginFromNpmUseCase,
     updateNpmPluginUseCase,
     uninstallNpmPluginUseCase,
+    searchPluginCatalogueUseCase,
+    openPluginCatalogueLinkUseCase,
+    initPluginUpdatesUseCase,
   }
 }
 
@@ -854,12 +862,13 @@ export async function init() {
 
   const {
     initAppMenuUseCase, initMainShortcutUseCase, initTrayMenuUseCase, initMemSaverUseCase, initUpdateCheckUseCase,
-    refreshPluginsUseCase, initWindowUseCase
+    refreshPluginsUseCase, initWindowUseCase, initPluginUpdatesUseCase
   } = useCases;
   store.appStoreReady.then(_ => {
     initWindowUseCase();
     // after the persisted state is loaded, so the plugin widget types aren't overwritten
     void refreshPluginsUseCase();
+    void initPluginUpdatesUseCase();
     if (!windowInfo.isSecondary) {
       // the primary window owns the tray menu and the main shortcut
       initMainShortcutUseCase();

@@ -45,10 +45,10 @@ function mockProvider(overrides: Partial<UpdateCheckProvider> = {}) {
 describe('update-check use cases (renderer)', () => {
   describe('initUpdateCheckUseCase()', () => {
     it('sends the saved settings to main, takes the cached status and listens for pushed results', async () => {
-      const [appStore] = await fixtureAppStore(stateWith(null, { checkAutomatically: false, includePrereleases: true, dismissedVersion: 'x' }));
+      const [appStore] = await fixtureAppStore(stateWith(null, { checkAutomatically: false, includePrereleases: true, dismissedVersion: 'x', checkPlugins: true }));
       const { provider, push } = mockProvider({ getStatus: jest.fn(async () => available) });
       await createInitUpdateCheckUseCase({ appStore, updateCheckProvider: provider })();
-      expect(provider.setConfig).toHaveBeenCalledWith({ checkAutomatically: false, includePrereleases: true });
+      expect(provider.setConfig).toHaveBeenCalledWith({ checkAutomatically: false, includePrereleases: true, checkPlugins: true });
       expect(appStore.get().ui.updateCheck.availableUpdate).toEqual(update);
       push({ status: 'up-to-date', currentVersion: '3.0.0-alpha.1', checkedAt: 5 });
       expect(appStore.get().ui.updateCheck.availableUpdate).toBeNull();
@@ -94,8 +94,8 @@ describe('update-check use cases (renderer)', () => {
   describe('applyUpdatesConfigUseCase()', () => {
     it('sends only the scheduling fields to main', async () => {
       const { provider } = mockProvider();
-      await createApplyUpdatesConfigUseCase({ updateCheckProvider: provider })({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '9' });
-      expect(provider.setConfig).toHaveBeenCalledWith({ checkAutomatically: true, includePrereleases: null });
+      await createApplyUpdatesConfigUseCase({ updateCheckProvider: provider })({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '9', checkPlugins: false });
+      expect(provider.setConfig).toHaveBeenCalledWith({ checkAutomatically: true, includePrereleases: null, checkPlugins: false });
     })
   })
 

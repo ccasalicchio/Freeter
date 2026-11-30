@@ -28,19 +28,24 @@ After you edit the plugin's files, Freeter disables it until you enable it again
 
 ## Publishing to npm
 
-Users can install your plugin from **Settings → Plugins → Install from npm…**. Freeter
-verifies the tarball against the registry's sha512, then installs only
+Users can find your plugin in **Settings → Plugins → Browse plugins…** and install it
+from there or from **Install from npm…**. Freeter verifies the version's npm registry
+signature, then the tarball against the registry's sha512, and installs only
 `package.json` and your `main` bundle. It installs the plugin **disabled**, and the
-user approves it like any other plugin.
+user approves it like any other plugin. Users who installed it see "Update available"
+when you publish a newer version.
 
 1. Bundle everything into the one `main` file (esbuild, Rollup, …). Freeter never
    installs `dependencies` and never runs `scripts` (no `postinstall`).
-2. Keep `"files": ["index.js"]` (the template has it) and the `freeter-plugin`
-   keyword in `package.json`.
+2. Keep `"files": ["index.js"]` and **the keyword `freeter-plugin`** in
+   `package.json` (the template has both): **Browse plugins** only lists packages
+   with `"keywords": ["freeter-plugin"]`.
 3. Choose a name, such as `freeter-plugin-clock` or `@you/freeter-clock`. It becomes
    the plugin folder name (`@you__freeter-clock`), so stick to `a-z 0-9 . _ -`.
-4. `npm publish` (`--access public` for a scoped name; `--provenance` from CI is a
-   good idea).
+4. `npm publish` (`--access public` for a scoped name). Publishing with
+   `--provenance` from GitHub Actions or GitLab CI is a good idea: the consent
+   warning then shows the repository and commit it was built from, as an unverified
+   claim.
 5. Bump `version` for every release, and never change `freeterWidget.typeId`: an
    update that changes it is refused. Users press **Update** and re-approve the new
    code.

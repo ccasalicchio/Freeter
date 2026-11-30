@@ -10,9 +10,13 @@ import { gzipSync } from 'node:zlib';
 import { HttpRequestConfig, HttpRequestOptions, HttpResponse } from '@common/base/http';
 import { createPluginProvider, PluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { createPluginInstaller, npmInstallLimits, PluginInstaller } from '@/infra/pluginProvider/pluginInstaller';
-import { makeTar, makeTgz, packument, pluginTarEntries, sha512Integrity, TarEntry } from '@utils/tarball';
+import {
+  makeTar, makeTgz, packument, pluginTarEntries, provenanceBundle, PublishedVersion, registryKeysJson, sha512Integrity, TarEntry, testRegistryKeyId,
+} from '@utils/tarball';
+import { npmKeysLimits } from '@/infra/pluginProvider/npmSignatures';
 
 const registry = 'https://registry.npmjs.org';
+const keysUrl = 'https://registry.npmjs.org/-/npm/v1/keys';
 const name = '@acme/freeter-clock';
 const typeId = 'com.acme.clock';
 
@@ -37,7 +41,7 @@ let served: Map<string, { status: number; body: Buffer }>;
 let requests: { config: HttpRequestConfig; options: HttpRequestOptions }[];
 let logs: string[];
 
-function publish(versions: { version: string; entries?: TarEntry[]; tgz?: Buffer; integrity?: string; publisher?: string }[], latest?: string) {
+function publish(versions: (Omit<PublishedVersion, 'tgz'> & { entries?: TarEntry[]; tgz?: Buffer })[], latest?: string) {
   const vs = versions.map(v => ({ ...v, tgz: v.tgz ?? makeTgz(v.entries ?? pluginTarEntries(pluginPkg(v.version))) }));
   const meta = packument(registry, name, vs, latest);
   served.set(`${registry}/@acme%2ffreeter-clock`, { status: 200, body: Buffer.from(JSON.stringify(meta)) });
@@ -71,11 +75,12 @@ beforeEach(() => {
   installsFilePath = join(root, 'plugin-installs.json');
   provider = createPluginProvider({ pluginsDir, approvalsFilePath, installsFilePath });
   served = new Map();
+  served.set(keysUrl, { status: 200, body: Buffer.from(JSON.stringify(registryKeysJson())) });
   requests = [];
   logs = [];
   let n = 0;
   installer = createPluginInstaller({
-    pluginsDir, installsFilePath, registryUrl: registry, provider, request: fakeRequest,
+    pluginsDir, installsFilePath, registryUrl: registry, keysUrl, provider, request: fakeRequest,
     log: (_l, m) => logs.push(m), randomId: () => `${++n}`,
   });
 });
@@ -92,7 +97,10 @@ describe('PluginInstaller.install()', () => {
     const p = list.find(i => i.manifest?.typeId === typeId)!;
     expect(p.status).toBe('disabled');
     expect(p.dir).toBe('@acme__freeter-clock');
-    expect(p.npm).toEqual({ name, version: '1.0.0', publisher: 'alice', integrity: expect.stringMatching(/^sha512-/) });
+    expect(p.npm).toEqual({
+      name, version: '1.0.0', publisher: 'alice', integrity: expect.stringMatching(/^sha512-/),
+      signature: { keyids: [testRegistryKeyId] }, provenance: { status: 'none' },
+    });
     expect(p.manifest?.httpAllowedOrigins).toEqual(['https://time.example.com']);
     const dir = join(pluginsDir, '@acme__freeter-clock');
     expect(readdirSync(dir).sort()).toEqual(['dist', 'package.json']);
@@ -101,10 +109,13 @@ describe('PluginInstaller.install()', () => {
     expect(readdirSync(pluginsDir)).toEqual(['@acme__freeter-clock']);
     expect(existsSync(approvalsFilePath)).toBe(false);
     // registry requests: no redirects followed, size-capped, tarball fetched as binary
-    expect(requests.map(r => r.config.url)).toEqual([`${registry}/@acme%2ffreeter-clock`, `${registry}/${name}/-/freeter-clock-1.0.0.tgz`]);
+    // the signature is checked (keys from the public registry) before the tarball is downloaded
+    expect(requests.map(r => r.config.url)).toEqual([`${registry}/@acme%2ffreeter-clock`, keysUrl, `${registry}/${name}/-/freeter-clock-1.0.0.tgz`]);
     expect(requests[0].options).toEqual({ redirect: 'manual', maxResponseBytes: npmInstallLimits.maxMetadataBytes });
-    expect(requests[1].options).toEqual({ redirect: 'manual', maxResponseBytes: npmInstallLimits.maxTarballBytes });
-    expect(requests[1].config.binary).toBe(true);
+    expect(requests[0].config.headers).toEqual({ accept: 'application/json' });
+    expect(requests[1].options).toEqual({ redirect: 'manual', maxResponseBytes: npmKeysLimits.maxResponseBytes });
+    expect(requests[2].options).toEqual({ redirect: 'manual', maxResponseBytes: npmInstallLimits.maxTarballBytes });
+    expect(requests[2].config.binary).toBe(true);
     expect(logs.join()).toMatch(/plugin npm install @acme\/freeter-clock@1.0.0 \(publisher alice\)/);
     // then the normal consent applies
     expect((await provider.setEnabled(typeId, true, allow)).find(i => i.dir === p.dir)?.status).toBe('enabled');
@@ -318,6 +329,178 @@ describe('PluginInstaller.update() / uninstall()', () => {
     mkdirSync(join(pluginsDir, '.keep'), { recursive: true });
     await installer.cleanup();
     expect(readdirSync(pluginsDir)).toEqual(['.keep']);
+  })
+})
+
+describe('PluginInstaller: registry signatures (before the download) and provenance', () => {
+  const tarballUrl = `${registry}/${name}/-/freeter-clock-1.0.0.tgz`;
+  const nothingWritten = () => {
+    expect(existsSync(pluginsDir) ? readdirSync(pluginsDir) : []).toEqual([]);
+    expect(existsSync(installsFilePath)).toBe(false);
+    // refused before the tarball was downloaded
+    expect(requests.map(r => r.config.url)).not.toContain(tarballUrl);
+  };
+
+  it.each([
+    ['missing', /has no npm registry signature/],
+    ['bad', /does not match its integrity/],
+    ['wrong-key', /a key the registry does not list/],
+  ] as const)('should refuse a version whose signature is %s, before downloading it', async (signature, msg) => {
+    publish([{ version: '1.0.0', signature }]);
+    await expect(installer.install(name)).rejects.toThrow(msg);
+    nothingWritten();
+    expect(logs.join()).toMatch(/registry signature .*refused/);
+  })
+
+  it('should refuse a signature over a tampered integrity', async () => {
+    const meta = publish([{ version: '1.0.0' }]);
+    // the metadata's integrity is changed after signing (e.g. by a mirror)
+    const tampered = sha512Integrity(Buffer.from('evil'));
+    (meta.versions['1.0.0'] as { dist: { integrity: string } }).dist.integrity = tampered;
+    served.set(`${registry}/@acme%2ffreeter-clock`, { status: 200, body: Buffer.from(JSON.stringify(meta)) });
+    await expect(installer.install(name)).rejects.toThrow(/registry signature check failed/);
+    nothingWritten();
+  })
+
+  it('should refuse a signature from a key that expired before the version was published', async () => {
+    served.set(keysUrl, { status: 200, body: Buffer.from(JSON.stringify(registryKeysJson({ expires: '2025-12-31T00:00:00.000Z' }))) });
+    publish([{ version: '1.0.0', time: '2026-01-01T00:00:00.000Z' }]);
+    await expect(installer.install(name)).rejects.toThrow(/had expired when it was published/);
+    nothingWritten();
+  })
+
+  it('should accept a signature from a key that expired after the version was published', async () => {
+    served.set(keysUrl, { status: 200, body: Buffer.from(JSON.stringify(registryKeysJson({ expires: '2025-12-31T00:00:00.000Z' }))) });
+    publish([{ version: '1.0.0', time: '2025-06-01T00:00:00.000Z' }]);
+    await expect(installer.install(name)).resolves.toMatchObject({ message: expect.stringMatching(/Installed/) });
+  })
+
+  it.each([
+    ['answers 500', { status: 500, body: Buffer.from('oops') }],
+    ['is unreachable', undefined],
+    ['returns no usable key', { status: 200, body: Buffer.from(JSON.stringify({ keys: [] })) }],
+    ['returns garbage', { status: 200, body: Buffer.from('<html>') }],
+  ])('should fail closed when the keys endpoint %s', async (_what, res) => {
+    if (res) {
+      served.set(keysUrl, res);
+    } else {
+      served.delete(keysUrl);
+    }
+    publish([{ version: '1.0.0' }]);
+    await expect(installer.install(name)).rejects.toThrow(/registry signature check failed: could not get the registry's signing keys/);
+    nothingWritten();
+  })
+
+  it('should take the keys only from the configured keys URL, and cache them', async () => {
+    publish([{ version: '1.0.0' }, { version: '1.1.0' }], '1.0.0');
+    await installer.install(name);
+    publish([{ version: '1.0.0' }, { version: '1.1.0' }]);
+    await installer.update(typeId);
+    expect(requests.filter(r => r.config.url.includes('/-/npm/v1/keys')).map(r => r.config.url)).toEqual([keysUrl]);
+  })
+
+  it('should record the provenance claim, fetched from the registry, and show it as unverified', async () => {
+    const tgz = makeTgz(pluginTarEntries(pluginPkg('1.0.0')));
+    const attUrl = `${registry}/-/npm/v1/attestations/${name}@1.0.0`;
+    publish([{ version: '1.0.0', tgz, attestations: { url: `https://elsewhere.example/-/npm/v1/attestations/${name}@1.0.0`, provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } }]);
+    served.set(attUrl, { status: 200, body: Buffer.from(JSON.stringify(provenanceBundle(name, '1.0.0', sha512Integrity(tgz)))) });
+    const { list } = await installer.install(name);
+    expect(list[0].npm?.provenance).toEqual({
+      status: 'claim', builder: 'GitHub Actions', repository: 'https://github.com/acme/freeter-clock',
+      commit: '0123456789abcdef0123456789abcdef01234567', workflow: '.github/workflows/release.yml',
+    });
+    expect(requests.map(r => r.config.url)).toContain(attUrl);
+    expect(requests.map(r => r.config.url).some(u => u.includes('elsewhere'))).toBe(false);
+    // the record survives a re-read
+    expect((await provider.list())[0].npm?.provenance?.status).toBe('claim');
+  })
+
+  it('should install without provenance ("No provenance"), and when the attestation can\'t be read', async () => {
+    publish([{ version: '1.0.0' }]);
+    expect((await installer.install(name)).list[0].npm?.provenance).toEqual({ status: 'none' });
+    expect(requests.map(r => r.config.url).some(u => u.includes('attestations'))).toBe(false);
+    await installer.uninstall(typeId, allow);
+    publish([{ version: '1.0.0', attestations: { url: `${registry}/-/npm/v1/attestations/${name}@1.0.0` } }]);
+    expect((await installer.install(name)).list[0].npm?.provenance).toEqual({ status: 'unavailable' });
+  })
+
+  it('should flag a provenance claim about another tarball as a mismatch, without blocking', async () => {
+    publish([{ version: '1.0.0', attestations: { url: `${registry}/-/npm/v1/attestations/${name}@1.0.0` } }]);
+    served.set(`${registry}/-/npm/v1/attestations/${name}@1.0.0`, {
+      status: 200, body: Buffer.from(JSON.stringify(provenanceBundle(name, '1.0.0', sha512Integrity(Buffer.from('other'))))),
+    });
+    expect((await installer.install(name)).list[0].npm?.provenance).toEqual({ status: 'mismatch' });
+    expect(logs.join()).toMatch(/provenance claim is not about this package/);
+  })
+})
+
+describe('PluginInstaller.checkUpdates()', () => {
+  it('should make no request at all when no plugin was installed from npm', async () => {
+    const d = join(pluginsDir, 'hand');
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'hand-made', version: '1.0.0', freeterPlugin: true, freeterWidget: { typeId: 'com.me.hand', name: 'H' } }));
+    writeFileSync(join(d, 'index.js'), 'x');
+    expect(await installer.checkUpdates()).toEqual([]);
+    expect(requests).toEqual([]);
+  })
+
+  it('should report a newer latest (semver) without installing it, from the abbreviated metadata', async () => {
+    publish([{ version: '1.0.0' }]);
+    await installer.install(name);
+    requests = [];
+    publish([{ version: '1.0.0' }, { version: '1.10.0' }, { version: '1.9.0' }], '1.10.0');
+    expect(await installer.checkUpdates()).toEqual([{ dir: '@acme__freeter-clock', typeId, name, current: '1.0.0', latest: '1.10.0' }]);
+    expect(requests.map(r => r.config.url)).toEqual([`${registry}/@acme%2ffreeter-clock`]);
+    expect(requests[0].config.headers).toEqual({ accept: 'application/vnd.npm.install-v1+json' });
+    // nothing changed on disk
+    expect((await provider.list())[0].npm?.version).toBe('1.0.0');
+  })
+
+  it('should report nothing when latest is the same, older, a prerelease of it, or invalid, or the registry fails', async () => {
+    publish([{ version: '1.0.0' }]);
+    await installer.install(name);
+    for (const latest of ['1.0.0', '0.9.0', '1.0.0-beta.1']) {
+      publish([{ version: '0.9.0' }, { version: '1.0.0-beta.1' }, { version: '1.0.0' }], latest);
+      expect(await installer.checkUpdates()).toEqual([]);
+    }
+    served.set(`${registry}/@acme%2ffreeter-clock`, { status: 200, body: Buffer.from(JSON.stringify({ name, 'dist-tags': { latest: '^2.0.0' } })) });
+    expect(await installer.checkUpdates()).toEqual([]);
+    served.set(`${registry}/@acme%2ffreeter-clock`, { status: 200, body: Buffer.from(JSON.stringify({ name: 'other', 'dist-tags': { latest: '2.0.0' } })) });
+    expect(await installer.checkUpdates()).toEqual([]);
+    served.set(`${registry}/@acme%2ffreeter-clock`, { status: 503, body: Buffer.from('') });
+    expect(await installer.checkUpdates()).toEqual([]);
+  })
+})
+
+describe('PluginInstaller.search()', () => {
+  const searchUrl = (from = 0) => `${registry}/-/v1/search?text=keywords%3Afreeter-plugin+clock&size=20&from=${from}`;
+  const result = (n: string) => ({ package: { name: n, version: '1.0.0', keywords: ['freeter-plugin'], description: 'd', publisher: { username: 'alice' }, links: {} } });
+
+  it('should search the registry and parse the results', async () => {
+    served.set(searchUrl(), { status: 200, body: Buffer.from(JSON.stringify({ objects: [result('freeter-plugin-clock')], total: 1 })) });
+    const page = await installer.search('clock', 0);
+    expect(page.entries.map(e => e.name)).toEqual(['freeter-plugin-clock']);
+    expect(requests[0].options).toEqual({ redirect: 'manual', maxResponseBytes: 2 * 1024 * 1024 });
+  })
+
+  it('should cache a page briefly and rate-limit the registry requests', async () => {
+    served.set(searchUrl(), { status: 200, body: Buffer.from(JSON.stringify({ objects: [], total: 0 })) });
+    await installer.search('clock', 0);
+    await installer.search('clock', 0);
+    expect(requests).toHaveLength(1);
+    for (let i = 1; i < 10; i++) {
+      await installer.search(`q${i}`, 0).catch(() => undefined);
+    }
+    await expect(installer.search('one more', 0)).rejects.toThrow(/too many searches/);
+    expect(requests).toHaveLength(10);
+  })
+
+  it('should report registry failures and clamp the offset', async () => {
+    served.set(searchUrl(), { status: 500, body: Buffer.from('') });
+    await expect(installer.search('clock', 0)).rejects.toThrow(/answered 500/);
+    served.set(searchUrl(), { status: 200, body: Buffer.from('nope') });
+    await expect(installer.search('clock', -3)).rejects.toThrow(/invalid search response/);
+    expect(requests.at(-1)?.config.url).toBe(searchUrl(0));
   })
 })
 
