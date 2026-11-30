@@ -23,9 +23,9 @@ export function createInitUpdateCheckUseCase({
 }: Deps) {
   const useCase = async () => {
     updateCheckProvider.onStatusChanged(result => setUpdateCheckResult(appStore, result));
-    const { checkAutomatically, includePrereleases } = appStore.get().ui.appConfig.updates;
+    const { checkAutomatically, includePrereleases, checkPlugins } = appStore.get().ui.appConfig.updates;
     try {
-      await updateCheckProvider.setConfig({ checkAutomatically, includePrereleases });
+      await updateCheckProvider.setConfig({ checkAutomatically, includePrereleases, checkPlugins: checkPlugins !== false });
       const status = await updateCheckProvider.getStatus();
       if (status) {
         setUpdateCheckResult(appStore, status);

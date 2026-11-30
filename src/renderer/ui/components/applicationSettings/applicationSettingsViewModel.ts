@@ -12,7 +12,7 @@ import { AppConfig } from '@/base/appConfig';
 import { memSaverConfigAppActivateOnProjectSwitchOptions, memSaverConfigAppInactiveAfterOptions } from '@/base/memSaver';
 import { uiThemes, autoThemeId } from '@/base/uiTheme';
 import { UseAppState } from '@/ui/hooks/appState';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { CheckForUpdatesNowUseCase } from '@/application/useCases/updateCheck/checkForUpdatesNow';
 import { ApplyUpdatesConfigUseCase } from '@/application/useCases/updateCheck/applyUpdatesConfig';
 import { GetAboutInfoUseCase } from '@/application/useCases/about/getAboutInfo';
@@ -22,6 +22,9 @@ import { RefreshPluginsUseCase } from '@/application/useCases/plugins/refreshPlu
 import { SetPluginEnabledUseCase } from '@/application/useCases/plugins/setPluginEnabled';
 import { OpenPluginsFolderUseCase } from '@/application/useCases/plugins/openPluginsFolder';
 import { InstallPluginFromNpmUseCase, UninstallNpmPluginUseCase, UpdateNpmPluginUseCase } from '@/application/useCases/plugins/npmPlugins';
+import { OpenPluginCatalogueLinkUseCase, SearchPluginCatalogueUseCase } from '@/application/useCases/plugins/pluginCatalogue';
+import { pendingPluginUpdates } from '@/base/plugins';
+import { PluginCatalogueEntry } from '@common/base/pluginCatalogue';
 
 type Deps = {
   useAppState: UseAppState;
@@ -41,6 +44,8 @@ type Deps = {
   installPluginFromNpmUseCase: InstallPluginFromNpmUseCase;
   updateNpmPluginUseCase: UpdateNpmPluginUseCase;
   uninstallNpmPluginUseCase: UninstallNpmPluginUseCase;
+  searchPluginCatalogueUseCase: SearchPluginCatalogueUseCase;
+  openPluginCatalogueLinkUseCase: OpenPluginCatalogueLinkUseCase;
 }
 
 export function createApplicationSettingsViewModelHook({
@@ -61,6 +66,8 @@ export function createApplicationSettingsViewModelHook({
   installPluginFromNpmUseCase,
   updateNpmPluginUseCase,
   uninstallNpmPluginUseCase,
+  searchPluginCatalogueUseCase,
+  openPluginCatalogueLinkUseCase,
 }: Deps) {
   const appVersion = getAboutInfoUseCase().productInfo.version;
   const hotkeyOptions = getMainHotkeyOptionsUseCase();
@@ -74,9 +81,11 @@ export function createApplicationSettingsViewModelHook({
       updateChecking,
       updateLastResult,
       plugins,
+      pluginUpdatesFound,
     } = useAppState(state => ({
       appConfig: state.ui.modalScreens.data.applicationSettings.appConfig,
       plugins: state.ui.plugins.list,
+      pluginUpdatesFound: state.ui.plugins.updates,
       updateChecking: state.ui.updateCheck.checking,
       updateLastResult: state.ui.updateCheck.lastResult,
     }))
@@ -124,6 +133,11 @@ export function createApplicationSettingsViewModelHook({
     const onInstallPluginFromNpm = useCallback((name: string, version: string) => installPluginFromNpmUseCase(name, version), []);
     const onUpdateNpmPlugin = useCallback((typeId: string, version: string) => updateNpmPluginUseCase(typeId, version), []);
     const onUninstallNpmPlugin = useCallback((typeId: string) => uninstallNpmPluginUseCase(typeId), []);
+    // Browse plugins: install from a result is the regular install above
+    const onSearchPluginCatalogue = useCallback((query: string, from: number) => searchPluginCatalogueUseCase(query, from), []);
+    const onOpenPluginCatalogueLink = useCallback((entry: Pick<PluginCatalogueEntry, 'name' | 'repositoryUrl'>, url: string) => openPluginCatalogueLinkUseCase(entry, url), []);
+    // update notices: still-pending ones only (an Update or Uninstall clears them)
+    const pluginUpdates = useMemo(() => pendingPluginUpdates(plugins, pluginUpdatesFound), [plugins, pluginUpdatesFound]);
 
     return {
       appConfig,
@@ -132,6 +146,9 @@ export function createApplicationSettingsViewModelHook({
       onInstallPluginFromNpm,
       onUpdateNpmPlugin,
       onUninstallNpmPlugin,
+      onSearchPluginCatalogue,
+      onOpenPluginCatalogueLink,
+      pluginUpdates,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,

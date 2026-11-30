@@ -22,7 +22,7 @@ const update: AvailableUpdate = {
 function stateWith(availableUpdate: AvailableUpdate | null, dismissedVersion = ''): AppState {
   return fixtureAppState({
     ui: {
-      appConfig: fixtureAppConfig({ updates: { checkAutomatically: true, includePrereleases: null, dismissedVersion } }),
+      appConfig: fixtureAppConfig({ updates: { checkAutomatically: true, includePrereleases: null, dismissedVersion, checkPlugins: true } }),
       updateCheck: {
         checking: false,
         lastResult: availableUpdate ? { status: 'update-available', currentVersion: '3.0.0-alpha.1', checkedAt: 1, update: availableUpdate } : null,

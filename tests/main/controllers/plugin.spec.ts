@@ -30,14 +30,20 @@ function setup() {
     update: jest.fn(async () => ({ list: [info], message: 'Updated' })),
     uninstall: jest.fn(async () => ({ list: [], message: 'Uninstalled' })),
     cleanup: jest.fn(async () => undefined),
+    search: jest.fn(async (_q: string, from: number) => ({ entries: [], total: 0, from })),
+    checkUpdates: jest.fn(async () => []),
   };
   const confirmUninstall = jest.fn(async () => true);
-  const [listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl] = createPluginControllers({
-    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall,
+  const updatesStatus = { checkedAt: 5, updates: [{ dir: 'counter', typeId: 'io.freeter.example.counter', name: 'freeter-plugin-counter', current: '1.0.0', latest: '1.1.0' }] };
+  const getUpdatesStatus = jest.fn(() => updatesStatus);
+  const [
+    listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl, npmSearchCtrl, updatesStatusCtrl,
+  ] = createPluginControllers({
+    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall, getUpdatesStatus,
   });
   return {
-    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall,
-    listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl,
+    pluginProvider, confirmEnable, ensureDir, pluginHttpBroker, pluginInstaller, confirmUninstall, getUpdatesStatus, updatesStatus,
+    listCtrl, setEnabledCtrl, getDirCtrl, httpCtrl, npmInstallCtrl, npmUpdateCtrl, npmUninstallCtrl, npmSearchCtrl, updatesStatusCtrl,
   };
 }
 
@@ -46,7 +52,8 @@ describe('PluginControllers', () => {
     expect(Object.keys(channels).filter(k => /^ipc.*Channel$/.test(k) && /plugin/i.test(k)).sort())
       .toEqual([
         'ipcPluginsGetDirChannel', 'ipcPluginsHttpRequestChannel', 'ipcPluginsListChannel',
-        'ipcPluginsNpmInstallChannel', 'ipcPluginsNpmUninstallChannel', 'ipcPluginsNpmUpdateChannel', 'ipcPluginsSetEnabledChannel',
+        'ipcPluginsNpmInstallChannel', 'ipcPluginsNpmSearchChannel', 'ipcPluginsNpmUninstallChannel', 'ipcPluginsNpmUpdateChannel', 'ipcPluginsSetEnabledChannel',
+        'ipcPluginsUpdatesChangedChannel', 'ipcPluginsUpdatesGetStatusChannel',
       ]);
     expect(Object.keys(channels)).not.toContain('ipcLoadPluginChannel');
   })
@@ -164,5 +171,40 @@ describe('pluginConsentMessage()', () => {
     const m = pluginConsentMessage({ ...info, npm: { name: '@acme/freeter-clock', version: '2.1.0', publisher: 'alice', integrity: 'sha512-x' } });
     expect(m.detail).toContain('Installed from npm: @acme/freeter-clock 2.1.0, published by alice');
     expect(m.detail).toMatch(/trust-on-install/);
+    // a record from before signatures and provenance were checked says so
+    expect(m.detail).toContain('npm registry signature: not checked');
+    expect(m.detail).toContain('Provenance: not checked');
+  })
+
+  it('should show the verified registry signature and the provenance claim, labelled unverified', () => {
+    const npm = { name: '@acme/freeter-clock', version: '2.1.0', publisher: 'alice', integrity: 'sha512-x', signature: { keyids: ['SHA256:k'] } };
+    const claim = pluginConsentMessage({ ...info, npm: { ...npm, provenance: { status: 'claim', builder: 'GitHub Actions', repository: 'https://github.com/acme/clock', commit: 'a'.repeat(40) } } });
+    expect(claim.detail).toContain('npm registry signature: verified.');
+    expect(claim.detail).toContain(`Unverified provenance claim: built by GitHub Actions from https://github.com/acme/clock@${'a'.repeat(40)}`);
+    expect(claim.detail).toContain('Freeter did not verify its Sigstore signature');
+    const none = pluginConsentMessage({ ...info, npm: { ...npm, provenance: { status: 'none' } } });
+    expect(none.detail).toContain('No provenance.');
+    expect(none.detail).not.toMatch(/Unverified provenance claim/);
+  })
+})
+
+describe('PluginControllers: Browse plugins and update notices', () => {
+  it('should search through the installer and report failures as errors', async () => {
+    const { npmSearchCtrl, pluginInstaller } = setup();
+    expect(npmSearchCtrl.channel).toBe(channels.ipcPluginsNpmSearchChannel);
+    expect(await npmSearchCtrl.handle(fixtureIpcMainEvent(), 'clock', 20)).toEqual({ ok: true, page: { entries: [], total: 0, from: 20 } });
+    expect(pluginInstaller.search).toHaveBeenCalledWith('clock', 20);
+    pluginInstaller.search.mockRejectedValueOnce(new Error('too many searches'));
+    expect(await npmSearchCtrl.handle(fixtureIpcMainEvent(), 'clock', 0)).toEqual({ ok: false, error: 'too many searches' });
+    for (const args of [[1, 0], ['x', '0'], ['x'.repeat(2000), 0]] as unknown as [string, number][]) {
+      expect(await npmSearchCtrl.handle(fixtureIpcMainEvent(), ...args)).toEqual({ ok: false, error: 'invalid request' });
+    }
+  })
+
+  it('should return the last update check without running one', async () => {
+    const { updatesStatusCtrl, updatesStatus, pluginInstaller } = setup();
+    expect(updatesStatusCtrl.channel).toBe(channels.ipcPluginsUpdatesGetStatusChannel);
+    expect(await updatesStatusCtrl.handle(fixtureIpcMainEvent())).toBe(updatesStatus);
+    expect(pluginInstaller.checkUpdates).not.toHaveBeenCalled();
   })
 })

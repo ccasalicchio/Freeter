@@ -45,6 +45,8 @@ export interface UpdatesConfig {
   includePrereleases: boolean | null;
   /** the version whose notice the user dismissed ('' = none) */
   dismissedVersion: string;
+  /** check npm-installed plugins for newer versions (shortly after start, then every 12 hours) */
+  checkPlugins: boolean;
 }
 
 export interface AppConfig {
@@ -75,5 +77,5 @@ export function createDefaultShortcutsConfig(): ShortcutsConfig {
 }
 
 export function createDefaultUpdatesConfig(): UpdatesConfig {
-  return { checkAutomatically: true, includePrereleases: null, dismissedVersion: '' };
+  return { checkAutomatically: true, includePrereleases: null, dismissedVersion: '', checkPlugins: true };
 }

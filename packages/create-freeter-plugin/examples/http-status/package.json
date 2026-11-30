@@ -5,6 +5,7 @@
   "main": "index.js",
   "license": "GPL-3.0-or-later",
   "files": ["index.js"],
+  "keywords": ["freeter-plugin"],
   "freeterPlugin": true,
   "freeterWidget": {
     "typeId": "io.freeter.example.http-status",

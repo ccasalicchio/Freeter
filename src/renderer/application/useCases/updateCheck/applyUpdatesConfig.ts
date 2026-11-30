@@ -19,6 +19,7 @@ export function createApplyUpdatesConfigUseCase({
       await updateCheckProvider.setConfig({
         checkAutomatically: config.checkAutomatically,
         includePrereleases: config.includePrereleases,
+        checkPlugins: config.checkPlugins !== false,
       });
     } catch {
       // best-effort

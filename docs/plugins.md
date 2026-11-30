@@ -33,10 +33,41 @@ the package name (for example `freeter-plugin-clock` or `@acme/freeter-clock`) a
 optionally, an exact version. Leave the version empty to get the latest. Freeter
 downloads the package from the npm registry and installs it into the plugins folder
 **disabled**. Enable it as above. The consent warning also shows the npm package,
-version and publisher. npm packages are *trust-on-install*: Freeter checks that
-the download is exactly what the registry lists, not who wrote it. So check the
-package page and the publisher before you enable it. Plugins installed this way get
-two buttons:
+version and publisher, that the npm registry signature was verified, and the
+package's provenance (below). npm packages are *trust-on-install*: Freeter checks that
+the download is exactly what the registry signed and lists, not who wrote it. So
+check the package page and the publisher before you enable it.
+
+- **Registry signature (required).** Before downloading anything, Freeter checks
+  the version's npm registry signature against the registry's published keys. A
+  version with no signature, or one that doesn't verify, is refused with
+  "registry signature check failed". So is any install while the keys can't be
+  fetched: Freeter fails closed.
+- **Provenance (shown, not required).** If the package was published with
+  provenance (`npm publish --provenance` from CI), the consent warning and the
+  plugin list show "Unverified provenance claim: built by GitHub Actions from
+  `<repo>@<commit>`". Freeter checks that the claim is about this exact tarball,
+  but it does **not** verify the claim's Sigstore signature, so treat it as a hint,
+  not a guarantee. A package without provenance shows "No provenance", which is
+  normal for many packages.
+
+**Browsing plugins.** **Browse plugins…** in **Settings → Plugins** searches the npm
+registry for packages with the `freeter-plugin` keyword. Each result shows the
+name, version, description, publisher and date, with buttons that open its npm
+page and its declared repository in your browser. Anyone can publish such a
+package: the list is not a review. **Install** on a result is the same as **Install
+from npm** with that name and version: the same checks, and the plugin is installed
+disabled.
+
+**Update notices.** With **Settings → General → Updates → Check plugins for
+updates** on (the default), Freeter asks the registry about 30 seconds after it
+starts, and then every 12 hours, whether a plugin you installed from npm has a newer
+`latest` version. If one does, the plugin shows "Update available: X → Y" and the
+**Plugins** tab shows how many updates there are. Nothing is installed automatically:
+click **Update** (below), which checks the new version like a new install and needs
+your approval again. With no plugin installed from npm, Freeter sends no request.
+
+Plugins installed from npm get two buttons:
 
 - **Update** downloads the latest version, or the exact version you type in the
   box next to it (it may be above "latest", such as a beta). Its code is new, so
@@ -316,24 +347,31 @@ Storage limits:
 
 ### Install from npm (how it's secured)
 
-The main process (`pluginInstaller.ts`, `npmRegistry.ts`, `tarReader.ts`) does it all,
-in this order:
+The main process (`pluginInstaller.ts`, `npmRegistry.ts`, `npmSignatures.ts`,
+`npmProvenance.ts`, `tarReader.ts`) does it all, in this order:
 
 1. **Metadata.** `GET https://registry.npmjs.org/<name>` (a scoped name is requested
-   as `@scope%2fname`). The name must follow npm's rules and the version must be
+   as `@scope%2fname`), the full document (`accept: application/json`, which holds
+   the publish times). The name must follow npm's rules and the version must be
    exact semver; empty means `dist-tags.latest`. The metadata must name the same
    package, and the chosen version entry must name the same package and version.
    Responses are size-capped (10 MB), and redirects aren't followed.
-2. **Tarball.** `dist.tarball` must be on the registry's own origin, so the
+2. **Registry signature, before the download.** See "How the registry signature is
+   verified" below. No valid signature, no download.
+3. **Provenance, inform only.** If the version has `dist.attestations`, its bundle
+   is fetched from the registry's own origin (the path of `dist.attestations.url`,
+   which must be under `/-/npm/v1/attestations/`; 1 MB cap) and its SLSA provenance
+   claim is read. See "Provenance" below. A failure here never fails the install.
+4. **Tarball.** `dist.tarball` must be on the registry's own origin, so the
    metadata can't point the download elsewhere. `dist.integrity` must hold a
    `sha512-` hash; a package with only a sha1 `shasum` is refused. The download
    is capped at 10 MB.
-3. **Integrity before extraction.** The tarball's sha512 is compared, in constant
+5. **Integrity before extraction.** The tarball's sha512 is compared, in constant
    time, with `dist.integrity` before a byte of it is decompressed. A mismatch is
    refused and logged.
-4. **Decompression** with `zlib.gunzipSync(..., { maxOutputLength })`, against gzip
+6. **Decompression** with `zlib.gunzipSync(..., { maxOutputLength })`, against gzip
    bombs.
-5. **A hand-written ustar reader**, all in memory. It refuses the whole archive if
+7. **A hand-written ustar reader**, all in memory. It refuses the whole archive if
    any entry is unsafe:
    - entry types: symlinks, hardlinks, devices, FIFOs, GNU long names and global
      PAX headers are refused (PAX `path` is honoured);
@@ -344,10 +382,10 @@ in this order:
    - structure: header checksums must match, base-256 sizes are refused, every
      entry must sit under one root directory (`package/`, stripped), at most 1000
      entries, 5 MB per file and 20 MB in all.
-6. **Validation** with the same manifest rules as any plugin. The package's
+8. **Validation** with the same manifest rules as any plugin. The package's
    `package.json` must match the registry's name and version, and `main` must be
    in the archive (at most 2 MB).
-7. **Only two files are written**: `package.json` and the `main` bundle, created
+9. **Only two files are written**: `package.json` and the `main` bundle, created
    exclusively (`wx`) in a `.staging-<random>` dot directory under the plugins
    folder (the scan skips dot directories). That directory is then renamed to
    `<plugins>/<name>`, where `@scope/name` becomes `@scope__name`. An existing
@@ -355,15 +393,107 @@ in this order:
    already uses is refused. Update stages the new version, swaps the folders, and
    restores the old one if the swap fails. Leftover staging folders are removed at
    startup.
-8. **No npm lifecycle script runs and no dependency is installed**:
+10. **No npm lifecycle script runs and no dependency is installed**:
    `scripts`, `dependencies`, `bin` and every other file in the package are
    ignored. The plugin is then subject to the normal consent with the code hash.
 
 The install record (package, version, publisher from the version's `_npmUser.name`,
-integrity, and the previously approved publisher while a publisher change is
-unacknowledged) is main-owned and stored in userData, outside the data folder. It is
-shown only while the folder still holds that package. The publisher name is
-stripped of control and bidi characters before it goes into the dialog.
+integrity, the ids of the registry keys that verified it, the provenance claim, and
+the previously approved publisher while a publisher change is unacknowledged) is
+main-owned and stored in userData, outside the data folder. It is shown only while
+the folder still holds that package. Records written before signatures were
+checked say "not checked". The publisher name is stripped of control and bidi
+characters before it goes into the dialog.
+
+#### How the registry signature is verified
+
+npm signs every version it publishes with an ECDSA P-256 key (sources:
+[About ECDSA registry signatures](https://docs.npmjs.com/about-registry-signatures),
+[Verifying ECDSA registry signatures](https://docs.npmjs.com/verifying-registry-signatures),
+and the npm CLI's verifier,
+[pacote `lib/registry.js`](https://github.com/npm/pacote/blob/main/lib/registry.js),
+which `npm audit signatures` runs):
+
+- The version's `dist.signatures` is a list of `{ keyid, sig }`. Each `sig` is a
+  base64 DER ECDSA signature, with SHA-256, over the text
+  `${name}@${version}:${dist.integrity}` (the unescaped name, e.g. `@scope/name`,
+  and `dist.integrity` exactly as listed).
+- The public keys come from `https://registry.npmjs.org/-/npm/v1/keys`:
+  `{ keys: [{ expires, keyid, keytype, scheme, key }] }`. `key` is a base64 SPKI
+  public key, and `keytype`/`scheme` must be `ecdsa-sha2-nistp256`. Freeter keeps only
+  keys that parse as P-256 keys, at most 16. The keys URL is hard-coded: outside e2e
+  mode no setting or environment variable can make Freeter trust other keys.
+- Every signature must name a listed key and verify. A version with **no**
+  signature is refused too. Here Freeter is stricter than pacote, which checks only
+  the signatures present: the registry signs every version, so a missing one means
+  the metadata didn't come from it unchanged.
+- **Key expiry**, as in pacote: a key with an `expires` date only vouches for
+  versions published **before** that date. The publish time is the packument's
+  `time[version]` (or 2015-01-01 for very old packages that have none, pacote's
+  cutoff). npm rotated its key in January 2025: versions published before then are
+  still verified with the old key. A signature from a key that had expired when the
+  version was published is refused.
+- The keys are cached in memory for 6 hours. An unknown `keyid` refetches them, at
+  most once a minute, in case npm added a key. After the cache expires, a failed
+  fetch refuses the install (fail closed): stale keys are never used.
+
+Known limitation: the publish time is registry metadata, and it is not itself
+signed. Someone who could change the metadata could backdate it past a key's
+expiry. npm has the same limitation. Freeter only talks to `registry.npmjs.org`
+over https, so that would need control of the registry or its TLS.
+
+#### Provenance
+
+npm's provenance (an SLSA v1 build statement in a Sigstore bundle) says which CI
+run built the package. Freeter reads it, checks that its subject is
+`pkg:npm/<name>@<version>` with the same sha512 as the registry-signed
+`dist.integrity` (else it shows "⚠ … not about this package or tarball: ignored"),
+and shows the builder (GitHub Actions or GitLab CI/CD), repository and commit. It
+accepts only `https://github.com/<owner>/<repo>` or `https://gitlab.com/...`
+repositories and 40-hex commits.
+
+Freeter does **not** verify the bundle's signature. Doing that needs the Sigstore
+trust root (fetched and refreshed through TUF), the Fulcio certificate chain, the
+Rekor transparency log, and a policy tying the certificate's identity to the claimed
+repository: in practice the `sigstore` npm package and its dependency tree (TUF,
+HTTP fetch and cache libraries), plus network access to Sigstore's CDN. Provenance is
+informational here, so that cost isn't worth paying yet. The claim is therefore
+always labelled "Unverified provenance claim" and is never shown as verified.
+
+#### Browse plugins (how it's secured)
+
+- **Search.** Main sends `GET https://registry.npmjs.org/-/v1/search?text=keywords:freeter-plugin <words>&size=20&from=<n>`.
+  Qualifiers in the user's words (anything with `:`) are dropped, so the search
+  stays on the keyword. Results are cached for a minute per query and page, and at
+  most 10 requests a minute go out. Responses are capped at 2 MB and redirects
+  aren't followed. "More results" pages up to offset 200.
+- **Untrusted results.** A result is kept only if its name is a valid npm name, its
+  version is exact semver, and its `keywords` include `freeter-plugin`.
+  Description (300) and publisher (100) are stripped of control and bidi characters
+  and capped. The UI renders them as text, never HTML, and uses buttons, not
+  links.
+- **Links.** The npm page URL is built as `https://www.npmjs.com/package/<name>`;
+  `links.npm` from the response is ignored. The repository URL (`links.repository`)
+  is normalised (`git+https://host/a/b.git` → `https://host/a/b`) and must be https,
+  on a DNS host name (no IP literals), with no credentials, port, query or fragment.
+  The renderer checks a URL again right before it opens it: it must be exactly the
+  result's npm page or normalised repository. It opens through the shell provider,
+  that is, the system browser.
+- **Install** from a result calls the regular npm install with the result's name and
+  version, so every check above applies.
+
+#### Update notices (how they work)
+
+`pluginUpdateScheduler` (main) runs the check 30 seconds after startup and then every
+12 hours, like the app's own update check. It does nothing while **Check plugins for
+updates** is off. Main reads that setting from the saved profile at startup, and the
+renderer re-sends it on load and on Settings OK. The check reads only the
+abbreviated metadata (`accept: application/vnd.npm.install-v1+json`) of each
+npm-installed plugin, at most 50, and compares `dist-tags.latest` with the installed
+version in semver order. With no npm-installed plugin it sends nothing. The result is
+pushed to the windows and kept in memory for reloads. The renderer shows a notice
+only while the installed version is still older, so an Update clears it. Nothing is
+ever downloaded or installed by the check.
 
 ### Publishing a plugin to npm
 
@@ -371,15 +501,17 @@ stripped of control and bidi characters before it goes into the dialog.
    installs nothing else, so bundle any libraries into it with esbuild, Rollup,
    etc. Keep it under 2 MB.
 2. In `package.json`, keep `freeterPlugin: true` and the `freeterWidget` block. Add
-   `"files": ["index.js"]` (your bundle) so the package stays small, and the
-   `freeter-plugin` keyword so people can find it. Don't rely on `scripts`
+   `"files": ["index.js"]` (your bundle) so the package stays small. **Add the
+   keyword `freeter-plugin`** (`"keywords": ["freeter-plugin"]`): **Browse plugins**
+   lists only packages that have it. Don't rely on `scripts`
    (`install`/`postinstall` never run) or `dependencies` (never installed).
 3. Pick a name. Unscoped names work, as do scoped ones (`@you/freeter-clock`). The
    folder name is derived from it and must fit `A-Z a-z 0-9 _ . @ -` (no `~`),
    at most 100 characters.
 4. `npm publish` (add `--access public` for a scoped package). npm records the
-   tarball's sha512 in `dist.integrity`, which Freeter verifies. Consider
-   `npm publish --provenance` from CI so users can check where it was built.
+   tarball's sha512 in `dist.integrity` and signs it, and Freeter verifies both.
+   Consider `npm publish --provenance` from GitHub Actions or GitLab CI, so the
+   consent warning can show where it was built.
 5. Each release needs a new version. Users press **Update** and re-approve your new
    code. Changing `freeterWidget.typeId` in an update is refused, so keep it stable.
 
@@ -392,7 +524,13 @@ that mode:
 - plugins may also declare and use `http://127.0.0.1:<port>` origins, so the suite
   can test the broker against a local server;
 - `FREETER_E2E_NPM_REGISTRY` may point "Install from npm" at a stub registry on
-  `http://127.0.0.1:<port>`. Otherwise it is ignored.
+  `http://127.0.0.1:<port>`. Otherwise it is ignored. The stub can't produce real npm
+  signatures, so it serves its own `/-/npm/v1/keys` with a test key and signs with
+  it. Only in this mode are the keys taken from the stub (`<stub>/-/npm/v1/keys`).
+  Otherwise they always come from `https://registry.npmjs.org/-/npm/v1/keys`, and
+  `pluginE2eMode.spec.ts` tests that rule.
+- `FREETER_E2E_PLUGIN_UPDATE_DELAY_MS` (100 to 60000) shortens the delay before the
+  first automatic plugin update check.
 
 Packaged builds honour these env vars too, which is why the allowances are this
 narrow: IPv4 loopback, http, an explicit port. The suite chose loopback http over a
@@ -400,7 +538,7 @@ self-signed https certificate because trusting a test CA would need another
 process-wide override. Test mode can never act on the plugins approved in the
 user's real profile. The manifest parser, broker and installer get the allowances
 as explicit arguments and never read the environment themselves. Without the env
-var, only https origins and `https://registry.npmjs.org` are used.
+var, only https origins, `https://registry.npmjs.org` and its signing keys are used.
 
 ### Testing your plugin
 

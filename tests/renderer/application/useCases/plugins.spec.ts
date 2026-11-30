@@ -30,6 +30,9 @@ async function setup(listRes: PluginInfo[] = [enabled]) {
     npmUpdate: jest.fn(async () => ({ ok: false as const, error: 'integrity check failed' })),
     npmUninstall: jest.fn(async () => ({ ok: true as const, list: [], message: 'Uninstalled x' })),
     getPluginsDir: jest.fn(async () => '/data/plugins'),
+    npmSearch: jest.fn(async (_q: string, from: number) => ({ ok: true as const, page: { entries: [], total: 0, from } })),
+    getUpdatesStatus: jest.fn(async () => null),
+    onUpdatesChanged: jest.fn(() => () => undefined),
   };
   const createPluginWidgetType = jest.fn(i => ({ ...fixtureWidgetTypeA(), id: i.manifest.typeId }) as WidgetType);
   const refreshPluginsUseCase = createRefreshPluginsUseCase({ appStore, pluginProvider, createPluginWidgetType });
@@ -50,7 +53,7 @@ describe('plugin use cases', () => {
     const { appStore, refreshPluginsUseCase, pluginProvider } = await setup();
     (pluginProvider.list as jest.Mock).mockRejectedValueOnce(new Error('ipc'));
     await refreshPluginsUseCase();
-    expect(appStore.get().ui.plugins).toEqual({ list: [], loaded: true });
+    expect(appStore.get().ui.plugins).toEqual({ list: [], loaded: true, updates: [] });
   })
 
   it('setPluginEnabled should go through main (which asks for consent) and apply the returned list', async () => {

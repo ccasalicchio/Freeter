@@ -225,7 +225,7 @@ describe('AppState', () => {
 
       const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
 
-      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '' });
+      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '', checkPlugins: true });
     })
 
     it('gives a profile saved before "Reopen windows on startup" existed the setting on (T023)', () => {
@@ -257,14 +257,14 @@ describe('AppState', () => {
 
       const gotState = mergeAppStateWithPersistentAppState(state, persistentState);
 
-      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: false, includePrereleases: null, dismissedVersion: '' });
+      expect(gotState.ui.appConfig.updates).toEqual({ checkAutomatically: false, includePrereleases: null, dismissedVersion: '', checkPlugins: true });
     })
   })
 
   describe('update-check defaults', () => {
     it('checks automatically on the automatic channel by default, and does not persist check results', () => {
       const state = createAppState();
-      expect(state.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '' });
+      expect(state.ui.appConfig.updates).toEqual({ checkAutomatically: true, includePrereleases: null, dismissedVersion: '', checkPlugins: true });
       expect(state.ui.updateCheck).toEqual({ checking: false, lastResult: null, availableUpdate: null });
       expect(createPersistentAppState(state).ui).not.toHaveProperty('updateCheck');
       expect(createPersistentAppState(state).ui.appConfig.updates).toEqual(state.ui.appConfig.updates);

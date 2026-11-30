@@ -84,7 +84,7 @@ import { createCheckForUpdatesUseCase } from '@/application/useCases/updateCheck
 import { createUpdateCheckScheduler } from '@/application/useCases/updateCheck/updateCheckScheduler';
 import { createGithubReleasesProvider } from '@/infra/releasesProvider/githubReleasesProvider';
 import { sanitizeUpdateCheckConfig, updateReleasesApiUrl, UpdateCheckResult } from '@common/base/updateCheck';
-import { ipcAppStateRemotePatchChannel, ipcUpdateStatusChangedChannel, ipcWidgetDataChangedChannel } from '@common/ipc/channels';
+import { ipcAppStateRemotePatchChannel, ipcPluginsUpdatesChangedChannel, ipcUpdateStatusChangedChannel, ipcWidgetDataChangedChannel } from '@common/ipc/channels';
 import { createSafeStorageEncryptUseCase, createSafeStorageDecryptUseCase } from '@/application/useCases/safeStorage/safeStorage';
 import { createSafeStorageProvider } from '@/infra/safeStorageProvider/safeStorageProvider';
 import { createProfileControllers } from '@/controllers/profile';
@@ -111,6 +111,7 @@ import { schemeFreeterPlugin } from '@common/base/plugin';
 import { createPluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
 import { resolvePluginE2eMode } from '@/infra/pluginProvider/pluginE2eMode';
 import { createPluginInstaller } from '@/infra/pluginProvider/pluginInstaller';
+import { createPluginUpdateScheduler } from '@/application/useCases/pluginUpdateCheck/pluginUpdateScheduler';
 import { mkdir } from 'node:fs/promises';
 import { resolveUserDataPaths, userDataOverrideEnvVar } from '@/infra/userDataPaths/userDataPaths';
 
@@ -417,13 +418,14 @@ if (!app.requestSingleInstanceLock()) {
     });
     // apply the persisted setting at startup (default: on, automatic channel);
     // the renderer re-applies it on load and on Settings OK
+    let savedUpdatesConfig: ReturnType<typeof sanitizeUpdateCheckConfig> = null;
     try {
       const appJson = await appDataStorage.getText('app');
-      const saved = appJson ? JSON.parse(appJson)?.obj?.ui?.appConfig?.updates : undefined;
-      updateCheckScheduler.configure(sanitizeUpdateCheckConfig(saved) ?? { checkAutomatically: true, includePrereleases: null });
+      savedUpdatesConfig = sanitizeUpdateCheckConfig(appJson ? JSON.parse(appJson)?.obj?.ui?.appConfig?.updates : undefined);
     } catch {
-      updateCheckScheduler.configure({ checkAutomatically: true, includePrereleases: null });
+      savedUpdatesConfig = null;
     }
+    updateCheckScheduler.configure(savedUpdatesConfig ?? { checkAutomatically: true, includePrereleases: null });
 
     // plugin consent / uninstall prompts: native warning dialogs owned by main,
     // parented to the window the user is in (multi-window), else the primary
@@ -439,16 +441,27 @@ if (!app.requestSingleInstanceLock()) {
     };
     // "Install from npm" (Settings > Plugins); the registry is the public one
     // unless e2e mode points it at a loopback stub (see pluginE2eMode)
+    // signatures are checked against the public registry's keys only
+    // (a loopback stub's test key only in e2e mode)
     const pluginInstaller = createPluginInstaller({
       pluginsDir: pluginProvider.pluginsDir,
       installsFilePath: pluginInstallsFilePath,
       registryUrl: pluginE2e.npmRegistryUrl,
+      keysUrl: pluginE2e.npmKeysUrl,
       originPolicy: pluginOriginPolicy,
       provider: pluginProvider,
       request: performHttpRequest,
       log: logToFile,
     });
     void pluginInstaller.cleanup();
+    // notify-only plugin update check (Settings > Updates, "Check plugins for
+    // updates", default on): registry metadata of npm-installed plugins only
+    const pluginUpdateScheduler = createPluginUpdateScheduler({
+      check: () => pluginInstaller.checkUpdates(),
+      onResult: status => appWindows?.broadcast(ipcPluginsUpdatesChangedChannel, [status]),
+      ...(pluginE2e.pluginUpdateInitialDelayMs !== undefined ? { initialDelayMs: pluginE2e.pluginUpdateInitialDelayMs } : {}),
+    });
+    pluginUpdateScheduler.configure(savedUpdatesConfig?.checkPlugins !== false);
 
     registerControllers(ipcMain, [
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),
@@ -492,6 +505,7 @@ if (!app.requestSingleInstanceLock()) {
       ...createPluginControllers({
         pluginProvider,
         pluginInstaller,
+        getUpdatesStatus: () => pluginUpdateScheduler.getStatus(),
         confirmUninstall: async info => (await showPluginDialog(pluginUninstallMessage(info))) === 0,
         pluginHttpBroker: createPluginHttpBroker({
           getApprovedOrigins: typeId => pluginProvider.getApprovedHttpOrigins(typeId),
@@ -527,7 +541,10 @@ if (!app.requestSingleInstanceLock()) {
       ...createUpdateCheckControllers({
         checkForUpdates: checkForUpdatesUseCase.checkForUpdates,
         getLastResult: checkForUpdatesUseCase.getLastResult,
-        configureScheduler: cfg => updateCheckScheduler.configure(cfg),
+        configureScheduler: cfg => {
+          updateCheckScheduler.configure(cfg);
+          pluginUpdateScheduler.configure(cfg.checkPlugins !== false);
+        },
         onResult: pushUpdateResult,
       }),
       ...createAppStateSyncControllers({

@@ -12,12 +12,14 @@ import {
   ipcPluginsNpmInstallChannel, IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes,
   ipcPluginsNpmUpdateChannel, IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes,
   ipcPluginsNpmUninstallChannel, IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes,
+  ipcPluginsNpmSearchChannel, IpcPluginsNpmSearchArgs, IpcPluginsNpmSearchRes,
+  ipcPluginsUpdatesGetStatusChannel, IpcPluginsUpdatesGetStatusArgs, IpcPluginsUpdatesGetStatusRes,
   IpcPluginsNpmRes,
 } from '@common/ipc/channels';
 import { PluginProvider } from '@/infra/pluginProvider/pluginProvider';
 import { PluginHttpBroker } from '@/infra/pluginProvider/pluginHttp';
 import { NpmInstallResult, PluginInstaller } from '@/infra/pluginProvider/pluginInstaller';
-import { PluginInfo, PluginManifest } from '@common/base/plugin';
+import { describeNpmProvenance, describeNpmSignature, PluginInfo, PluginManifest, PluginUpdatesStatus } from '@common/base/plugin';
 
 type Deps = {
   pluginProvider: PluginProvider;
@@ -28,6 +30,8 @@ type Deps = {
   pluginInstaller: PluginInstaller;
   /** asks the user (native dialog owned by main) to confirm deleting an npm-installed plugin */
   confirmUninstall: (info: PluginInfo & { manifest: PluginManifest }) => Promise<boolean>;
+  /** the last plugin update check (no network) */
+  getUpdatesStatus: () => PluginUpdatesStatus | null;
 }
 
 async function npmResult(run: () => Promise<NpmInstallResult>): Promise<IpcPluginsNpmRes> {
@@ -46,6 +50,7 @@ export function createPluginControllers({
   pluginHttpBroker,
   pluginInstaller,
   confirmUninstall,
+  getUpdatesStatus,
 }: Deps): [
     Controller<IpcPluginsListArgs, IpcPluginsListRes>,
     Controller<IpcPluginsSetEnabledArgs, IpcPluginsSetEnabledRes>,
@@ -54,6 +59,8 @@ export function createPluginControllers({
     Controller<IpcPluginsNpmInstallArgs, IpcPluginsNpmInstallRes>,
     Controller<IpcPluginsNpmUpdateArgs, IpcPluginsNpmUpdateRes>,
     Controller<IpcPluginsNpmUninstallArgs, IpcPluginsNpmUninstallRes>,
+    Controller<IpcPluginsNpmSearchArgs, IpcPluginsNpmSearchRes>,
+    Controller<IpcPluginsUpdatesGetStatusArgs, IpcPluginsUpdatesGetStatusRes>,
   ] {
   return [{
     channel: ipcPluginsListChannel,
@@ -108,6 +115,21 @@ export function createPluginControllers({
       }
       return npmResult(() => pluginInstaller.uninstall(typeId, confirmUninstall));
     }
+  }, {
+    channel: ipcPluginsNpmSearchChannel,
+    handle: async (_event, query, from) => {
+      if (typeof query !== 'string' || typeof from !== 'number' || query.length > 1000) {
+        return { ok: false, error: 'invalid request' };
+      }
+      try {
+        return { ok: true, page: await pluginInstaller.search(query, from) };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : 'search failed' };
+      }
+    }
+  }, {
+    channel: ipcPluginsUpdatesGetStatusChannel,
+    handle: async () => getUpdatesStatus()
   }]
 }
 
@@ -137,6 +159,8 @@ export function pluginConsentMessage(info: PluginInfo & { manifest: PluginManife
   const npm = info.npm
     ? `Installed from npm: ${info.npm.name} ${info.npm.version}, published by ${info.npm.publisher || 'unknown'}. `
       + 'npm packages are trust-on-install: Freeter checked the download against the registry, not the author.\n'
+      + `${describeNpmSignature(info.npm)}.\n`
+      + `${describeNpmProvenance(info.npm.provenance)}.\n`
     : '';
   const prev = info.npm?.previousPublisher;
   const publisherWarning = info.npm && prev !== undefined && prev !== info.npm.publisher

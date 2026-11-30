@@ -7,7 +7,7 @@ import {
   compareSemver, isExactSemver, isValidNpmPackageName, npmMetadataUrl, npmPluginDirName, pickSha512Integrity, resolveNpmPackage,
   sanitizeDisplayText, verifyIntegrity,
 } from '@/infra/pluginProvider/npmRegistry';
-import { packument, sha512Integrity } from '@utils/tarball';
+import { packument, sha512Integrity, testRegistryKeyId } from '@utils/tarball';
 
 const registry = 'https://registry.npmjs.org';
 const tgz = Buffer.from('fake tarball');
@@ -49,6 +49,10 @@ describe('resolveNpmPackage()', () => {
     expect(resolveNpmPackage(meta(), '@acme/clock', registry)).toEqual({
       name: '@acme/clock', version: '1.1.0', tarballUrl: 'https://registry.npmjs.org/@acme/clock/-/clock-1.1.0.tgz',
       integrity: sha512Integrity(tgz), publisher: 'bob',
+      signedIntegrity: sha512Integrity(tgz),
+      signatures: [{ keyid: testRegistryKeyId, sig: expect.any(String) }],
+      publishedAt: '2026-01-01T00:00:00.000Z',
+      attestations: undefined,
     });
     expect(resolveNpmPackage(meta(), '@acme/clock', registry, '1.0.0').version).toBe('1.0.0');
   })

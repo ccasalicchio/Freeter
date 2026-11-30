@@ -17,13 +17,16 @@ import { ProcessInfo } from '@common/base/process';
 import { fixtureAppConfig } from '@tests/base/fixtures/appConfig';
 import { fixtureApplicationSettings } from '@tests/base/state/fixtures/applicationSettings';
 import { fixtureModalScreens, fixtureModalScreensData } from '@tests/base/state/fixtures/modalScreens';
-import { PluginInfo } from '@common/base/plugin';
+import { PluginInfo, PluginUpdateInfo } from '@common/base/plugin';
+import { PluginCatalogueEntry } from '@common/base/pluginCatalogue';
+import { PluginCatalogueSearchResult } from '@/application/useCases/plugins/pluginCatalogue';
 
 async function setup(
   appState: AppState,
   opts?: {
     processInfo?: ProcessInfo
     appVersion?: string
+    search?: (q: string, from?: number) => Promise<PluginCatalogueSearchResult>
   }
 ) {
   const [appStore, appStoreForUi] = await fixtureAppStore(appState);
@@ -51,6 +54,9 @@ async function setup(
   const installPluginFromNpmUseCase = jest.fn(async (_n: string, _v: string) => ({ ok: true, message: 'Installed x 1.0.0. Enable it to use it.' }));
   const updateNpmPluginUseCase = jest.fn(async (_t: string, _v?: string) => ({ ok: false, message: 'integrity check failed' }));
   const uninstallNpmPluginUseCase = jest.fn(async (_t: string) => ({ ok: true, message: 'Uninstalled x.' }));
+  const searchPluginCatalogueUseCase = jest.fn(opts?.search
+    ?? (async (_q: string, _from?: number): Promise<PluginCatalogueSearchResult> => ({ ok: true, page: { entries: [], total: 0, from: 0 } })));
+  const openPluginCatalogueLinkUseCase = jest.fn((_e: Pick<PluginCatalogueEntry, 'name' | 'repositoryUrl'>, _url: string) => true);
   const getAboutInfoUseCase = jest.fn(() => ({
     productInfo: {
       version: opts?.appVersion ?? '3.0.0-alpha.1', builtAt: '', commitHash: '',
@@ -77,6 +83,8 @@ async function setup(
     installPluginFromNpmUseCase,
     updateNpmPluginUseCase,
     uninstallNpmPluginUseCase,
+    searchPluginCatalogueUseCase,
+    openPluginCatalogueLinkUseCase,
   })
 
   const ApplicationSettings = createApplicationSettingsComponent({
@@ -102,6 +110,8 @@ async function setup(
     installPluginFromNpmUseCase,
     updateNpmPluginUseCase,
     uninstallNpmPluginUseCase,
+    searchPluginCatalogueUseCase,
+    openPluginCatalogueLinkUseCase,
   }
 }
 
@@ -280,7 +290,7 @@ describe('<ApplicationSettings />', () => {
     })
 
     it('shows an explicit channel choice', async () => {
-      await setup(stateWithSettings({ checkAutomatically: false, includePrereleases: false, dismissedVersion: '' }), { appVersion: '3.0.0-alpha.1' });
+      await setup(stateWithSettings({ checkAutomatically: false, includePrereleases: false, dismissedVersion: '', checkPlugins: true }), { appVersion: '3.0.0-alpha.1' });
       expect(screen.getByRole('checkbox', { name: /Check for updates automatically/ })).not.toBeChecked();
       expect(screen.getByRole('combobox', { name: /^Update channel$/ })).toHaveValue('stable');
     })
@@ -289,16 +299,26 @@ describe('<ApplicationSettings />', () => {
       const { updateApplicationSettingsUseCase } = await setup(stateWithSettings());
       fireEvent.click(screen.getByRole('checkbox', { name: /Check for updates automatically/ }));
       expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({
-        updates: { checkAutomatically: false, includePrereleases: null, dismissedVersion: '' }
+        updates: { checkAutomatically: false, includePrereleases: null, dismissedVersion: '', checkPlugins: true }
       }));
       fireEvent.change(screen.getByRole('combobox', { name: /^Update channel$/ }), { target: { value: 'stable' } });
       expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({
-        updates: { checkAutomatically: true, includePrereleases: false, dismissedVersion: '' }
+        updates: { checkAutomatically: true, includePrereleases: false, dismissedVersion: '', checkPlugins: true }
+      }));
+    })
+
+    it('stores the "Check plugins for updates" setting (default on)', async () => {
+      const { updateApplicationSettingsUseCase } = await setup(stateWithSettings());
+      const cb = screen.getByRole('checkbox', { name: /Check plugins for updates/ });
+      expect(cb).toBeChecked();
+      fireEvent.click(cb);
+      expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({
+        updates: { checkAutomatically: true, includePrereleases: null, dismissedVersion: '', checkPlugins: false }
       }));
     })
 
     it('Check now runs a check with the channel being edited', async () => {
-      const { checkForUpdatesNowUseCase } = await setup(stateWithSettings({ checkAutomatically: true, includePrereleases: true, dismissedVersion: '' }));
+      const { checkForUpdatesNowUseCase } = await setup(stateWithSettings({ checkAutomatically: true, includePrereleases: true, dismissedVersion: '', checkPlugins: true }));
       fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
       expect(checkForUpdatesNowUseCase).toHaveBeenCalledWith(true);
     })
@@ -320,7 +340,7 @@ describe('<ApplicationSettings />', () => {
     })
 
     it('OK hands the update settings to main', async () => {
-      const updates = { checkAutomatically: false, includePrereleases: true, dismissedVersion: '' };
+      const updates = { checkAutomatically: false, includePrereleases: true, dismissedVersion: '', checkPlugins: true };
       const { applyUpdatesConfigUseCase } = await setup(stateWithSettings(updates));
       fireEvent.click(screen.getByRole('button', { name: /ok/i }));
       expect(applyUpdatesConfigUseCase).toHaveBeenCalledWith(updates);
@@ -333,11 +353,11 @@ describe('<ApplicationSettings />', () => {
     };
     const broken: PluginInfo = { dir: 'broken', path: '/data/plugins/broken', status: 'invalid', error: 'package.json is not valid JSON' };
 
-    function stateWith(list: PluginInfo[]) {
+    function stateWith(list: PluginInfo[], updates: PluginUpdateInfo[] = []) {
       return fixtureAppState({
         ui: {
           appConfig: fixtureAppConfig(),
-          plugins: { list, loaded: true },
+          plugins: { list, loaded: true, updates },
           modalScreens: fixtureModalScreens({
             data: fixtureModalScreensData({
               applicationSettings: fixtureApplicationSettings({ appConfig: fixtureAppConfig() })
@@ -426,6 +446,99 @@ describe('<ApplicationSettings />', () => {
       await setup(stateWith([{ ...counter, status: 'changed', npm: { name: 'freeter-plugin-counter', version: '1.3.0', publisher: 'mallory', previousPublisher: 'alice', integrity: 'sha512-x' } }]));
       fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
       expect(screen.getByTestId('plugin-publisher-changed')).toHaveTextContent('Publisher changed from alice to mallory — this can mean the package was taken over.');
+    })
+
+    const entry = (name: string, over: Partial<PluginCatalogueEntry> = {}): PluginCatalogueEntry => ({
+      name, version: '1.2.0', description: 'A clock', publisher: 'alice', date: '2026-03-01T10:00:00.000Z',
+      npmUrl: `https://www.npmjs.com/package/${name}`, repositoryUrl: 'https://github.com/acme/clock', ...over,
+    });
+
+    it('should browse plugins: search, show results as text, open validated links, install through the regular flow', async () => {
+      const hostile = entry('freeter-plugin-hostile', {
+        description: '<img src=x onerror="window.pwned=1"><b>bold</b>', publisher: '<script>alert(1)</script>', repositoryUrl: undefined,
+      });
+      const search = jest.fn(async (_q: string, _from?: number): Promise<PluginCatalogueSearchResult> => ({ ok: true, page: { entries: [entry('freeter-plugin-clock'), hostile], total: 2, from: 0 } }));
+      const { installPluginFromNpmUseCase, openPluginCatalogueLinkUseCase, comp } = await setup(stateWith([]), { search });
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Browse plugins…' }));
+      fireEvent.change(screen.getByLabelText('Search npm plugins'), { target: { value: 'clock' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(search).toHaveBeenCalledWith('clock', 0);
+      const items = await screen.findAllByTestId('plugin-catalogue-item');
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent('freeter-plugin-clock 1.2.0');
+      expect(items[0]).toHaveTextContent('A clock');
+      expect(items[0]).toHaveTextContent('Published by alice on 2026-03-01');
+      expect(screen.getByTestId('plugin-catalogue-status')).toHaveTextContent('Showing 2 of 2 plugins.');
+      // untrusted text is text: no element is created from it
+      expect(items[1]).toHaveTextContent('<img src=x onerror="window.pwned=1"><b>bold</b>');
+      expect(items[1]).toHaveTextContent('Published by <script>alert(1)</script>');
+      expect(comp.container.querySelector('img, script, b')).toBeNull();
+      expect(comp.container.querySelector('a[href]')).toBeNull();
+      // links go through the use case, which validates them
+      fireEvent.click(screen.getByRole('button', { name: 'Open the npm page of freeter-plugin-clock' }));
+      expect(openPluginCatalogueLinkUseCase).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'freeter-plugin-clock' }), 'https://www.npmjs.com/package/freeter-plugin-clock');
+      fireEvent.click(screen.getByRole('button', { name: 'Open the repository of freeter-plugin-clock' }));
+      expect(openPluginCatalogueLinkUseCase).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'freeter-plugin-clock' }), 'https://github.com/acme/clock');
+      expect(screen.queryByRole('button', { name: 'Open the repository of freeter-plugin-hostile' })).not.toBeInTheDocument();
+      // Install is the regular install (main verifies, installs disabled)
+      fireEvent.click(screen.getByRole('button', { name: 'Install freeter-plugin-clock' }));
+      expect(installPluginFromNpmUseCase).toHaveBeenCalledWith('freeter-plugin-clock', '1.2.0');
+      expect(await screen.findByText('Installed x 1.0.0. Enable it to use it.')).toBeInTheDocument();
+    })
+
+    it('should page through results, and show search errors', async () => {
+      const search = jest.fn(async (_q: string, from = 0): Promise<PluginCatalogueSearchResult> => from === 0
+        ? { ok: true, page: { entries: [entry('freeter-plugin-a')], total: 30, from: 0 } }
+        : from === 20 ? { ok: true, page: { entries: [entry('freeter-plugin-b')], total: 30, from: 20 } } : { ok: false, message: 'too many searches' });
+      await setup(stateWith([]), { search });
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Browse plugins…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await screen.findByText('freeter-plugin-a');
+      fireEvent.click(screen.getByRole('button', { name: 'More results' }));
+      await screen.findByText('freeter-plugin-b');
+      expect(search).toHaveBeenLastCalledWith('', 20);
+      expect(screen.getAllByTestId('plugin-catalogue-item')).toHaveLength(2);
+      // 40 >= 30: no more pages
+      expect(screen.queryByRole('button', { name: 'More results' })).not.toBeInTheDocument();
+      search.mockResolvedValueOnce({ ok: false, message: 'too many searches' });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(await screen.findByText('too many searches')).toBeInTheDocument();
+    })
+
+    it('should mark results that are already installed', async () => {
+      const npmPlugin: PluginInfo = { ...counter, npm: { name: 'freeter-plugin-counter', version: '1.2.3', publisher: 'alice', integrity: 'sha512-x' } };
+      await setup(stateWith([npmPlugin]), { search: async () => ({ ok: true, page: { entries: [entry('freeter-plugin-counter')], total: 1, from: 0 } }) });
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Browse plugins…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(await screen.findByRole('button', { name: 'Install freeter-plugin-counter' })).toBeDisabled();
+    })
+
+    it('should show "Update available" and a count on the Plugins tab, never installing anything', async () => {
+      const npmPlugin: PluginInfo = { ...counter, npm: { name: 'freeter-plugin-counter', version: '1.2.3', publisher: 'alice', integrity: 'sha512-x', signature: { keyids: ['k'] }, provenance: { status: 'none' } } };
+      const { updateNpmPluginUseCase, installPluginFromNpmUseCase } = await setup(stateWith([npmPlugin], [
+        { dir: 'counter', typeId: counter.manifest!.typeId, name: 'freeter-plugin-counter', current: '1.2.3', latest: '1.3.0' },
+        // stale: for a plugin that is no longer installed
+        { dir: 'gone', typeId: 'com.example.gone', name: 'gone', current: '1.0.0', latest: '2.0.0' },
+      ]));
+      expect(screen.getByTestId('plugins-update-count')).toHaveTextContent('1');
+      expect(screen.getByRole('tab', { name: /Plugins.*1 plugin update available/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: /Plugins/ }));
+      expect(screen.getByTestId('plugin-update-available')).toHaveTextContent('Update available: 1.2.3 → 1.3.0');
+      expect(screen.getByTestId('plugin-npm-signature')).toHaveTextContent('npm registry signature: verified');
+      expect(screen.getByTestId('plugin-provenance')).toHaveTextContent('No provenance');
+      expect(updateNpmPluginUseCase).not.toHaveBeenCalled();
+      expect(installPluginFromNpmUseCase).not.toHaveBeenCalled();
+    })
+
+    it('should not show a notice once the installed version caught up', async () => {
+      const npmPlugin: PluginInfo = { ...counter, npm: { name: 'freeter-plugin-counter', version: '1.3.0', publisher: 'alice', integrity: 'sha512-x' } };
+      await setup(stateWith([npmPlugin], [{ dir: 'counter', typeId: counter.manifest!.typeId, name: 'freeter-plugin-counter', current: '1.2.3', latest: '1.3.0' }]));
+      expect(screen.queryByTestId('plugins-update-count')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+      expect(screen.queryByTestId('plugin-update-available')).not.toBeInTheDocument();
     })
 
     it('should open the plugins folder and reload the plugins', async () => {

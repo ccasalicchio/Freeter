@@ -3,7 +3,8 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { isPluginTypeId, PluginInfo, PluginManifest } from '@common/base/plugin';
+import { isPluginTypeId, PluginInfo, PluginManifest, PluginUpdateInfo } from '@common/base/plugin';
+import { compareSemver, parseSemver } from '@common/base/updateCheck';
 import { AppState } from '@/base/state/app';
 import { entityStateActions } from '@/base/state/actions';
 import { WidgetType } from '@/base/widgetType';
@@ -49,7 +50,26 @@ export function applyPluginsToState(state: AppState, list: PluginInfo[], createT
     ui: {
       ...withTypes.ui,
       palette: { ...withTypes.ui.palette, widgetTypeIds: paletteIds },
-      plugins: { list, loaded: true },
+      plugins: { ...withTypes.ui.plugins, list, loaded: true },
     }
   };
+}
+
+/**
+ * The update notices to show, by plugin directory: an update found by the
+ * last check, for a plugin that is still installed from npm and whose
+ * installed version is still older (so a notice clears itself once the
+ * plugin is updated or uninstalled).
+ */
+export function pendingPluginUpdates(list: PluginInfo[], updates: PluginUpdateInfo[]): Map<string, PluginUpdateInfo> {
+  const out = new Map<string, PluginUpdateInfo>();
+  for (const u of updates) {
+    const p = list.find(i => i.dir === u.dir);
+    const installed = parseSemver(p?.npm?.version);
+    const latest = parseSemver(u.latest);
+    if (p?.npm && p.npm.name === u.name && installed && latest && compareSemver(latest, installed) > 0) {
+      out.set(p.dir, { ...u, current: p.npm.version });
+    }
+  }
+  return out;
 }

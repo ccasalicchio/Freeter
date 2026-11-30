@@ -6,7 +6,7 @@
 import { App } from '@/base/app';
 import { AppConfig, createDefaultAutoBackupConfig, createDefaultMcpConfig, createDefaultShortcutsConfig, createDefaultUpdatesConfig } from '@/base/appConfig';
 import { UpdateCheckState, createUpdateCheckState } from '@/base/updateCheck';
-import { PluginInfo } from '@common/base/plugin';
+import { PluginInfo, PluginUpdateInfo } from '@common/base/plugin';
 import { Entity, EntityId } from '@/base/entity';
 import { EntityCollection } from '@/base/entityCollection';
 import { EntityIdList } from '@/base/entityList';
@@ -213,6 +213,8 @@ export interface PluginsState {
   list: PluginInfo[];
   /** false until the first scan has finished */
   loaded: boolean;
+  /** the last plugin update check pushed by main (notify only; see pluginUpdates) */
+  updates: PluginUpdateInfo[];
 }
 
 export interface UiState {
@@ -312,7 +314,7 @@ export function createUiState(): UiState {
     palette: {
       widgetTypeIds: ['commander', 'file-opener', 'link-opener', 'note', 'timer', 'to-do-list', 'web-query', 'webpage']
     },
-    plugins: { list: [], loaded: false },
+    plugins: { list: [], loaded: false, updates: [] },
     projectSwitcher: {
       currentProjectId: '',
       projectIds: [],

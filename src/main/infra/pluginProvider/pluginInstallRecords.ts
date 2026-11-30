@@ -5,7 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { PluginNpmInfo } from '@common/base/plugin';
+import { PluginNpmInfo, PluginNpmProvenance } from '@common/base/plugin';
 
 /*
  * Where npm-installed plugins came from, by plugin directory name. Kept in
@@ -19,6 +19,32 @@ export interface PluginInstallRecords {
   installs: Record<string, PluginNpmInfo>;
 }
 
+function readSignature(v: unknown): PluginNpmInfo['signature'] | undefined {
+  const keyids = (v as { keyids?: unknown } | null)?.keyids;
+  return Array.isArray(keyids) && keyids.length > 0 && keyids.length <= 8 && keyids.every(k => typeof k === 'string' && k.length <= 200)
+    ? { keyids: keyids as string[] }
+    : undefined;
+}
+
+const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+function readProvenance(v: unknown): PluginNpmProvenance | undefined {
+  const p = v as Record<string, unknown> | null;
+  if (!p || typeof p !== 'object') {
+    return undefined;
+  }
+  if (p.status === 'none' || p.status === 'unavailable' || p.status === 'mismatch') {
+    return { status: p.status };
+  }
+  if (p.status === 'claim' && str(p.builder, 100) && str(p.repository, 300) && typeof p.commit === 'string' && /^[0-9a-f]{40}$/.test(p.commit)) {
+    return {
+      status: 'claim', builder: p.builder as string, repository: p.repository as string, commit: p.commit,
+      ...(str(p.workflow, 200) ? { workflow: p.workflow as string } : {}),
+    };
+  }
+  return undefined;
+}
+
 export async function readInstallRecords(filePath: string): Promise<PluginInstallRecords> {
   try {
     const parsed = JSON.parse(await fs.readFile(filePath, 'utf-8'));
@@ -29,6 +55,8 @@ export async function readInstallRecords(filePath: string): Promise<PluginInstal
           installs[dir] = {
             name: r.name, version: r.version, integrity: r.integrity, publisher: typeof r.publisher === 'string' ? r.publisher : '',
             ...(typeof r.previousPublisher === 'string' ? { previousPublisher: r.previousPublisher } : {}),
+            ...(readSignature(r.signature) ? { signature: readSignature(r.signature)! } : {}),
+            ...(readProvenance(r.provenance) ? { provenance: readProvenance(r.provenance)! } : {}),
           };
         }
       }
