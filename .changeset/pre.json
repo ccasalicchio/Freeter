@@ -6,6 +6,8 @@
   },
   "changesets": [
     "plugin-provenance-catalogue",
-    "sprint-7-gaps"
+    "sprint-7-gaps",
+    "text-box-scroll",
+    "text-box-selection"
   ]
 }

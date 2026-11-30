@@ -1,5 +1,12 @@
 # freeter
 
+## 3.0.0-alpha.3
+
+### Patch Changes
+
+- Text boxes are easier to scroll: notes scroll inside their editor, and notes and text areas have a scrollbar wide enough to grab with the mouse (the app's 3 px scrollbar was too thin).
+- Text boxes (input and text fields) can be selected with the mouse again; they had inherited the app-wide `user-select: none`, so only the keyboard could select their text.
+
 ## 3.0.0-alpha.2
 
 ### Minor Changes
