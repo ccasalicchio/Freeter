@@ -27,9 +27,12 @@ export interface AutoBackup {
   runOnCloseIfEnabled: () => Promise<boolean>;
   /**
    * writes a backup now into the configured backup folder, whether or not
-   * scheduled backups are enabled (used by the MCP freeter_backup_now tool)
+   * scheduled backups are enabled (used by the MCP freeter_backup_now tool).
+   * With `distinctName`, the file gets a timestamped `-mcp` name that never
+   * overwrites an existing file (not the day's backup either) and the daily
+   * schedule is left alone.
    */
-  runNow: () => Promise<RunNowResult>;
+  runNow: (opts?: { distinctName?: boolean }) => Promise<RunNowResult>;
 }
 
 export type RunNowResult =
@@ -58,16 +61,38 @@ export function createAutoBackup(
     }
   }
 
-  /** returns the written file name, or null when there is no state to back up */
-  async function writeBackup(folder: string): Promise<string | null> {
+  /**
+   * returns the written file name, or null when there is no state to back up.
+   * The day's file is overwritten; a `distinct` backup gets its own new file
+   * (and doesn't count as the day's backup for the schedule).
+   */
+  async function writeBackup(folder: string, distinct = false): Promise<string | null> {
     const backup = await buildProfileBackup(appDataStorage, widgetDataStorageManager);
     if (!backup) {
       return null;
     }
     await fs.mkdir(folder, { recursive: true });
-    const name = `freeter-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    await fs.writeFile(join(folder, name), JSON.stringify(backup, null, 2), 'utf-8');
-    await fs.writeFile(join(folder, markerFile), new Date().toISOString(), 'utf-8');
+    const text = JSON.stringify(backup, null, 2);
+    const iso = new Date().toISOString();
+    if (distinct) {
+      // e.g. freeter-backup-2026-12-02-183012-mcp.json; never overwrites
+      const base = `freeter-backup-${iso.slice(0, 10)}-${iso.slice(11, 19).replace(/:/g, '')}-mcp`;
+      for (let n = 1; ; n++) {
+        const name = n === 1 ? `${base}.json` : `${base}-${n}.json`;
+        try {
+          await fs.writeFile(join(folder, name), text, { encoding: 'utf-8', flag: 'wx' });
+          logToFile('info', `backup written: ${name}`);
+          return name;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) {
+            throw err;
+          }
+        }
+      }
+    }
+    const name = `freeter-backup-${iso.slice(0, 10)}.json`;
+    await fs.writeFile(join(folder, name), text, 'utf-8');
+    await fs.writeFile(join(folder, markerFile), iso, 'utf-8');
     logToFile('info', `auto-backup written: ${name}`);
     return name;
   }
@@ -118,13 +143,13 @@ export function createAutoBackup(
       }
       return false;
     },
-    runNow: async () => {
+    runNow: async (opts = {}) => {
       try {
         const cfg = await readConfig();
         if (!cfg?.folder) {
           return { written: false, reason: 'no-folder' };
         }
-        const fileName = await writeBackup(cfg.folder);
+        const fileName = await writeBackup(cfg.folder, opts.distinctName === true);
         return fileName ? { written: true, fileName } : { written: false, reason: 'no-state' };
       } catch (err) {
         logToFile('warn', `on-demand backup failed: ${err instanceof Error ? err.message : String(err)}`);

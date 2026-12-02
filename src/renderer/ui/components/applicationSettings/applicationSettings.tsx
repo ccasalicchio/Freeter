@@ -476,7 +476,7 @@ export function createApplicationSettingsComponent({
           <SettingBlock
             titleForId='mcp-allow-actions'
             title='Allow AI to Trigger Actions'
-            moreInfo='Let MCP clients make things happen outside Freeter: fire a Webhook Button, open a Link Opener in your default browser, show a desktop notification, or run a backup now. Off by default. Every action uses only what the widget already has saved; the AI cannot supply URLs or commands. Commander widgets are never run.'
+            moreInfo='Let MCP clients make things happen outside Freeter: fire a Webhook Button, open a Link Opener in your default browser, or show a desktop notification. Off by default. (Taking a backup is always allowed: it only adds a new file to your backup folder.) Every action uses only what the widget already has saved; the AI cannot supply URLs or commands. Commander widgets are never run.'
           >
             <div>
               <label>

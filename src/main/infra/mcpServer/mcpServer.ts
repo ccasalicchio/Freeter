@@ -79,7 +79,8 @@ type Deps = {
   /** shows an OS desktop notification */
   showNotification: (title: string, body: string) => void;
   /** writes a profile backup into the configured auto-backup folder now */
-  backupNow: () => Promise<RunNowResult>;
+  /** see AutoBackup.runNow; MCP always asks for a distinct file name */
+  backupNow: (opts?: { distinctName?: boolean }) => Promise<RunNowResult>;
   /**
    * runs command lines in the OS terminal, detached (the commander widget's
    * terminal API: main-process execCmdLinesInTerminal use case)
@@ -98,6 +99,9 @@ function textResult(data: unknown) {
 }
 
 const phosphorNames: ReadonlySet<string> = new Set(phosphorNamesList);
+
+/** freeter_backup_now writes at most one backup per minute */
+const mcpBackupMinIntervalMs = 60_000;
 
 /** a widget's grid position and size, in grid cells */
 const gridRectSchema = z.object({
@@ -148,6 +152,8 @@ export function createFreeterMcpServer({
   httpRequest, openExternalUrl, showNotification, backupNow, execCmdLines, undoMaxBytes = defaultUndoMaxBytes
 }: Deps) {
   let httpServer: http.Server | null = null;
+  /** when freeter_backup_now last wrote a backup (rate limit) */
+  let lastMcpBackupAt = 0;
 
   /**
    * Encrypts the secret keys (tokens, passwords) of a widget type's settings
@@ -1487,14 +1493,19 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_backup_now', {
-      description: 'Writes a profile backup now into the backup folder configured in Freeter Settings (the same file the daily auto-backup writes; secrets and the MCP token are left out). Requires the user to enable "Allow AI to trigger actions" in Settings > AI.',
+      description: 'Writes a profile backup now into the backup folder configured in Freeter Settings, as a new timestamped file (freeter-backup-<date>-<time>-mcp.json) that never replaces an existing backup; secrets and the MCP token are left out. Take one before a big change. Works even when "Allow AI to trigger actions" is off, since it only adds a file to the user\'s own backup folder; at most one per minute.',
       inputSchema: {}
     }, async () => {
       const tool = 'freeter_backup_now';
-      if (!await readStateForAction(tool)) {
-        return errorResult(actionsOffMessage);
+      const waitSecs = Math.ceil((lastMcpBackupAt + mcpBackupMinIntervalMs - Date.now()) / 1000);
+      if (waitSecs > 0) {
+        logAction(tool, undefined, 'refused (rate limit)');
+        return errorResult(`A backup was written less than a minute ago. Try again in ${waitSecs} s.`);
       }
-      const res = await backupNow();
+      const res = await backupNow({ distinctName: true });
+      if (res.written) {
+        lastMcpBackupAt = Date.now();
+      }
       if (!res.written) {
         logAction(tool, undefined, `failed (${res.reason})`);
         return errorResult(res.reason === 'no-folder'
