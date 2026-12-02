@@ -122,17 +122,20 @@ describe('getWidgetApiUseCase()', () => {
       updateActionBar: expect.any(Function),
       setContextMenuFactory: expect.any(Function),
       exposeApi: expect.any(Function),
+      openSettings: expect.any(Function),
     }],
     [['clipboard'], {
       updateActionBar: expect.any(Function),
       setContextMenuFactory: expect.any(Function),
       exposeApi: expect.any(Function),
+      openSettings: expect.any(Function),
       clipboard: expect.any(Object)
     }],
     [['dataStorage', 'shell'], {
       updateActionBar: expect.any(Function),
       setContextMenuFactory: expect.any(Function),
       exposeApi: expect.any(Function),
+      openSettings: expect.any(Function),
       dataStorage: expect.any(Object),
       shell: expect.any(Object)
     }],
@@ -155,7 +158,16 @@ describe('getWidgetApiUseCase()', () => {
     const setContextMenuFactoryHandler = jest.fn();
     const exposeApiHandler = jest.fn();
 
-    const widgetApi = getWidgetApiUseCase(widgetId, false, updateWidgetActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler, []);
+    const openSettingsHandler = jest.fn();
+    const widgetApi = getWidgetApiUseCase(
+      widgetId,
+      false,
+      updateWidgetActionBarHandler,
+      setContextMenuFactoryHandler,
+      exposeApiHandler,
+      [],
+      openSettingsHandler
+    );
 
     widgetApi.setContextMenuFactory(testVal as unknown as WidgetContextMenuFactory);
     expect(setContextMenuFactoryHandler).toHaveBeenCalledTimes(1);
@@ -168,6 +180,9 @@ describe('getWidgetApiUseCase()', () => {
     widgetApi.exposeApi(testVal as unknown as object);
     expect(exposeApiHandler).toHaveBeenCalledTimes(1);
     expect(exposeApiHandler).toHaveBeenCalledWith(testVal);
+
+    widgetApi.openSettings();
+    expect(openSettingsHandler).toHaveBeenCalledTimes(1);
   })
 
   it('should correctly setup common properties, when forPreview is true', () => {
@@ -179,7 +194,16 @@ describe('getWidgetApiUseCase()', () => {
     const setContextMenuFactoryHandler = jest.fn();
     const exposeApiHandler = jest.fn();
 
-    const widgetApi = getWidgetApiUseCase(widgetId, true, updateWidgetActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler, []);
+    const openSettingsHandler = jest.fn();
+    const widgetApi = getWidgetApiUseCase(
+      widgetId,
+      true,
+      updateWidgetActionBarHandler,
+      setContextMenuFactoryHandler,
+      exposeApiHandler,
+      [],
+      openSettingsHandler
+    );
 
     widgetApi.setContextMenuFactory(testVal as unknown as WidgetContextMenuFactory);
     expect(setContextMenuFactoryHandler).not.toHaveBeenCalled();
@@ -189,6 +213,9 @@ describe('getWidgetApiUseCase()', () => {
 
     widgetApi.exposeApi(testVal as unknown as object);
     expect(exposeApiHandler).not.toHaveBeenCalled();
+
+    widgetApi.openSettings();
+    expect(openSettingsHandler).not.toHaveBeenCalled();
   })
 
   it('should correctly setup clipboard module', () => {

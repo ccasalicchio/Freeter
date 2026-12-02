@@ -46,6 +46,7 @@ async function setup({
   const deleteWidgetUseCase = jest.fn();
   const showWidgetContextMenuUseCase = jest.fn();
   const copyWidgetUseCase = jest.fn();
+  const pinWidgetToShelfUseCase = jest.fn();
   const showContextMenuUseCase = jest.fn();
   const setExposedApiUseCase = jest.fn();
   const getWidgetApiUseCase = mocks?.getWidgetApiUseCase || (
@@ -72,6 +73,7 @@ async function setup({
     showWidgetContextMenuUseCase,
     getWidgetApiUseCase,
     copyWidgetUseCase,
+    pinWidgetToShelfUseCase,
     showContextMenuUseCase,
     setExposedApiUseCase,
   })
@@ -89,6 +91,8 @@ async function setup({
     deleteWidgetUseCase,
     showWidgetContextMenuUseCase,
     getWidgetApiUseCase,
+    showContextMenuUseCase,
+    pinWidgetToShelfUseCase,
   }
 }
 
@@ -649,6 +653,53 @@ describe('<Widget />', () => {
     }))
   })
 
+  it.each([
+    ['workflow', fixtureWidgetEnvAreaWorkflow(), true],
+    ['shelf', fixtureWidgetEnvAreaShelf(), false],
+  ])('should offer "Pin to Shelf" in More Actions of a widget in the %s, only for a workflow widget', async (_area, env, offered) => {
+    const {showContextMenuUseCase, pinWidgetToShelfUseCase} = await setup({
+      appState: fixtureAppState({
+        entities: { widgetTypes: { ...fixtureWidgetTypeAInColl({ id: widgetTypeId1 }) } },
+        ui: { editMode: true }
+      }),
+      widget: fixtureWidgetA({ id: widgetId, type: widgetTypeId1 }),
+      env
+    });
+
+    fireEvent.click(screen.getByRole('button', {name: /more actions/i}));
+
+    expect(showContextMenuUseCase).toHaveBeenCalledTimes(1);
+    const items = showContextMenuUseCase.mock.calls[0][0] as { label?: string; doAction?: () => Promise<void> }[];
+    const pinItem = items.find(item => item.label === 'Pin to Shelf');
+    expect(!!pinItem).toBe(offered);
+    if (pinItem) {
+      await pinItem.doAction?.();
+      expect(pinWidgetToShelfUseCase).toHaveBeenCalledWith(widgetId);
+    }
+  })
+
+  it('should give the widget an openSettings() that opens its settings in its env', async () => {
+    const env = fixtureWidgetEnvAreaWorkflow();
+    let openSettings: (() => void) | undefined;
+    const {openWidgetSettingsUseCase} = await setup({
+      appState: fixtureAppState({
+        entities: { widgetTypes: { ...fixtureWidgetTypeAInColl({ id: widgetTypeId1 }) } },
+      }),
+      widget: fixtureWidgetA({ id: widgetId, type: widgetTypeId1 }),
+      env,
+      mocks: {
+        getWidgetApiUseCase: jest.fn((...args: unknown[]) => {
+          openSettings = args[6] as () => void;
+          return {} as WidgetApi;
+        })
+      }
+    });
+
+    openSettings?.();
+
+    expect(openWidgetSettingsUseCase).toHaveBeenCalledWith(widgetId, env);
+  })
+
   it('should call the delete widget usecase with right params, when clicking the Delete Widget button', async () => {
     const env = fixtureWidgetEnvAreaShelf();
     const {deleteWidgetUseCase} = await setup({
@@ -853,7 +904,15 @@ describe('<Widget />', () => {
     });
 
     expect(getWidgetApiUseCase).toHaveBeenCalledTimes(1);
-    expect(getWidgetApiUseCase).toHaveBeenCalledWith(widgetId, false, expect.any(Function), expect.any(Function), expect.any(Function), testRequiresApi);
+    expect(getWidgetApiUseCase).toHaveBeenCalledWith(
+      widgetId,
+      false,
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Function),
+      testRequiresApi,
+      expect.any(Function)
+    );
     expect(screen.queryByText(getWidgetApiUseCaseRes)).toBeInTheDocument();
   })
 

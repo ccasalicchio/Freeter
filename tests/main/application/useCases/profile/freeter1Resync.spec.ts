@@ -19,10 +19,13 @@ interface Rect { x: number; y: number; w: number; h: number }
 type Wf = { id: string; layout: { id: string; widgetId: string; rect: Rect }[]; settings: { name: string;[key: string]: unknown } };
 type P = { id: string; settings: Record<string, unknown>; workflowIds: string[]; currentWorkflowId: string };
 interface Entities { projects: Record<string, P>; workflows: Record<string, Wf>; widgets: Record<string, W> }
-interface Ui { projectSwitcher: { projectIds: string[]; currentProjectId: string } }
+interface Ui { projectSwitcher: { projectIds: string[]; currentProjectId: string }; shelf?: { widgetList: { id: string; widgetId: string }[] } }
 interface State { ver: number; obj: { entities: Entities; ui: Ui } }
 
 const parse = (json: string) => JSON.parse(json) as State;
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
 const wfByName = (s: State, name: string) => Object.values(s.obj.entities.workflows).find(w => w.settings.name === name);
 const projByName = (s: State, name: string) => Object.values(s.obj.entities.projects).find(p => p.settings.name === name);
 const widgetsOf = (s: State, wf?: Wf) => (wf?.layout ?? []).map(l => s.obj.entities.widgets[l.widgetId]);
@@ -261,6 +264,44 @@ describe('resyncFreeter1Data', () => {
         expect(out.obj.entities.widgets[l.widgetId]).toBeDefined();
       }
     }
+  })
+
+  it('adds the Freeter 1 toolbar to the Shelf once, keeping the Shelf menus the user edited', () => {
+    // a profile imported before the toolbar existed: no Shelf
+    const { state } = v3Profile();
+    const noShelf = clone(state);
+    for (const item of noShelf.obj.ui.shelf?.widgetList ?? []) {
+      delete noShelf.obj.entities.widgets[item.widgetId];
+    }
+    delete noShelf.obj.ui.shelf;
+
+    const res = resyncFreeter1Data(v1Data(), JSON.stringify(noShelf), makeIdGen('NEW'));
+    const out = parse(res.appJson);
+    const shelfNames = () => out.obj.ui.shelf!.widgetList.map(i => out.obj.entities.widgets[i.widgetId].coreSettings.name);
+    expect(shelfNames()).toEqual(['Tools', 'Links', 'Searches']);
+    expect(res.stats.shelfAdded).toBe(3);
+
+    // edit a menu, re-sync again: nothing added, the edit stays
+    const links = out.obj.ui.shelf!.widgetList.map(i => out.obj.entities.widgets[i.widgetId]).find(w => w.coreSettings.name === 'Links')!;
+    links.settings.entries = [];
+    const res2 = resyncFreeter1Data(v1Data(), JSON.stringify(out), makeIdGen('NEW2'));
+    const out2 = parse(res2.appJson);
+    expect(res2.stats.shelfAdded).toBe(0);
+    expect(out2.obj.ui.shelf!.widgetList).toHaveLength(3);
+    expect(out2.obj.entities.widgets[links.id].settings.entries).toEqual([]);
+  })
+
+  it('fills a Library tool path left empty in v3 from v1, but keeps one set in v3', () => {
+    const withPath = (file: string): Freeter1Data => ({ ...v1Data(), app: { ...v1Data().app, tools: [{ name: 'Tool1', file }] } });
+    const s = parse(convertFreeter1Data(v1Data(), undefined, makeIdGen('A')).appJson);
+    const launcher = Object.values(s.obj.entities.widgets).find(w => w.type === 'app-launcher')!;
+    expect(launcher.settings.appPath).toBe('');
+
+    const filled = parse(resyncFreeter1Data(withPath('C:\\t1.exe'), JSON.stringify(s), makeIdGen('B')).appJson);
+    expect(filled.obj.entities.widgets[launcher.id].settings.appPath).toBe('C:\\t1.exe');
+
+    const kept = parse(resyncFreeter1Data(withPath('C:\\other.exe'), JSON.stringify(filled), makeIdGen('C')).appJson);
+    expect(kept.obj.entities.widgets[launcher.id].settings.appPath).toBe('C:\\t1.exe');
   })
 
   it('does not blank v3 file paths or app paths the converter cannot know', () => {

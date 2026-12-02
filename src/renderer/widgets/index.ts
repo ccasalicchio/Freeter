@@ -18,6 +18,7 @@ import lokiLogs from './loki-logs';
 import prometheusStat from './prometheus-stat';
 import note from './note';
 import timer from './timer';
+import quickMenu from './quick-menu';
 import toDoList from './to-do-list';
 import uptimeStatus from './uptime-status';
 import webpage from './webpage';
@@ -54,6 +55,7 @@ const builtinWidgetTypes = [
   prometheusStat,
   note,
   timer,
+  quickMenu,
   toDoList,
   uptimeStatus,
   webpage,

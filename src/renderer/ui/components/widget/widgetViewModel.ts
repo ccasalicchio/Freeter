@@ -9,7 +9,7 @@ import { Widget, WidgetContextMenuFactory, WidgetEnv, getWidgetDisplayName } fro
 import { ActionBarItem, ActionBarItems } from '@/base/actionBar';
 import { UseAppState } from '@/ui/hooks/appState';
 import { useWidgetTypeComp } from '@/ui/hooks/useWidgetTypeComp';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ReactContextMenuEvent } from '@/ui/types/events';
 import { GetWidgetApiUseCase } from '@/application/useCases/widget/getWidgetApi';
 import { delete14Svg, more14Svg, settings14Svg } from '@/ui/assets/images/appIcons';
@@ -17,6 +17,7 @@ import { OpenWidgetSettingsUseCase } from '@/application/useCases/widgetSettings
 import { DeleteWidgetUseCase } from '@/application/useCases/widget/deleteWidget';
 import { EntityId } from '@/base/entity';
 import { CopyWidgetUseCase } from '@/application/useCases/widget/copyWidget';
+import { PinWidgetToShelfUseCase } from '@/application/useCases/shelf/pinWidgetToShelf';
 import { ShowContextMenuUseCase } from '@/application/useCases/contextMenu/showContextMenu';
 import { createSharedState } from '@/base/state/shared';
 import { SetExposedApiUseCase } from '@/application/useCases/widget/setExposedApi';
@@ -29,6 +30,7 @@ type Deps = {
   openWidgetSettingsUseCase: OpenWidgetSettingsUseCase;
   deleteWidgetUseCase: DeleteWidgetUseCase;
   copyWidgetUseCase: CopyWidgetUseCase;
+  pinWidgetToShelfUseCase: PinWidgetToShelfUseCase;
   setExposedApiUseCase: SetExposedApiUseCase;
 }
 
@@ -58,10 +60,22 @@ export function createWidgetViewModelHook({
   openWidgetSettingsUseCase,
   deleteWidgetUseCase,
   copyWidgetUseCase,
+  pinWidgetToShelfUseCase,
   setExposedApiUseCase,
 }: Deps) {
+  /** a workflow widget can be pinned to the Shelf (a Shelf widget already is on it) */
+  const pinToShelfItems = (id: EntityId, env: WidgetEnv) => env.area === 'workflow'
+    ? [{
+      enabled: true,
+      label: 'Pin to Shelf',
+      doAction: async () => {
+        pinWidgetToShelfUseCase(id)
+      }
+    }]
+    : [];
   function showMoreActions(
     id: EntityId,
+    env: WidgetEnv,
   ) {
     showContextMenuUseCase([
       {
@@ -70,7 +84,8 @@ export function createWidgetViewModelHook({
         doAction: async () => {
           copyWidgetUseCase(id)
         }
-      }
+      },
+      ...pinToShelfItems(id, env)
     ])
   }
   const createActionBarItemsEditMode: (id: EntityId, env: WidgetEnv) => ActionBarItems = (id, env) => [{
@@ -95,7 +110,7 @@ export function createWidgetViewModelHook({
     id: 'MORE-ACTIONS',
     title: 'More Actions...',
     doAction: async () => {
-      showMoreActions(id);
+      showMoreActions(id, env);
     }
   }]
 
@@ -127,7 +142,9 @@ export function createWidgetViewModelHook({
     doAction: async () => {
       copyWidgetUseCase(id)
     }
-  }, {
+  },
+  ...pinToShelfItems(id, env),
+  {
     type: 'separator'
   }, {
     enabled: true,
@@ -156,13 +173,17 @@ export function createWidgetViewModelHook({
     const dataRev = useAppState.useWithStrictEq(state => state.ui.widgetDataRevs?.[widget.id] ?? 0);
     const sharedState = useAppState(state => createSharedState(state, widgetType?.requiresState || []));
     const WidgetComp = useWidgetTypeComp(widgetType, 'widgetComp');
+    const envRef = useRef(env);
+    envRef.current = env;
     const widgetApi = useMemo(() => getWidgetApiUseCase(
       widget.id,
       !!env.isPreview,
       (items) => setActionBarItemsViewMode([...items, ...createActionBarCommonItemsViewMode(widgetType?.maximizable || false, maximizeAction)]),
       (factory: WidgetContextMenuFactory | undefined) => setContextMenuFactoryViewMode(() => factory),
       (api) => setExposedApiUseCase(widget.id, api),
-      widgetType?.requiresApi || []
+      widgetType?.requiresApi || [],
+      // the env of the latest render (a ref: the API object stays the same across renders)
+      () => openWidgetSettingsUseCase(widget.id, envRef.current)
     ), [env.isPreview, maximizeAction, widget.id, widgetType?.maximizable, widgetType?.requiresApi])
 
     const widgetName = getWidgetDisplayName(widget, widgetType);

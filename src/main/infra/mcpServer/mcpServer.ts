@@ -921,6 +921,10 @@ export function createFreeterMcpServer({
       if (widgetType === 'password-vault') {
         return errorResult('Password vault widgets are not editable over MCP.');
       }
+      if (widgetType === 'quick-menu' && settings) {
+        // its entries run on a click (command-lines, URLs, paths): only the user sets them
+        return errorResult('Quick Menu entries are not editable over MCP (only renaming is). Ask the user to edit them in the widget\'s settings.');
+      }
       if (widgetType === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
         return errorResult(allowAiRunRefusedMessage);
       }

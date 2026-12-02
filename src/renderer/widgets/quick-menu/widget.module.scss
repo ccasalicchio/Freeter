@@ -1,0 +1,73 @@
+/*
+ * Copyright: (c) 2024, Alex Kaul
+ * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+ */
+
+.quick-menu {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.entries {
+  flex: 1;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.entry, .manage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  color: var(--freeter-componentColor);
+  text-align: left;
+  cursor: pointer;
+  &:hover:not(:disabled), &:focus-visible {
+    background-color: var(--freeter-buttonHoverBackground);
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.entry-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.entry-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search {
+  padding: 2px 12px 6px 34px;
+  input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.manage {
+  flex: none;
+  justify-content: center;
+  border-top: 1px solid var(--freeter-shelfWidgetBoxWidgetBorder, rgba(127, 127, 127, 0.3));
+}
+
+.empty {
+  flex: 1;
+  padding: 10px 12px;
+  color: var(--freeter-mutedText);
+}

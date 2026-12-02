@@ -91,6 +91,7 @@ export function setupWidgetSut<T>(reactComp: ReactComponent<WidgetReactComponent
     updateActionBar: mockWidgetApi.updateActionBar || jest.fn(),
     setContextMenuFactory: mockWidgetApi.setContextMenuFactory || jest.fn(),
     exposeApi: mockWidgetApi.exposeApi || jest.fn(),
+    openSettings: mockWidgetApi.openSettings || jest.fn(),
     clipboard: {
       writeBookmark: jest.fn(),
       writeText: jest.fn(),

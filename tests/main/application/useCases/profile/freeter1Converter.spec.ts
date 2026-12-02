@@ -186,6 +186,61 @@ describe('convertFreeter1Data', () => {
     expect(timer?.settings.mins).toBe(25);
   })
 
+  describe('Freeter 1 toolbar on the Shelf', () => {
+    const toolbarPools: Freeter1Data = {
+      ...fixture,
+      app: {
+        timers: [{ name: 'Focus', mins: 25 }, { name: 'Break', mins: 5 }],
+        tools: [{ name: 'Explorer', file: 'C:\\Tools\\xplorer2.exe' }],
+        commands: [{ name: 'Start IIS', cmdLines: ['iisreset /start', 7 as unknown as string] }],
+        links: [{ name: 'Mail', urls: ['https://mail.example'] }],
+        searches: [
+          { name: 'Google', engine: 'google', qryTemplate: 'site:ex.com %QUERY%' },
+          { name: 'Custom', engine: 'custom', urlTemplate: 'https://s.example/?q=%QUERY%' }
+        ],
+      }
+    };
+    type Ws = Record<string, { type: string; coreSettings: { name: string }; settings: Record<string, unknown> }>;
+    const shelfOf = (json: string) => {
+      const obj = JSON.parse(json).obj;
+      const widgets = obj.entities.widgets as Ws;
+      return (obj.ui.shelf?.widgetList ?? []).map((i: { widgetId: string }) => widgets[i.widgetId]);
+    };
+
+    it('pins the first timer and one Quick Menu per pool in the v1 toolbar order', () => {
+      const res = convertFreeter1Data(toolbarPools, undefined, makeIdGen());
+      const shelf = shelfOf(res.appJson);
+
+      expect(shelf.map((w: Ws[string]) => `${w.type}:${w.coreSettings.name}`)).toEqual([
+        'timer:Focus', 'quick-menu:Tools', 'quick-menu:Commands', 'quick-menu:Links', 'quick-menu:Searches'
+      ]);
+      const [, tools, commands, links, searches] = shelf;
+      expect(tools.settings.entries).toEqual([expect.objectContaining({ kind: 'open', name: 'Explorer', path: 'C:\\Tools\\xplorer2.exe' })]);
+      expect(commands.settings.entries).toEqual([expect.objectContaining({ kind: 'command', name: 'Start IIS', cmds: ['iisreset /start'] })]);
+      expect(links.settings.entries).toEqual([expect.objectContaining({ kind: 'link', name: 'Mail', urls: ['https://mail.example'] })]);
+      expect(searches.settings.entries).toEqual([
+        expect.objectContaining({ kind: 'search', url: 'https://www.google.com/search?q=QUERY', query: 'site:ex.com QUERY' }),
+        expect.objectContaining({ kind: 'search', url: 'https://s.example/?q=QUERY' }),
+      ]);
+      expect(res.stats.widgets).toBe(Object.keys(JSON.parse(res.appJson).obj.entities.widgets).length);
+    })
+
+    it('gives the Library Tools app launchers the v1 tool path', () => {
+      const res = convertFreeter1Data(toolbarPools, undefined, makeIdGen());
+      const widgets = Object.values(JSON.parse(res.appJson).obj.entities.widgets as Ws);
+
+      expect(widgets.find(w => w.type === 'app-launcher')?.settings.appPath).toBe('C:\\Tools\\xplorer2.exe');
+    })
+
+    it('adds no Shelf widgets without pools, and keeps the Shelf widgets already there', () => {
+      expect(JSON.parse(convertFreeter1Data(fixture, undefined, makeIdGen()).appJson).obj.ui.shelf).toBeUndefined();
+
+      const first = convertFreeter1Data(toolbarPools, undefined, makeIdGen());
+      const again = convertFreeter1Data(toolbarPools, first.appJson, makeIdGen());
+      expect(shelfOf(again.appJson)).toHaveLength(5);
+    })
+  })
+
   it('converts unknown widget types to explanatory notes', () => {
     const res = convertFreeter1Data(fixture, undefined, makeIdGen());
     const state = JSON.parse(res.appJson);

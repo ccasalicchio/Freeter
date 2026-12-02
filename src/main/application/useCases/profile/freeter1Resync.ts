@@ -26,6 +26,9 @@
  *     none (the user deleted it)
  *   - safety stop: when most widgets of a tab fail to match, the tab is left
  *     untouched and a warning is reported instead of guessing
+ *   - Shelf (Freeter 1's toolbar: a timer and one Quick Menu per pool): a toolbar
+ *     widget is added when the Shelf has no widget of the same type and name;
+ *     one that is there is kept as it is (the user may have edited it)
  */
 
 import { convertFreeter1Data, Freeter1Data, WidgetDataEntry } from '@/application/useCases/profile/freeter1Converter';
@@ -87,6 +90,7 @@ interface StateObj {
   };
   ui: {
     projectSwitcher?: { projectIds?: string[]; currentProjectId?: string;[key: string]: unknown };
+    shelf?: { widgetList?: { id: string; widgetId: string }[];[key: string]: unknown };
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -109,6 +113,8 @@ export interface Freeter1ResyncStats {
   /** v3-only widgets kept in matched tabs */
   widgetsKeptV3: number;
   dataWritten: number;
+  /** Freeter 1 toolbar widgets added to the Shelf */
+  shelfAdded: number;
 }
 
 export interface Freeter1ResyncResult {
@@ -184,7 +190,11 @@ function mergeWidget(oldW: WidgetEntity, newW: WidgetEntity): WidgetEntity {
   merged.coreSettings = { ...(oldW.coreSettings ?? {}), ...(newW.coreSettings ?? {}) };
   if (!v3OnlySettingsTypes.has(oldW.type)) {
     const keep = v3KeptSettings[oldW.type] ?? [];
-    const incoming = Object.fromEntries(Object.entries(newW.settings ?? {}).filter(([k]) => !keep.includes(k)));
+    // a kept setting the v3 side left empty takes the v1 value (e.g. a Library
+    // tool imported before its path was converted)
+    const isEmpty = (v: unknown) => v === undefined || v === '';
+    const incoming = Object.fromEntries(Object.entries(newW.settings ?? {})
+      .filter(([k]) => !keep.includes(k) || isEmpty(oldW.settings?.[k])));
     merged.settings = { ...(oldW.settings ?? {}), ...incoming };
   }
   return merged;
@@ -214,7 +224,7 @@ export function resyncFreeter1Data(
   const warnings: string[] = [];
   const stats: Freeter1ResyncStats = {
     projectsMatched: 0, projectsAdded: 0, tabsMatched: 0, tabsAdded: 0, tabsSkipped: 0, tabsHeldBack: 0,
-    widgetsMatched: 0, widgetsAdded: 0, widgetsKeptUnmatched: 0, widgetsKeptV3: 0, dataWritten: 0
+    widgetsMatched: 0, widgetsAdded: 0, widgetsKeptUnmatched: 0, widgetsKeptV3: 0, dataWritten: 0, shelfAdded: 0
   };
 
   const writeData = (widgetId: string, d: Record<string, string> | undefined) => {
@@ -362,6 +372,24 @@ export function resyncFreeter1Data(
   }
 
   O.ui.projectSwitcher = { ...switcher, projectIds };
+
+  const shelfKey = (w: WidgetEntity | undefined) => w ? `${w.type}\n${widgetNameOf(w)}` : '';
+  const oShelf = O.ui.shelf ?? {};
+  const shelfList = Array.isArray(oShelf.widgetList) ? [...oShelf.widgetList] : [];
+  const onShelf = new Set(shelfList.map(item => shelfKey(E.widgets[item.widgetId])));
+  for (const item of C.ui.shelf?.widgetList ?? []) {
+    const cw = C.entities.widgets[item.widgetId];
+    if (!cw || onShelf.has(shelfKey(cw))) {
+      continue;
+    }
+    E.widgets[cw.id] = clone(cw);
+    shelfList.push({ id: item.id, widgetId: cw.id });
+    onShelf.add(shelfKey(cw));
+    stats.shelfAdded++;
+  }
+  if (stats.shelfAdded > 0) {
+    O.ui.shelf = { ...oShelf, widgetList: shelfList };
+  }
 
   return {
     appJson: JSON.stringify({ ver: state.ver, obj: O }),

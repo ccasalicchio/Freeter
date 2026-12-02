@@ -51,8 +51,8 @@ describe('freeter_create_widget widget types', () => {
     expect(new Set(creatable).size).toBe(creatable.length);
   })
 
-  it('should keep alert-inbox and password-vault excluded', () => {
-    expect([...mcpExcludedWidgetTypes]).toEqual(['alert-inbox', 'password-vault']);
+  it('should keep alert-inbox, password-vault and quick-menu excluded', () => {
+    expect([...mcpExcludedWidgetTypes]).toEqual(['alert-inbox', 'password-vault', 'quick-menu']);
   })
 
   it('should expose every secret-bearing and monitor widget type that is creatable through the shared maps', () => {

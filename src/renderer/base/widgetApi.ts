@@ -33,6 +33,8 @@ interface WidgetApiCommon {
    * Other widgets can access this via WidgetAPI.widgets.getWidgetsInCurrentWorkflow().
    */
   readonly exposeApi: <T extends object>(api: T) => void;
+  /** Open this widget's settings screen (e.g. a "Manage" button). No-op in previews. */
+  readonly openSettings: () => void;
 }
 
 /**
@@ -137,11 +139,13 @@ export interface WidgetApi extends WidgetApiCommon, WidgetApiModules { }
 export type WidgetApiUpdateActionBarHandler = (actionBarItems: ActionBarItems) => void;
 export type WidgetApiSetContextMenuFactoryHandler = (factory: WidgetContextMenuFactory) => void;
 export type WidgetApiExposeApiHandler = (api: object) => void;
+export type WidgetApiOpenSettingsHandler = () => void;
 export type WidgetApiCommonFactory = (
   widgetId: EntityId,
   updateActionBarHandler: WidgetApiUpdateActionBarHandler,
   setContextMenuFactoryHandler: WidgetApiSetContextMenuFactoryHandler,
-  exposeApiHandler: WidgetApiExposeApiHandler
+  exposeApiHandler: WidgetApiExposeApiHandler,
+  openSettingsHandler: WidgetApiOpenSettingsHandler
 ) => WidgetApiCommon;
 type WidgetApiModuleFactory<N extends WidgetApiModuleName> = (widgetId: EntityId) => WidgetApiModules[N];
 export type WidgetApiModuleFactories = {
@@ -153,7 +157,8 @@ export type WidgetApiFactory = (
   updateActionBarHandler: WidgetApiUpdateActionBarHandler,
   setContextMenuFactoryHandler: WidgetApiSetContextMenuFactoryHandler,
   exposeApiHandler: WidgetApiExposeApiHandler,
-  availableModules: WidgetApiModuleName[]
+  availableModules: WidgetApiModuleName[],
+  openSettingsHandler?: WidgetApiOpenSettingsHandler
 ) => WidgetApi;
 
 export function createWidgetApiFactory(commonFactory: WidgetApiCommonFactory, moduleFactories: WidgetApiModuleFactories): WidgetApiFactory {
@@ -162,9 +167,10 @@ export function createWidgetApiFactory(commonFactory: WidgetApiCommonFactory, mo
     updateActionBarHandler: WidgetApiUpdateActionBarHandler,
     setContextMenuFactoryHandler: WidgetApiSetContextMenuFactoryHandler,
     exposeApiHandler: WidgetApiExposeApiHandler,
-    availableModules: WidgetApiModuleName[]
+    availableModules: WidgetApiModuleName[],
+    openSettingsHandler: WidgetApiOpenSettingsHandler = () => undefined
   ) => ({
-    ...commonFactory(widgetId, updateActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler),
+    ...commonFactory(widgetId, updateActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler, openSettingsHandler),
     ...Object.fromEntries(availableModules.map(featName => ([featName, moduleFactories[featName](widgetId)])))
   } as WidgetApi);
 }

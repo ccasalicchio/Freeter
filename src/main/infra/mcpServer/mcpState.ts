@@ -1011,6 +1011,10 @@ export const mcpCreatableWidgetTypes = [
  *   MCP would have no valid token to receive alerts with;
  * - password-vault: its entries are OS-keychain data, not settings, which MCP
  *   must not create or see.
+ * - quick-menu: its entries are command-lines, URLs and paths it runs on a
+ *   click, outside the action-target record (B007) that guards Commander,
+ *   Link Opener and the others; MCP doesn't write them (freeter_update_widget
+ *   refuses its settings, renaming it is allowed).
  *
  * Plugin widget types (third-party, reverse-domain ids such as
  * `com.example.counter`, see docs/plugins.md) are in neither list: they exist
@@ -1019,7 +1023,7 @@ export const mcpCreatableWidgetTypes = [
  * mcpCreatableWidgetTypes rejects them. MCP never creates plugin widgets, so a
  * plugin can't be placed (and its code run) without the user adding it.
  */
-export const mcpExcludedWidgetTypes = ['alert-inbox', 'password-vault'] as const;
+export const mcpExcludedWidgetTypes = ['alert-inbox', 'password-vault', 'quick-menu'] as const;
 
 /* ---- T012: monitor widgets (freeter_read_monitors) ----
  * None of the monitor widgets persists its last check result: http-monitor,

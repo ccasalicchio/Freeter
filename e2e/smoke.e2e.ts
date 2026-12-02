@@ -164,6 +164,58 @@ test('a long note scrolls inside its editor, with the wheel and by dragging its 
   await expect.poll(() => scroller.evaluate(e => e.scrollTop + e.clientHeight >= e.scrollHeight - 30)).toBe(true);
 });
 
+test('Quick Menu: set up a link entry, pin the widget to the Shelf, and open the link from the Shelf', async ({ electronApp, page }) => {
+  await createProject(page, 'Menu Project');
+  await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
+  await page.getByText('Add Widget', { exact: true }).hover();
+  await page.getByTestId('palette-add').getByText('Quick Menu', { exact: true }).click();
+
+  // add a link entry in its settings
+  await expect(async () => {
+    await page.getByTestId('widget-layout-item').hover();
+    await page.getByRole('button', { name: 'Widget Settings' }).click({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Add an entry' }).click();
+  await page.getByLabel('Entry 1 name').fill('Docs');
+  await page.getByLabel('Entry 1 kind').selectOption('link');
+  await page.getByPlaceholder('https://...').fill('https://docs.example/e2e');
+  await page.getByRole('button', { name: 'Ok', exact: true }).click();
+
+  // "More Actions..." opens a native menu: pick its "Pin to Shelf" item from the main process
+  await electronApp.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function (this: Electron.Menu, options?: Electron.PopupOptions) {
+      const pin = this.items.find(item => item.label === 'Pin to Shelf');
+      if (pin) {
+        pin.click();
+      } else {
+        popup.call(this, options);
+      }
+    };
+  });
+  await expect(async () => {
+    await page.getByTestId('widget-layout-item').hover();
+    await page.getByTestId('widget-layout-item').getByRole('button', { name: 'More Actions...' }).click({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+
+  // the Shelf shows it; its menu opens the link (openExternal is recorded, not run)
+  await electronApp.evaluate(({ shell }) => {
+    (globalThis as { openedUrls?: string[] }).openedUrls = [];
+    shell.openExternal = async (url: string) => {
+      (globalThis as { openedUrls?: string[] }).openedUrls?.push(url);
+    };
+  });
+  await page.getByRole('button', { name: 'Disable Edit Mode' }).click();
+  await showTopBar(electronApp, page);
+  const shelfItem = page.getByRole('listitem').filter({ hasText: 'Quick Menu' }).last();
+  await expect(async () => {
+    await shelfItem.hover();
+    await shelfItem.getByRole('button', { name: 'Docs' }).click({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await expect.poll(() => electronApp.evaluate(() => (globalThis as { openedUrls?: string[] }).openedUrls))
+    .toEqual(['https://docs.example/e2e']);
+});
+
 test('project icon: search "rocket" in the gallery, pick a Phosphor icon, save; it is still shown after a reload', async ({ page, profileDir }) => {
   await createProject(page, 'Icon Project');
 

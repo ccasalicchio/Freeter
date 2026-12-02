@@ -97,6 +97,30 @@ export function convertSearchSettings(s: Freeter1Search): {
   return { mode, engine: defaultV3EngineId, descr: '', url: '', query };
 }
 
+// Freeter 1 search engine names -> search URL templates (Quick Menu search entries)
+const v1EngineUrls: Record<string, string> = {
+  google: 'https://www.google.com/search?q=QUERY',
+  bing: 'https://www.bing.com/search?q=QUERY',
+  duckduckgo: 'https://duckduckgo.com/?q=QUERY',
+  wikipedia: 'https://en.wikipedia.org/w/index.php?search=QUERY',
+  wolframalpha: 'https://www.wolframalpha.com/input?i=QUERY',
+  youtube: 'https://www.youtube.com/results?search_query=QUERY',
+  github: 'https://github.com/search?q=QUERY',
+  stackoverflow: 'https://stackoverflow.com/search?q=QUERY'
+};
+const defaultSearchUrl = 'https://duckduckgo.com/?q=QUERY';
+
+/** A Freeter 1 search-pool entry as a Quick Menu search entry: URL template + query template. */
+export function convertSearchToMenuEntry(s: Freeter1Search): { url: string; query: string } {
+  const { query } = convertSearchSettings(s);
+  const engineName = typeof s.engine === 'string' ? s.engine.toLowerCase() : '';
+  if (Object.prototype.hasOwnProperty.call(v1EngineUrls, engineName)) {
+    return { url: v1EngineUrls[engineName], query };
+  }
+  const urlTemplate = typeof s.urlTemplate === 'string' ? s.urlTemplate.replace(/%QUERY%/g, 'QUERY') : '';
+  return { url: urlTemplate || defaultSearchUrl, query };
+}
+
 // Freeter 1 color names -> icon palette hex values
 const v1IconColors: Record<string, string> = {
   red: '#E5484D', orange: '#F76B15', yellow: '#FFC53D', green: '#46A758',
@@ -108,7 +132,7 @@ interface Freeter1AppPools {
   commands?: { name?: string; cmdLines?: string[] }[];
   searches?: { name?: string; engine?: string; qryTemplate?: string; urlTemplate?: string; site?: string }[];
   timers?: { name?: string; mins?: number; endSound?: string; endSoundVolume?: number; endDesktop?: boolean }[];
-  tools?: { name?: string }[];
+  tools?: { name?: string; file?: string }[];
   [key: string]: unknown;
 }
 
@@ -253,6 +277,7 @@ interface PersistentStateSkeleton {
   };
   ui: {
     projectSwitcher?: { currentProjectId?: string; projectIds?: string[];[key: string]: unknown };
+    shelf?: { widgetList?: { id: string; widgetId: string }[];[key: string]: unknown };
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -269,6 +294,8 @@ export function convertFreeter1Data(
   const workflows: Record<string, object> = {};
   const widgets: Record<string, object> = {};
   const widgetsData: WidgetDataEntry[] = [];
+  /** widgets for the Shelf (Freeter 1's toolbar); not in any workflow */
+  const shelfWidgets: { id: string; type: string; coreSettings: { name: string };[key: string]: unknown }[] = [];
   const projectIds: string[] = [];
   let firstProjectId = '';
 
@@ -387,9 +414,9 @@ export function convertFreeter1Data(
         widgets: tools.map((t, i) => ({
           widget: {
             id: '', coreSettings: { name: t.name || `Tool ${i + 1}` },
-            // v1 tools carried no paths in this format; import as ready-to-fill launchers
+            // a v1 tool is a file or app to open ('' when the export has no path: ready to fill)
             type: 'app-launcher',
-            settings: { appPath: '', args: '', glyph: 'rocket', glyphColor: '', customIcon: '' }
+            settings: { appPath: typeof t.file === 'string' ? t.file : '', args: '', glyph: 'rocket', glyphColor: '', customIcon: '' }
           },
           data: null
         }))
@@ -417,6 +444,31 @@ export function convertFreeter1Data(
         }))
       });
     }
+
+    // Freeter 1's toolbar itself: a timer and one Quick Menu per pool, pinned to
+    // the Shelf in the toolbar's order (timer, toolkit, commands, links, searches).
+    // A v3 Timer holds one preset: the first v1 timer is pinned, all of them are
+    // in the Library's Timers tab.
+    const menuEntry = (kind: string, name: string, props: Record<string, unknown>) => ({
+      kind, name, cmds: [], cwd: '', urls: [], url: '', query: '', path: '', args: '', ...props
+    });
+    const addMenu = (name: string, entries: object[]) => {
+      if (entries.length > 0) {
+        shelfWidgets.push({ id: '', coreSettings: { name }, type: 'quick-menu', settings: { entries } });
+      }
+    };
+    const firstTimer = libraryWorkflows.find(wf => wf.name === 'Timers')?.widgets[0];
+    if (firstTimer) {
+      shelfWidgets.push({ ...(firstTimer.widget as typeof shelfWidgets[number]) });
+    }
+    addMenu('Tools', tools.map((t, i) => menuEntry('open', t.name || `Tool ${i + 1}`, { path: typeof t.file === 'string' ? t.file : '' })));
+    addMenu('Commands', commands.map((c, i) => menuEntry('command', c.name || `Command ${i + 1}`, {
+      cmds: Array.isArray(c.cmdLines) ? c.cmdLines.filter(x => typeof x === 'string') : []
+    })));
+    addMenu('Links', links.map((l, i) => menuEntry('link', l.name || `Link ${i + 1}`, {
+      urls: Array.isArray(l.urls) ? l.urls.filter(u => typeof u === 'string') : []
+    })));
+    addMenu('Searches', searches.map((s, i) => menuEntry('search', s.name || `Search ${i + 1}`, convertSearchToMenuEntry(s))));
 
     if (libraryWorkflows.length > 0) {
       const projectId = generateId();
@@ -486,13 +538,34 @@ export function convertFreeter1Data(
     currentProjectId: prevSwitcher.currentProjectId || firstProjectId
   };
 
+  // Shelf: add the toolbar widgets, except one already there (same type and name)
+  const prevShelf = state.ui.shelf ?? {};
+  const widgetList = Array.isArray(prevShelf.widgetList) ? [...prevShelf.widgetList] : [];
+  const onShelf = new Set(widgetList.map(item => {
+    const w = state.entities.widgets[item.widgetId] as { type?: string; coreSettings?: { name?: string } } | undefined;
+    return w ? `${w.type}\n${w.coreSettings?.name ?? ''}` : '';
+  }));
+  let shelfAdded = 0;
+  for (const sw of shelfWidgets) {
+    if (onShelf.has(`${sw.type}\n${sw.coreSettings.name}`)) {
+      continue;
+    }
+    const widgetId = generateId();
+    state.entities.widgets[widgetId] = { ...sw, id: widgetId };
+    widgetList.push({ id: generateId(), widgetId });
+    shelfAdded++;
+  }
+  if (shelfAdded > 0) {
+    state.ui.shelf = { ...prevShelf, widgetList };
+  }
+
   return {
     appJson: JSON.stringify({ ver: appStateVersion, obj: state }),
     widgetsData,
     stats: {
       projects: projectIds.length,
       workflows: Object.keys(workflows).length,
-      widgets: Object.keys(widgets).length
+      widgets: Object.keys(widgets).length + shelfAdded
     }
   };
 }
