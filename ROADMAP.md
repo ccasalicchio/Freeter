@@ -35,7 +35,10 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
   tabs, widgets, layouts, note contents, to-dos, link icons
 - Global pools import as a "Freeter 1 Library" project (Links / Commands /
   Searches / Timers / Tools); engine-id mapping, `site:` scopes, tools become
-  App Launcher tiles
+  App Launcher tiles with their v1 path
+- Freeter 1's toolbar comes back on the Shelf: the import pins the timers and a
+  **Quick Menu** per pool (Tools, Commands, Links, Searches), in v1's order; a
+  re-import adds the missing ones and keeps the ones the user edited
 
 **Theming & icons**
 - 8 themes + Auto (match OS, the default); Theme Editor (per-color overrides)
@@ -108,7 +111,11 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Project archiving and workflow-tab archiving (hide without deleting);
   archived items excluded from switcher, palette and shortcuts
 - Per-project accent color
-- Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs
+- Shelf bulk-pin: "Pin Widgets to Shelf" action on workflow tabs, and "Pin to
+  Shelf" for one widget (its context menu and More Actions, in edit mode)
+- **Quick Menu** widget: a menu of commands, links, searches and files/apps,
+  run with a click, with a Manage button that opens its settings (widgets can
+  open their own settings through `widgetApi.openSettings()`)
 - **Multiple windows**: File → New Window / Open in New Window; each window shows
   its own project, the main process owns persistence (entity-level patches,
   no lost writes across windows; see docs/multi-window-plan.md). The windows

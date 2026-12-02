@@ -32,7 +32,7 @@ describe('WidgetApi', () => {
       widgetApiFactory(testId, updateActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler, []);
 
       expect(commonFactory).toHaveBeenCalledTimes(1);
-      expect(commonFactory).toHaveBeenCalledWith(testId, updateActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler);
+      expect(commonFactory).toHaveBeenCalledWith(testId, updateActionBarHandler, setContextMenuFactoryHandler, exposeApiHandler, expect.any(Function));
     })
     it('should put props returned by commonFactory into WidgetApi', () => {
       const testProps = {

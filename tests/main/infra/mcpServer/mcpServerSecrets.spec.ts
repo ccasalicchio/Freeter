@@ -147,10 +147,10 @@ describe('MCP server: secret widget settings', () => {
     }
   })
 
-  it('freeter_create_widget should still refuse the deliberately excluded alert-inbox and password-vault types', async () => {
+  it('freeter_create_widget should still refuse the deliberately excluded alert-inbox, password-vault and quick-menu types', async () => {
     const { client, teardown } = await setup();
     try {
-      for (const type of ['alert-inbox', 'password-vault']) {
+      for (const type of ['alert-inbox', 'password-vault', 'quick-menu']) {
         const res = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type, name: 'X' } });
         expect(res.isError).toBe(true);
       }

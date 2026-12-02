@@ -21,7 +21,7 @@ export type { ContextMenuEvent } from '@/ui/types/events';
 export type { List } from '@/base/list';
 export type { SettingActionsProps, SettingBlockProps, SettingRowProps } from '@/ui/components/basic/settingsScreen/setting';
 
-export { browse14Svg, delete14Svg, manage14Svg } from '@/ui/assets/images/appIcons';
+export { arrDown14Svg, browse14Svg, delete14Svg, manage14Svg } from '@/ui/assets/images/appIcons';
 
 export { mapIdListToEntityList } from '@/base/entityList';
 export { addItemToList, moveItemInList, removeItemFromList } from '@/base/list';
@@ -29,6 +29,7 @@ export { ActionBar } from '@/ui/components/basic/actionBar';
 export { IconPicker, iconColors } from '@/ui/components/basic/iconPicker/iconPicker';
 export { glyphs, glyphsById, getGlyphSvg } from '@/ui/assets/images/glyphs';
 export { Button } from '@/ui/components/basic/button';
+export { SvgIcon } from '@/ui/components/basic/svgIcon';
 export { SettingActions, SettingBlock, SettingRow } from '@/ui/components/basic/settingsScreen/setting';
 export { snippetLanguages, getDefaultSnippetInterpreter } from '@common/base/snippetRunner';
 export type { RunSnippetResult } from '@common/base/snippetRunner';

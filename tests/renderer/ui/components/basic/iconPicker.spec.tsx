@@ -17,7 +17,8 @@ function setup(props: Partial<React.ComponentProps<typeof IconPicker>> = {}) {
 
 const grid = () => screen.getByRole('listbox', { name: 'Icons' });
 const cells = () => within(grid()).queryAllByRole('option');
-const phosphorLoaded = () => screen.findByText(/^\d+ icons$/);
+// generous timeout: importing the Phosphor chunk takes just over the 1 s default under full-suite load
+const phosphorLoaded = () => screen.findByText(/^\d+ icons$/, undefined, { timeout: 5000 });
 
 describe('IconPicker', () => {
   it('loads the Phosphor chunk lazily: not before the picker opens, then shows a loading state', async () => {

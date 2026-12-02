@@ -21,7 +21,12 @@ notes, (c) the v2 feature set in this repo's README, (d) the current v3 codebase
   available" — **importer now converts the pools into a "Freeter 1 Library"
   project** (one workflow per pool) so nothing is lost; users pin favorites to
   the Shelf. DONE (importer v2).
-- Remaining nice-to-have: a "pin to shelf" bulk action in the Library.
+- The toolbar itself: DONE (3.0.0-alpha.4). The Quick Menu widget is a v1
+  toolbar menu (entries: command-lines, links, a search with a query box,
+  a file or app to open; a Manage button); the import pins the timers and one
+  Quick Menu per pool to the Shelf, in the toolbar's order, and v1 tools keep
+  their path. "Pin to Shelf" pins any single widget, "Pin Widgets to Shelf" a
+  whole tab.
 
 ### 3. Launch at OS startup (v1 setting; missing in v3)
 - **Spec**: Settings → General checkbox; `app.setLoginItemSettings` on
@@ -59,6 +64,6 @@ api-request, clipboard history, image-media).
 ## Suggested order for the rest
 1. Keyboard shortcuts (project/workflow switching + Ctrl/Cmd+E) — small, high value
 2. Launch at startup — trivial
-3. Shelf "pin from Library" bulk action — small
+3. ~~Shelf "pin from Library" bulk action~~ — done ("Pin Widgets to Shelf" on a tab, "Pin to Shelf" on a widget)
 4. Unified icon system (tasks #8/#9) — medium
 5. File Explorer widget — large

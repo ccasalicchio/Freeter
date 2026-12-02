@@ -44,6 +44,7 @@ export function createMockWidgetApi({ data = {}, respond, log = logAction }: Moc
     updateActionBar: items => log('updateActionBar', items.map(i => i.title)),
     setContextMenuFactory: () => log('setContextMenuFactory'),
     exposeApi: () => log('exposeApi'),
+    openSettings: () => log('openSettings'),
     clipboard: {
       writeBookmark: async (...a) => log('clipboard.writeBookmark', ...a),
       writeText: async text => log('clipboard.writeText', text),

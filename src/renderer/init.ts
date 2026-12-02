@@ -155,6 +155,7 @@ import { createAddItemToWidgetLayoutSubCase } from '@/application/useCases/workf
 import { createCloneWidgetToWidgetLayoutSubCase } from '@/application/useCases/workflow/subs/cloneWidgetToWidgetLayout';
 import { createCloneWidgetToWidgetListSubCase } from '@/application/useCases/shelf/subs/cloneWidgetToWidgetList';
 import { createAddWidgetToShelfUseCase } from '@/application/useCases/shelf/addWidgetToShelf';
+import { createPinWidgetToShelfUseCase } from '@/application/useCases/shelf/pinWidgetToShelf';
 import { createCreateWidgetSubCase } from '@/application/useCases/widget/subs/createWidget';
 import { createCreateWorkflowSubCase } from '@/application/useCases/workflow/subs/createWorkflow';
 import { createTopBarViewModelHook } from '@/ui/components/topBar/topBarViewModel';
@@ -503,6 +504,11 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     cloneWidgetSubCase,
     addItemToWidgetListSubCase
   });
+  const pinWidgetToShelfUseCase = createPinWidgetToShelfUseCase({
+    ...deps,
+    cloneWidgetSubCase,
+    addItemToWidgetListSubCase
+  });
   const addItemToWidgetLayoutSubCase = createAddItemToWidgetLayoutSubCase(deps);
   const cloneWidgetToWidgetLayoutSubCase = createCloneWidgetToWidgetLayoutSubCase({
     ...deps,
@@ -679,6 +685,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     showContextMenuUseCase,
 
     copyWidgetUseCase,
+    pinWidgetToShelfUseCase,
     addWidgetToShelfUseCase,
     pasteWidgetToShelfUseCase,
     pasteWidgetToWorkflowUseCase,
