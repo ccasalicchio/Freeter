@@ -161,6 +161,43 @@ describe('<Shelf />', () => {
     expect(screen.getAllByText(typeNameB).length).toBe(1);
   })
 
+  it('should show a widget icon before the name on its button, in its color, and none without one', async () => {
+    const idA = 'W-A';
+    const idB = 'W-B';
+    const { comp } = await setup(fixtureAppState({
+      entities: {
+        widgetTypes: {
+          ...fixtureWidgetTypeAInColl({ id: 'TYPE-ID-A' }),
+        },
+        widgets: {
+          ...fixtureWidgetAInColl({
+            id: idA,
+            type: 'TYPE-ID-A',
+            coreSettings: fixtureWidgetCoreSettingsA({ name: 'Tools', icon: { glyph: 'rocket', color: '#ff0000' } })
+          }),
+          ...fixtureWidgetBInColl({
+            id: idB,
+            type: 'TYPE-ID-A',
+            coreSettings: fixtureWidgetCoreSettingsB({ name: 'Plain' })
+          }),
+        }
+      },
+      ui: {
+        shelf: fixtureShelf({
+          widgetList: [
+            fixtureWidgetListItemA({ widgetId: idA }),
+            fixtureWidgetListItemB({ widgetId: idB }),
+          ]
+        })
+      }
+    }));
+
+    const icons = comp.container.querySelectorAll('.shelf-item-icon');
+    expect(icons.length).toBe(1);
+    expect(icons[0].parentElement).toHaveTextContent('Tools');
+    expect(icons[0]).toHaveStyle({ color: '#ff0000' });
+  })
+
   it('should display Widget components with right id params', async () => {
     const idA = 'W-A';
     const idB = 'W-B';

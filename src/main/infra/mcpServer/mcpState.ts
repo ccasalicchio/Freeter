@@ -25,7 +25,7 @@ interface WorkflowEntity extends EntityBase {
 }
 interface WidgetEntity extends EntityBase {
   type: string;
-  coreSettings: { name?: string };
+  coreSettings: { name?: string; icon?: { glyph?: string; color?: string } };
   settings: Record<string, unknown>;
 }
 

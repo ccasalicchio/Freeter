@@ -5,6 +5,7 @@
 
 import { ShelfItemProps, useShelfItemViewModel } from '@/ui/components/topBar/shelf/shelfItemViewModel';
 import { WidgetComponent } from '@/ui/components/widget';
+import { SvgIcon } from '@/ui/components/basic/svgIcon';
 import clsx from 'clsx';
 import styles from './shelf.module.scss';
 import { useRef } from 'react';
@@ -21,6 +22,8 @@ export function createShelfItemComponent({
     const {
       widget,
       widgetName,
+      widgetIconSvg,
+      widgetIconColor,
       env,
       isEditMode,
       // isDragging,
@@ -56,6 +59,13 @@ export function createShelfItemComponent({
           onDragOver={onDragOverHandler}
           onDrop={onDropHandler}
         >
+          {widgetIconSvg && (
+            <SvgIcon
+              svg={widgetIconSvg}
+              className={styles['shelf-item-icon']}
+              style={widgetIconColor ? { color: widgetIconColor, fill: widgetIconColor } : undefined}
+            />
+          )}
           {widgetName}
         </div>
         <div

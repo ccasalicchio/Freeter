@@ -164,6 +164,35 @@ test('a long note scrolls inside its editor, with the wheel and by dragging its 
   await expect.poll(() => scroller.evaluate(e => e.scrollTop + e.clientHeight >= e.scrollHeight - 30)).toBe(true);
 });
 
+test('Freeter 1 import: the window reloads by itself and shows the projects and the toolbar on the Shelf, with icons', async ({ electronApp, page, profileDir }) => {
+  const v1File = join(profileDir, 'v1.freeterdata');
+  writeFileSync(v1File, JSON.stringify({
+    freeterVer: '1.2.1',
+    projects: [{ id: 1, settings: { name: 'Demo' }, layout: { tabs: [{ id: 1, name: 'Main', widgets: [] }] } }],
+    app: {
+      timers: [{ name: 'Focus', mins: 25 }],
+      links: [{ name: 'Example', urls: ['https://example.com'] }],
+    }
+  }));
+  // the native open dialog can't be driven; answer it from the main process
+  await electronApp.evaluate(({ dialog }, filePath) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  }, v1File);
+  await showTopBar(electronApp, page);
+  await page.getByRole('button', { name: 'Import Profile / Freeter 1 Data' }).click();
+
+  // no manual reload: main reloads the importing window
+  await expect(page.getByRole('combobox').first().locator('option', { hasText: 'Demo' })).toHaveCount(1, { timeout: 20_000 });
+  const shelfButtons = page.locator('li[tabindex="0"]');
+  await expect(shelfButtons.filter({ hasText: /^Focus/ })).toHaveCount(1);
+  await expect(shelfButtons.filter({ hasText: /^Links/ })).toHaveCount(1);
+  // each toolbar button shows its icon before the name
+  await expect(shelfButtons.filter({ hasText: /^Links/ }).locator('svg').first()).toBeVisible();
+  if (process.env.FREETER_E2E_SHOT) {
+    await page.screenshot({ path: process.env.FREETER_E2E_SHOT, clip: { x: 0, y: 0, width: 900, height: 70 } });
+  }
+});
+
 test('Quick Menu: set up a link entry, pin the widget to the Shelf, and open the link from the Shelf', async ({ electronApp, page }) => {
   await createProject(page, 'Menu Project');
   await page.getByRole('button', { name: 'Enable Edit Mode' }).click();
