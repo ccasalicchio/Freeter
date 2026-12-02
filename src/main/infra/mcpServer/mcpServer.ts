@@ -22,7 +22,7 @@ import { forceUtf8Charset } from '@/infra/mcpServer/utf8Charset';
 import {
   parseAppState, listProjects, listWorkflows, listWidgets, getWidget, createWidgetInState,
   switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState,
-  updateWidgetInState, moveWidgetInState, resizeWidgetInState, searchNames, listContentWidgets,
+  updateWidgetInState, moveWidgetInState, resizeWidgetInState, setLayoutInState, searchNames, listContentWidgets,
   createWorkflowInState, renameWorkflowInState, duplicateWorkflowInState, deleteWidgetFromState,
   createProjectInState, renameProjectInState, setProjectArchivedInState,
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
@@ -94,6 +94,14 @@ type Deps = {
 function textResult(data: unknown) {
   return { content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] };
 }
+
+/** a widget's grid position and size, in grid cells */
+const gridRectSchema = z.object({
+  x: z.number().int().min(0),
+  y: z.number().int().min(0),
+  w: z.number().int().min(1),
+  h: z.number().int().min(1)
+});
 
 function errorResult(message: string) {
   return { content: [{ type: 'text' as const, text: message }], isError: true };
@@ -621,9 +629,10 @@ export function createFreeterMcpServer({
         workflowId: z.string().describe('Workflow id to add the widget to'),
         type: z.enum(mcpCreatableWidgetTypes).describe('Widget type'),
         name: z.string().describe('Widget display name'),
-        settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)')
+        settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)'),
+        rect: gridRectSchema.optional().describe('Grid position and size (optional; refused if it overlaps another widget). Default: 4x4 below the lowest row.')
       }
-    }, async ({ workflowId, type, name, settings }) => {
+    }, async ({ workflowId, type, name, settings, rect }) => {
       const state = await readState();
       if (!state) {
         return errorResult('Freeter has no saved state yet.');
@@ -638,9 +647,12 @@ export function createFreeterMcpServer({
       if (!settingsToWrite) {
         return errorResult(encryptFailedMessage);
       }
-      const res = createWidgetInState(state, workflowId, type, name, settingsToWrite, randomUUID);
+      const res = createWidgetInState(state, workflowId, type, name, settingsToWrite, randomUUID, rect);
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
+      }
+      if ('error' in res) {
+        return errorResult(`Create failed: ${res.error}.`);
       }
       await writeState(state, `create ${type} widget`);
       return textResult(`Created ${type} widget "${name}" (id ${res.widgetId}).`);
@@ -963,15 +975,10 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_resize_widget', {
-      description: 'Sets a widget\'s grid position and size (rect: x, y, w, h in grid cells). Current rects come from freeter_list_widgets. Use to tidy layouts.',
+      description: 'Sets a widget\'s grid position and size (rect: x, y, w, h in grid cells). Current rects come from freeter_list_widgets. Refused if the rect overlaps another widget (the error names it); to swap or rearrange several widgets use freeter_set_layout.',
       inputSchema: {
         widgetId: z.string().describe('Widget id'),
-        rect: z.object({
-          x: z.number().int().min(0),
-          y: z.number().int().min(0),
-          w: z.number().int().min(1),
-          h: z.number().int().min(1)
-        }).describe('New grid rect')
+        rect: gridRectSchema.describe('New grid rect')
       }
     }, async ({ widgetId, rect }) => {
       const state = await readState();
@@ -984,6 +991,28 @@ export function createFreeterMcpServer({
       }
       await writeState(state, 'resize widget');
       return textResult('Widget resized.');
+    });
+
+    server.registerTool('freeter_set_layout', {
+      description: 'Sets the grid rects of several widgets of one workflow (tab) in one step, e.g. to swap two widgets or tidy a whole tab. Only the end state is checked: no listed widget may overlap another widget of the tab; widgets you leave out keep their rect. Nothing changes if it is refused. One undo step.',
+      inputSchema: {
+        workflowId: z.string().describe('Workflow id'),
+        items: z.array(z.object({
+          widgetId: z.string().describe('Widget id (a widget of this workflow)'),
+          rect: gridRectSchema.describe('New grid rect')
+        })).min(1).describe('The widgets to place and their new rects')
+      }
+    }, async ({ workflowId, items }) => {
+      const state = await readState();
+      if (!state) {
+        return errorResult('App state not available.');
+      }
+      const err = setLayoutInState(state, workflowId, items);
+      if (err) {
+        return errorResult(`Layout not changed: ${err}.`);
+      }
+      await writeState(state, 'set layout');
+      return textResult(`Layout set (${items.length} widget${items.length === 1 ? '' : 's'}).`);
     });
 
     server.registerTool('freeter_update_todo_item', {

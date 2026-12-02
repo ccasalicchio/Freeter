@@ -151,3 +151,48 @@ describe('MCP server: UTF-8 responses', () => {
     }
   });
 });
+
+describe('MCP server: layout writes', () => {
+  it('freeter_resize_widget refuses an overlap and names the widget', async () => {
+    const t = await setup();
+    try {
+      const res = await t.call('freeter_resize_widget', { widgetId: 'A', rect: { x: 1, y: 0, w: 2, h: 2 } });
+      expect(res.isError).toBe(true);
+      expect(res.text).toMatch(/overlaps widget "CI B" \(id B\)/);
+    } finally {
+      await t.teardown();
+    }
+  });
+
+  it('freeter_set_layout swaps two widgets', async () => {
+    const t = await setup();
+    try {
+      const res = await t.call('freeter_set_layout', { workflowId: 'W1', items: [
+        { widgetId: 'A', rect: { x: 2, y: 0, w: 2, h: 2 } },
+        { widgetId: 'B', rect: { x: 0, y: 0, w: 2, h: 2 } },
+      ] });
+      expect(res.isError).toBe(false);
+      const layout = (await t.readState()).entities.workflows.W1.layout;
+      expect(layout.find((i: { widgetId: string }) => i.widgetId === 'A').rect).toEqual({ x: 2, y: 0, w: 2, h: 2 });
+      expect(layout.find((i: { widgetId: string }) => i.widgetId === 'B').rect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    } finally {
+      await t.teardown();
+    }
+  });
+
+  it('freeter_create_widget places the widget at the given rect, or refuses an overlap', async () => {
+    const t = await setup();
+    try {
+      const ok = await t.call('freeter_create_widget', { workflowId: 'W1', type: 'note', name: 'Placed', rect: { x: 4, y: 0, w: 2, h: 3 } });
+      expect(ok.isError).toBe(false);
+      const id = /id ([^)]+)\)/.exec(ok.text)?.[1];
+      const layout = (await t.readState()).entities.workflows.W1.layout;
+      expect(layout.find((i: { widgetId: string }) => i.widgetId === id).rect).toEqual({ x: 4, y: 0, w: 2, h: 3 });
+      const bad = await t.call('freeter_create_widget', { workflowId: 'W1', type: 'note', name: 'Clash', rect: { x: 0, y: 0, w: 1, h: 1 } });
+      expect(bad.isError).toBe(true);
+      expect(bad.text).toMatch(/overlaps widget "Links A"/);
+    } finally {
+      await t.teardown();
+    }
+  });
+});
