@@ -16,7 +16,7 @@ const widgetType: WidgetType<Settings> = {
     w: 1,
     h: 2
   },
-  description: 'The Timer widget allows you to setup a simple countdown timer that starts with a click and notifies you when time is up.',
+  description: 'The Timer widget is a countdown (with quick time-box buttons), a stopwatch, or work/break cycles (focus boxes alternating with breaks), and notifies you when time is up.',
   createSettingsState,
   settingsEditorComp,
   widgetComp,
