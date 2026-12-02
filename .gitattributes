@@ -1,0 +1,2 @@
+# shell scripts run on the Linux/macOS/Windows (Git Bash) CI runners: never CRLF
+*.sh text eol=lf
