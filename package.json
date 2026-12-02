@@ -46,7 +46,6 @@
     "lint:tests:utils": "cd tests && cd utils && eslint \"**/*.{ts,tsx}\"",
     "lint:e2e": "cd e2e && eslint \"**/*.ts\"",
     "lint:tests:utils:fix": "cd tests && cd utils && eslint \"**/*.{ts,tsx}\" --fix",
-    "cd:package-draft": "electron-builder --config electron-builder.config.js --publish always",
     "draft-release": "yarn version && git push && git push --tags"
   },
   "devDependencies": {
