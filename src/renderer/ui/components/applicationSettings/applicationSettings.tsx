@@ -194,6 +194,22 @@ export function createApplicationSettingsComponent({
           </SettingBlock>
 
           <SettingBlock
+            titleForId='shelf-show-names'
+            title='Shelf'
+            moreInfo='Show the widget names on the Shelf buttons in the top bar. When off, a button with an icon (set under Icon in the widget settings) shows only the icon, and its name appears when you point at it. Buttons without an icon always show their name.'
+          >
+            <div>
+              <label>
+                <input type='checkbox' id='shelf-show-names' checked={appConfig.shelfShowNames !== false} onChange={_ => updateSettings({
+                  ...appConfig,
+                  shelfShowNames: appConfig.shelfShowNames === false
+                })} />
+                {' Show widget names on Shelf buttons'}
+              </label>
+            </div>
+          </SettingBlock>
+
+          <SettingBlock
             titleForId='updates-check-automatically'
             title='Updates'
             moreInfo={`Freeter checks GitHub Releases for a newer version on startup and every 6 hours, and shows a notice when one is out. Nothing is downloaded or installed automatically: Download opens the release page, and you run the installer yourself. You have ${appVersion}. "Check plugins for updates" also asks the npm registry, shortly after start and every 12 hours, whether the plugins you installed from npm have a newer version, and shows it in Settings > Plugins; it never installs anything (use the plugin's Update button).`}

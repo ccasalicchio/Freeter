@@ -107,6 +107,7 @@ export function createShelfViewModelHook({
   function useViewModel() {
     const {
       isEditMode,
+      showNames,
       widgetsById,
       widgetTypesById,
       widgetList,
@@ -118,6 +119,7 @@ export function createShelfViewModelHook({
       copiedWidgetIds,
     } = useAppState(state => {
       const isEditMode = state.ui.editMode;
+      const showNames = state.ui.appConfig.shelfShowNames !== false;
       const widgetsById = state.entities.widgets;
       const widgetTypesById = state.entities.widgetTypes;
       const { widgetList } = state.ui.shelf;
@@ -134,6 +136,7 @@ export function createShelfViewModelHook({
       const copiedWidgetIds = state.ui.copy.widgets.list;
       return {
         isEditMode,
+        showNames,
         widgetsById,
         widgetTypesById,
         widgetList,
@@ -230,6 +233,7 @@ export function createShelfViewModelHook({
     return {
       env,
       isEditMode,
+      showNames,
       widgetsById,
       widgetTypesById,
       widgetList,

@@ -57,6 +57,8 @@ export interface AppConfig {
   launchAtStartup: boolean;
   /** reopen the windows that were open at quit, on the next launch (T023) */
   reopenWindowsOnStartup: boolean;
+  /** show the widget names on the Shelf buttons; when off, a button with an icon shows only the icon */
+  shelfShowNames: boolean;
   mcp: McpConfig;
   shortcuts: ShortcutsConfig;
   /** per-variable overrides applied on top of the selected theme */

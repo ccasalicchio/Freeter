@@ -19,6 +19,8 @@ export interface ShelfItemProps {
   widget?: Widget;
   widgetType?: WidgetType;
   isEditMode: boolean;
+  /** show the widget name on the button (default true); a button without an icon always shows it */
+  showName?: boolean;
   isDragging: boolean;
   isDropArea: boolean;
   onContextMenu: (evt: MouseEvent<HTMLElement>, itemId: EntityId) => void;
@@ -32,7 +34,7 @@ export interface ShelfItemProps {
 
 export function useShelfItemViewModel(shelfItemEl: HTMLLIElement | null, props: ShelfItemProps) {
   const {
-    env, widget, widgetType, id, isEditMode, isDragging, isDropArea,
+    env, widget, widgetType, id, isEditMode, isDragging, isDropArea, showName = true,
     onDragStart, onDragEnd, onDragEnter, onDragLeave, onDragOver,
     onDrop, onContextMenu, orderNum, scrollLeft,
   } = props;
@@ -41,6 +43,8 @@ export function useShelfItemViewModel(shelfItemEl: HTMLLIElement | null, props: 
   const widgetIcon = widget?.coreSettings.icon;
   const widgetIconSvg = getGlyphSvg(widgetIcon?.glyph);
   const widgetIconColor = widgetIconSvg ? widgetIcon?.color || undefined : undefined;
+  // without a name the icon alone stands for the widget; never leave a blank button
+  const isIconOnly = !showName && !!widgetIconSvg && !!widgetName;
   const onDragStartHandler = useCallback((evt: DragEvent<HTMLElement>) => {
     onDragStart(evt, id);
   }, [id, onDragStart])
@@ -103,6 +107,7 @@ export function useShelfItemViewModel(shelfItemEl: HTMLLIElement | null, props: 
     widgetName,
     widgetIconSvg,
     widgetIconColor,
+    isIconOnly,
     isEditMode,
     isDragging,
     isDropArea,
