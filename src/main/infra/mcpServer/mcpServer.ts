@@ -18,6 +18,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { ObjectManager } from '@common/base/objectManager';
 import { logToFile } from '@/infra/logger/fileLog';
+import { forceUtf8Charset } from '@/infra/mcpServer/utf8Charset';
 import {
   parseAppState, listProjects, listWorkflows, listWidgets, getWidget, createWidgetInState,
   switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState,
@@ -1536,6 +1537,8 @@ export function createFreeterMcpServer({
         return;
       }
       httpServer = http.createServer(async (req, res) => {
+        // every JSON / SSE response says it is UTF-8 (ours and the SDK transport's)
+        forceUtf8Charset(res);
         try {
           // webhook ingest route: path token is the auth (no bearer header)
           const ingestMatch = /^\/ingest\/([^/?#]+)$/.exec(req.url ?? '');
