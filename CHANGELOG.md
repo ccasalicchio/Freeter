@@ -1,5 +1,15 @@
 # freeter
 
+## 3.0.0-alpha.6
+
+### Minor Changes
+
+- Shelf buttons can show only their icon: turn off "Show widget names on Shelf buttons" in Settings. A button's name then appears when you point at it, and buttons without an icon keep their name.
+
+### Patch Changes
+
+- The Quick Actions toolbar icons in the top bar (command palette, apps, import, export, settings) are larger.
+
 ## 3.0.0-alpha.5
 
 ### Minor Changes

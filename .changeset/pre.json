@@ -6,8 +6,10 @@
   },
   "changesets": [
     "import-reload",
+    "larger-toolbar-icons",
     "plugin-provenance-catalogue",
     "quick-menu",
+    "shelf-hide-names",
     "shelf-icons",
     "sprint-7-gaps",
     "text-box-scroll",
