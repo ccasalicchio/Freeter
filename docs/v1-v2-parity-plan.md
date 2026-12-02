@@ -23,8 +23,8 @@ notes, (c) the v2 feature set in this repo's README, (d) the current v3 codebase
   the Shelf. DONE (importer v2).
 - The toolbar itself: DONE (3.0.0-alpha.4). The Quick Menu widget is a v1
   toolbar menu (entries: command-lines, links, a search with a query box,
-  a file or app to open; a Manage button); the import pins the timers and one
-  Quick Menu per pool to the Shelf, in the toolbar's order, and v1 tools keep
+  a file or app to open; a Manage button); the import pins the first timer (a v3
+  Timer holds one preset; all are in the Library) and one Quick Menu per pool to the Shelf, in the toolbar's order, and v1 tools keep
   their path. "Pin to Shelf" pins any single widget, "Pin Widgets to Shelf" a
   whole tab.
 

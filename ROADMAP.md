@@ -36,7 +36,7 @@ Active sprint plan and burndown: [docs/sprints/backlog.md](docs/sprints/backlog.
 - Global pools import as a "Freeter 1 Library" project (Links / Commands /
   Searches / Timers / Tools); engine-id mapping, `site:` scopes, tools become
   App Launcher tiles with their v1 path
-- Freeter 1's toolbar comes back on the Shelf: the import pins the timers and a
+- Freeter 1's toolbar comes back on the Shelf: the import pins the first timer and a
   **Quick Menu** per pool (Tools, Commands, Links, Searches), in v1's order; a
   re-import adds the missing ones and keeps the ones the user edited
 

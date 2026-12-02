@@ -1013,7 +1013,8 @@ export const mcpCreatableWidgetTypes = [
  *   must not create or see.
  * - quick-menu: its entries are command-lines, URLs and paths it runs on a
  *   click, outside the action-target record (B007) that guards Commander,
- *   Link Opener and the others; MCP doesn't write them.
+ *   Link Opener and the others; MCP doesn't write them (freeter_update_widget
+ *   refuses its settings, renaming it is allowed).
  *
  * Plugin widget types (third-party, reverse-domain ids such as
  * `com.example.counter`, see docs/plugins.md) are in neither list: they exist

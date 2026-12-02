@@ -207,14 +207,14 @@ describe('convertFreeter1Data', () => {
       return (obj.ui.shelf?.widgetList ?? []).map((i: { widgetId: string }) => widgets[i.widgetId]);
     };
 
-    it('pins the timers and one Quick Menu per pool in the v1 toolbar order', () => {
+    it('pins the first timer and one Quick Menu per pool in the v1 toolbar order', () => {
       const res = convertFreeter1Data(toolbarPools, undefined, makeIdGen());
       const shelf = shelfOf(res.appJson);
 
       expect(shelf.map((w: Ws[string]) => `${w.type}:${w.coreSettings.name}`)).toEqual([
-        'timer:Focus', 'timer:Break', 'quick-menu:Tools', 'quick-menu:Commands', 'quick-menu:Links', 'quick-menu:Searches'
+        'timer:Focus', 'quick-menu:Tools', 'quick-menu:Commands', 'quick-menu:Links', 'quick-menu:Searches'
       ]);
-      const [, , tools, commands, links, searches] = shelf;
+      const [, tools, commands, links, searches] = shelf;
       expect(tools.settings.entries).toEqual([expect.objectContaining({ kind: 'open', name: 'Explorer', path: 'C:\\Tools\\xplorer2.exe' })]);
       expect(commands.settings.entries).toEqual([expect.objectContaining({ kind: 'command', name: 'Start IIS', cmds: ['iisreset /start'] })]);
       expect(links.settings.entries).toEqual([expect.objectContaining({ kind: 'link', name: 'Mail', urls: ['https://mail.example'] })]);
@@ -237,7 +237,7 @@ describe('convertFreeter1Data', () => {
 
       const first = convertFreeter1Data(toolbarPools, undefined, makeIdGen());
       const again = convertFreeter1Data(toolbarPools, first.appJson, makeIdGen());
-      expect(shelfOf(again.appJson)).toHaveLength(6);
+      expect(shelfOf(again.appJson)).toHaveLength(5);
     })
   })
 

@@ -40,6 +40,7 @@ function fixtureAppJson() {
         workflows: { W1: { id: 'W1', settings: { name: 'Main' }, layout: [{ id: 'L1', widgetId: 'CI1', rect: { x: 0, y: 0, w: 2, h: 2 } }] } },
         widgets: {
           CI1: { id: 'CI1', type: 'github-ci', coreSettings: { name: 'CI' }, settings: { repo: 'a/b', token: '' } },
+          QM1: { id: 'QM1', type: 'quick-menu', coreSettings: { name: 'Menu' }, settings: { entries: [] } },
           INBOX: { id: 'INBOX', type: 'alert-inbox', coreSettings: { name: 'Inbox' }, settings: { token: 'ingest-secret' } },
           // saved before headersJson became a declared secret: legacy plaintext
           JS1: { id: 'JS1', type: 'json-stat', coreSettings: { name: 'Stat' }, settings: { url: 'https://api.example/x', headersJson: '{"X-Api-Key":"legacy-plain"}', note: 'enc:v1:SOMECIPHER' } },
@@ -154,6 +155,23 @@ describe('MCP server: secret widget settings', () => {
         const res = await client.callTool({ name: 'freeter_create_widget', arguments: { workflowId: 'W1', type, name: 'X' } });
         expect(res.isError).toBe(true);
       }
+    } finally {
+      await teardown();
+    }
+  })
+
+  it('freeter_update_widget should refuse Quick Menu settings, but rename it', async () => {
+    const { client, teardown, readWidgets } = await setup();
+    try {
+      const res = await client.callTool({ name: 'freeter_update_widget', arguments: {
+        widgetId: 'QM1', settings: { entries: [{ kind: 'command', name: 'x', cmds: ['calc'] }] }
+      } });
+      expect(res.isError).toBe(true);
+      expect((await readWidgets()).QM1.settings).toEqual({ entries: [] });
+
+      const renamed = await client.callTool({ name: 'freeter_update_widget', arguments: { widgetId: 'QM1', name: 'Tools' } });
+      expect(renamed.isError).toBeFalsy();
+      expect((await readWidgets()).QM1.coreSettings.name).toBe('Tools');
     } finally {
       await teardown();
     }

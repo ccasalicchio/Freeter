@@ -445,8 +445,10 @@ export function convertFreeter1Data(
       });
     }
 
-    // Freeter 1's toolbar itself: its timers and one Quick Menu per pool, pinned
-    // to the Shelf in the toolbar's order (timer, toolkit, commands, links, searches)
+    // Freeter 1's toolbar itself: a timer and one Quick Menu per pool, pinned to
+    // the Shelf in the toolbar's order (timer, toolkit, commands, links, searches).
+    // A v3 Timer holds one preset: the first v1 timer is pinned, all of them are
+    // in the Library's Timers tab.
     const menuEntry = (kind: string, name: string, props: Record<string, unknown>) => ({
       kind, name, cmds: [], cwd: '', urls: [], url: '', query: '', path: '', args: '', ...props
     });
@@ -455,10 +457,9 @@ export function convertFreeter1Data(
         shelfWidgets.push({ id: '', coreSettings: { name }, type: 'quick-menu', settings: { entries } });
       }
     };
-    for (const wf of libraryWorkflows) {
-      if (wf.name === 'Timers') {
-        shelfWidgets.push(...wf.widgets.map(w => ({ ...(w.widget as typeof shelfWidgets[number]) })));
-      }
+    const firstTimer = libraryWorkflows.find(wf => wf.name === 'Timers')?.widgets[0];
+    if (firstTimer) {
+      shelfWidgets.push({ ...(firstTimer.widget as typeof shelfWidgets[number]) });
     }
     addMenu('Tools', tools.map((t, i) => menuEntry('open', t.name || `Tool ${i + 1}`, { path: typeof t.file === 'string' ? t.file : '' })));
     addMenu('Commands', commands.map((c, i) => menuEntry('command', c.name || `Command ${i + 1}`, {

@@ -26,7 +26,7 @@
  *     none (the user deleted it)
  *   - safety stop: when most widgets of a tab fail to match, the tab is left
  *     untouched and a warning is reported instead of guessing
- *   - Shelf (Freeter 1's toolbar: timers and one Quick Menu per pool): a toolbar
+ *   - Shelf (Freeter 1's toolbar: a timer and one Quick Menu per pool): a toolbar
  *     widget is added when the Shelf has no widget of the same type and name;
  *     one that is there is kept as it is (the user may have edited it)
  */
