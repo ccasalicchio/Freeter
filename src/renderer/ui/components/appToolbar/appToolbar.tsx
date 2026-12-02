@@ -25,11 +25,11 @@ export function createAppToolbarComponent({
   function AppToolbar() {
     return (
       <div className={styles['app-toolbar']} role='toolbar' aria-label='Quick Actions'>
-        <Button iconSvg={glyphsById['tb-search']?.svg} size='S' title='Command Palette' onClick={() => openCommandPaletteUseCase()} />
-        <Button iconSvg={glyphsById['tb-app-window']?.svg} size='S' title='Manage Apps' onClick={() => openAppManagerUseCase()} />
-        <Button iconSvg={glyphsById['tb-download']?.svg} size='S' title='Import Profile / Freeter 1 Data' onClick={() => importProfileUseCase()} />
-        <Button iconSvg={glyphsById['tb-upload']?.svg} size='S' title='Export Profile Backup' onClick={() => exportProfileUseCase()} />
-        <Button iconSvg={glyphsById['tb-settings']?.svg} size='S' title='Settings' onClick={() => openApplicationSettingsUseCase()} />
+        <Button iconSvg={glyphsById['tb-search']?.svg} size='L' title='Command Palette' onClick={() => openCommandPaletteUseCase()} />
+        <Button iconSvg={glyphsById['tb-app-window']?.svg} size='L' title='Manage Apps' onClick={() => openAppManagerUseCase()} />
+        <Button iconSvg={glyphsById['tb-download']?.svg} size='L' title='Import Profile / Freeter 1 Data' onClick={() => importProfileUseCase()} />
+        <Button iconSvg={glyphsById['tb-upload']?.svg} size='L' title='Export Profile Backup' onClick={() => exportProfileUseCase()} />
+        <Button iconSvg={glyphsById['tb-settings']?.svg} size='L' title='Settings' onClick={() => openApplicationSettingsUseCase()} />
       </div>
     )
   }
