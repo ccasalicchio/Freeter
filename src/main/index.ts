@@ -523,8 +523,10 @@ if (!app.requestSingleInstanceLock()) {
         // the composition root knows the runtime window is a real Electron
         // BrowserWindow; the sender's window is typed as the narrow app interface
         getBrowserWindow: event => event.getSenderBrowserWindow() as unknown as ElectronBrowserWindow | null,
-        // the importing window reloads itself; the others have stale state
-        onImported: event => { void appWindows?.reloadAll(false, event.sender.id); }
+        // every window has stale state, the importing one included: main reloads
+        // them all (a window can't reload itself: will-navigate cancels
+        // location.reload()). No flush first: pending edits predate the import.
+        onImported: () => { void appWindows?.reloadAll(false); }
       }),
       ...createFindInPageControllers({
         getBrowserWindow: event => event.getSenderBrowserWindow() as unknown as ElectronBrowserWindow | null

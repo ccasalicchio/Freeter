@@ -654,10 +654,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     openCommandPaletteUseCase,
     closeCommandPaletteUseCase,
     importProfileUseCase: async () => {
-      const result = await profileProvider.importProfile();
-      if (result) {
-        window.location.reload();
-      }
+      // on success main reloads every window, this one included
+      await profileProvider.importProfile();
     },
     exportProfileUseCase: async () => {
       await profileProvider.exportProfile();

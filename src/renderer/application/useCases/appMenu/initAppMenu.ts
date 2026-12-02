@@ -101,10 +101,8 @@ export function createInitAppMenuUseCase({
   const itemImportProfile: MenuItem = {
     label: 'Import Profile…',
     doAction: async () => {
-      const result = await profileProvider.importProfile();
-      if (result) {
-        window.location.reload();
-      }
+      // on success main reloads every window, this one included
+      await profileProvider.importProfile();
     }
   };
 
