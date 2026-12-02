@@ -223,6 +223,8 @@ describe('convertFreeter1Data', () => {
         expect.objectContaining({ kind: 'search', url: 'https://s.example/?q=QUERY' }),
       ]);
       expect(res.stats.widgets).toBe(Object.keys(JSON.parse(res.appJson).obj.entities.widgets).length);
+      expect(shelf.map((w: Ws[string] & { coreSettings: { icon?: { glyph: string } } }) => w.coreSettings.icon?.glyph))
+        .toEqual(['tb-hourglass', 'tb-tools', 'terminal', 'link', 'tb-search']);
     })
 
     it('gives the Library Tools app launchers the v1 tool path', () => {

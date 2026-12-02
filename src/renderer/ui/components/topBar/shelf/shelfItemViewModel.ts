@@ -6,6 +6,7 @@
 import { EntityId } from '@/base/entity';
 import { Widget, WidgetEnvAreaShelf } from '@/base/widget';
 import { WidgetType } from '@/base/widgetType';
+import { getGlyphSvg } from '@/ui/assets/images/glyphs';
 import { useElementRect } from '@/ui/hooks';
 import { useWindowSize } from '@/ui/hooks/useWindowSize';
 import { CSSProperties, DragEvent, MouseEvent, useCallback, useMemo } from 'react';
@@ -37,6 +38,9 @@ export function useShelfItemViewModel(shelfItemEl: HTMLLIElement | null, props: 
   } = props;
 
   const widgetName = widget?.coreSettings.name || widgetType?.name || '';
+  const widgetIcon = widget?.coreSettings.icon;
+  const widgetIconSvg = getGlyphSvg(widgetIcon?.glyph);
+  const widgetIconColor = widgetIconSvg ? widgetIcon?.color || undefined : undefined;
   const onDragStartHandler = useCallback((evt: DragEvent<HTMLElement>) => {
     onDragStart(evt, id);
   }, [id, onDragStart])
@@ -97,6 +101,8 @@ export function useShelfItemViewModel(shelfItemEl: HTMLLIElement | null, props: 
     env,
     widget,
     widgetName,
+    widgetIconSvg,
+    widgetIconColor,
     isEditMode,
     isDragging,
     isDropArea,

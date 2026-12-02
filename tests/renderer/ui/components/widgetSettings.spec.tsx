@@ -504,5 +504,51 @@ describe('<WidgetSettings />', () => {
         name: curName+addToName
       })
     })
+
+    async function setupWithCoreSettings(coreSettings: ReturnType<typeof fixtureWidgetCoreSettingsA>) {
+      return setup(fixtureAppState({
+        entities: {
+          widgetTypes: {
+            ...fixtureWidgetTypeAInColl({ id: widgetTypeId }),
+            ...fixtureWidgetTypeBInColl()
+          }
+        },
+        ui: {
+          modalScreens: fixtureModalScreens({
+            data: fixtureModalScreensData({
+              widgetSettings: fixtureWidgetSettings({
+                widgetInEnv: {
+                  widget: fixtureWidgetA({id: widgetId, type: widgetTypeId, coreSettings}),
+                  env: fixtureWidgetEnvAreaShelf()
+                }
+              })
+            })
+          })
+        }
+      }));
+    }
+
+    it('should set the widget icon from the icon picker, keeping its color', async () => {
+      const coreSettings = fixtureWidgetCoreSettingsA({ name: 'Tools', icon: { glyph: '', color: '#123456' } });
+      const {updateWidgetCoreSettingsUseCase} = await setupWithCoreSettings(coreSettings);
+
+      await userEvent.click(screen.getByRole('option', { name: 'Rocket (IcoMoon)' }));
+
+      expect(updateWidgetCoreSettingsUseCase).toBeCalledWith({ ...coreSettings, icon: { glyph: 'rocket', color: '#123456' } });
+    })
+
+    it('should offer Remove Icon only when an icon is set, and remove it', async () => {
+      const {updateWidgetCoreSettingsUseCase} = await setupWithCoreSettings(fixtureWidgetCoreSettingsA({ name: 'Tools', icon: { glyph: 'rocket', color: '' } }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remove Icon' }));
+
+      expect(updateWidgetCoreSettingsUseCase).toBeCalledWith({ name: 'Tools' });
+    })
+
+    it('should not offer Remove Icon without an icon', async () => {
+      await setupWithCoreSettings(fixtureWidgetCoreSettingsA({ name: 'Tools' }));
+
+      expect(screen.queryByRole('button', { name: 'Remove Icon' })).not.toBeInTheDocument();
+    })
   })
 })

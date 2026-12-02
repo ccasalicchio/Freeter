@@ -28,6 +28,13 @@
   position: relative;
   outline-offset: -2px;
   background-color: var(--freeter-topBarBackground);
+  .shelf-item-icon {
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    vertical-align: -3px;
+    fill: currentColor;
+  }
   .shelf-item-caption {
     font-family: 'Roboto Condensed';
     color: var(--freeter-shelfTabColor);

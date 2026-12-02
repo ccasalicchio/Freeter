@@ -295,7 +295,9 @@ export function convertFreeter1Data(
   const widgets: Record<string, object> = {};
   const widgetsData: WidgetDataEntry[] = [];
   /** widgets for the Shelf (Freeter 1's toolbar); not in any workflow */
-  const shelfWidgets: { id: string; type: string; coreSettings: { name: string };[key: string]: unknown }[] = [];
+  const shelfWidgets: {
+    id: string; type: string; coreSettings: { name: string; icon?: { glyph: string; color: string } };[key: string]: unknown
+  }[] = [];
   const projectIds: string[] = [];
   let firstProjectId = '';
 
@@ -452,23 +454,26 @@ export function convertFreeter1Data(
     const menuEntry = (kind: string, name: string, props: Record<string, unknown>) => ({
       kind, name, cmds: [], cwd: '', urls: [], url: '', query: '', path: '', args: '', ...props
     });
-    const addMenu = (name: string, entries: object[]) => {
+    // the Shelf buttons get icons like the toolbar's (gallery glyph ids)
+    const icon = (glyph: string) => ({ glyph, color: '' });
+    const addMenu = (name: string, glyph: string, entries: object[]) => {
       if (entries.length > 0) {
-        shelfWidgets.push({ id: '', coreSettings: { name }, type: 'quick-menu', settings: { entries } });
+        shelfWidgets.push({ id: '', coreSettings: { name, icon: icon(glyph) }, type: 'quick-menu', settings: { entries } });
       }
     };
     const firstTimer = libraryWorkflows.find(wf => wf.name === 'Timers')?.widgets[0];
     if (firstTimer) {
-      shelfWidgets.push({ ...(firstTimer.widget as typeof shelfWidgets[number]) });
+      const timer = firstTimer.widget as typeof shelfWidgets[number];
+      shelfWidgets.push({ ...timer, coreSettings: { ...timer.coreSettings, icon: icon('tb-hourglass') } });
     }
-    addMenu('Tools', tools.map((t, i) => menuEntry('open', t.name || `Tool ${i + 1}`, { path: typeof t.file === 'string' ? t.file : '' })));
-    addMenu('Commands', commands.map((c, i) => menuEntry('command', c.name || `Command ${i + 1}`, {
+    addMenu('Tools', 'tb-tools', tools.map((t, i) => menuEntry('open', t.name || `Tool ${i + 1}`, { path: typeof t.file === 'string' ? t.file : '' })));
+    addMenu('Commands', 'terminal', commands.map((c, i) => menuEntry('command', c.name || `Command ${i + 1}`, {
       cmds: Array.isArray(c.cmdLines) ? c.cmdLines.filter(x => typeof x === 'string') : []
     })));
-    addMenu('Links', links.map((l, i) => menuEntry('link', l.name || `Link ${i + 1}`, {
+    addMenu('Links', 'link', links.map((l, i) => menuEntry('link', l.name || `Link ${i + 1}`, {
       urls: Array.isArray(l.urls) ? l.urls.filter(u => typeof u === 'string') : []
     })));
-    addMenu('Searches', searches.map((s, i) => menuEntry('search', s.name || `Search ${i + 1}`, convertSearchToMenuEntry(s))));
+    addMenu('Searches', 'tb-search', searches.map((s, i) => menuEntry('search', s.name || `Search ${i + 1}`, convertSearchToMenuEntry(s))));
 
     if (libraryWorkflows.length > 0) {
       const projectId = generateId();

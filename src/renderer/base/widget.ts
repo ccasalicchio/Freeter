@@ -8,8 +8,16 @@ import { generateUniqueName } from '@/base/utils';
 import { WidgetType } from '@/base/widgetType';
 import { MenuItem, MenuItemRole } from '@common/base/menu';
 
+/** A widget's icon: a gallery glyph id ('' = none) and an optional color ('' = theme color) */
+export interface WidgetIcon {
+  readonly glyph: string;
+  readonly color: string;
+}
+
 export interface WidgetCoreSettings {
   readonly name: string;
+  /** shown on the widget's Shelf button, before its name */
+  readonly icon?: WidgetIcon;
 }
 
 export type WidgetSettings = Record<string, unknown>;

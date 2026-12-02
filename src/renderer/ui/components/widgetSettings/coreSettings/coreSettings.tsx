@@ -4,7 +4,8 @@
  */
 
 import { CoreSettingsProps, useCoreSettingsViewModel } from '@/ui/components/widgetSettings/coreSettings/coreSettingsViewModel';
-import { SettingBlock } from '@/widgets/appModules';
+import { IconPicker } from '@/ui/components/basic/iconPicker/iconPicker';
+import { Button, SettingBlock } from '@/widgets/appModules';
 
 export function CoreSettings(props: CoreSettingsProps) {
   const {
@@ -21,6 +22,31 @@ export function CoreSettings(props: CoreSettingsProps) {
         ...coreSettings,
         name: e.target.value
       })}/>
+    </SettingBlock>
+    <SettingBlock
+      title='Icon (optional)'
+      moreInfo='Shown before the name on the Shelf button of the widget.'
+    >
+      <IconPicker
+        glyphId={coreSettings.icon?.glyph ?? ''}
+        color={coreSettings.icon?.color ?? ''}
+        onSelectGlyph={glyph => updateCoreSettings({
+          ...coreSettings,
+          icon: { glyph, color: coreSettings.icon?.color ?? '' }
+        })}
+        onSelectColor={color => updateCoreSettings({
+          ...coreSettings,
+          icon: { glyph: coreSettings.icon?.glyph ?? '', color }
+        })}
+      />
+      {coreSettings.icon?.glyph && (
+        <div>
+          <Button caption='Remove Icon' onClick={() => {
+            const { icon: _icon, ...rest } = coreSettings;
+            updateCoreSettings(rest);
+          }} />
+        </div>
+      )}
     </SettingBlock>
   </>)
 }
