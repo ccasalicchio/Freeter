@@ -196,3 +196,31 @@ describe('MCP server: layout writes', () => {
     }
   });
 });
+
+describe('MCP server: bulk read with masked secrets', () => {
+  it('freeter_list_widgets returns ids, names and rects only by default', async () => {
+    const t = await setup();
+    try {
+      const list = JSON.parse((await t.call('freeter_list_widgets', { workflowId: 'W1' })).text);
+      expect(list.map((w: { id: string }) => w.id)).toEqual(['A', 'B', 'V']);
+      expect(list[0].settings).toBeUndefined();
+    } finally {
+      await t.teardown();
+    }
+  });
+
+  it('with includeSettings, returns settings with secrets masked and never a vault\'s', async () => {
+    const t = await setup();
+    try {
+      const { text } = await t.call('freeter_list_widgets', { workflowId: 'W1', includeSettings: true });
+      expect(text).not.toContain('ghp_plain_legacy');
+      expect(text).not.toContain('enc:v1:XYZ');
+      const list = JSON.parse(text);
+      expect(list[0].settings).toEqual({ urls: ['https://a.example'], iconMode: 'glyph', glyph: 'link' });
+      expect(list[1].settings).toEqual({ repo: 'a/b', token: '***' });
+      expect(list[2].settings).toBeNull();
+    } finally {
+      await t.teardown();
+    }
+  });
+});

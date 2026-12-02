@@ -473,7 +473,13 @@ export function duplicateWorkflowInState(
   return { workflowId: newWorkflowId, clonedWidgetIds };
 }
 
-export function listWidgets(state: AppStateDoc, workflowId: string) {
+/**
+ * The widgets of a workflow with id, type, name and rect; with
+ * `includeSettings`, also each widget's settings, masked like
+ * freeter_get_widget (maskWidgetSettings). Password vaults never include
+ * their settings (get_widget refuses them).
+ */
+export function listWidgets(state: AppStateDoc, workflowId: string, opts: { includeSettings?: boolean } = {}) {
   const workflow = state.obj.entities.workflows[workflowId];
   if (!workflow) {
     return null;
@@ -481,7 +487,16 @@ export function listWidgets(state: AppStateDoc, workflowId: string) {
   return workflow.layout
     .map(item => {
       const w = state.obj.entities.widgets[item.widgetId];
-      return w ? { id: w.id, type: w.type, name: w.coreSettings.name ?? '', rect: item.rect } : null;
+      if (!w) {
+        return null;
+      }
+      const base = { id: w.id, type: w.type, name: w.coreSettings.name ?? '', rect: item.rect };
+      if (!opts.includeSettings) {
+        return base;
+      }
+      return w.type === 'password-vault'
+        ? { ...base, settings: null, settingsNote: 'Password vault widgets are not readable over MCP.' }
+        : { ...base, settings: maskWidgetSettings(w.type, w.settings as Record<string, unknown>) };
     })
     .filter((w): w is NonNullable<typeof w> => w !== null);
 }

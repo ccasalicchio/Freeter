@@ -525,11 +525,14 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_list_widgets', {
-      description: 'Lists the widgets of a workflow with id, type, name and grid position. Get workflow ids from freeter_list_workflows.',
-      inputSchema: { workflowId: z.string().describe('Workflow id') }
-    }, async ({ workflowId }) => {
+      description: 'Lists the widgets of a workflow with id, type, name and grid position. Get workflow ids from freeter_list_workflows. With includeSettings, each widget also carries its settings (secrets masked, as in freeter_get_widget), so a whole tab is read in one call.',
+      inputSchema: {
+        workflowId: z.string().describe('Workflow id'),
+        includeSettings: z.boolean().optional().describe('Also return each widget\'s settings, secrets masked (default false)')
+      }
+    }, async ({ workflowId, includeSettings }) => {
       const state = await readState();
-      const res = state && listWidgets(state, workflowId);
+      const res = state && listWidgets(state, workflowId, { includeSettings: includeSettings === true });
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
       }
