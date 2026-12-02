@@ -175,7 +175,6 @@ const actionCalls: [string, Record<string, unknown>][] = [
   ['freeter_trigger_webhook', { widgetId: 'WH1' }],
   ['freeter_open_link', { widgetId: 'LO1' }],
   ['freeter_show_notification', { title: 'Hi', body: 'There' }],
-  ['freeter_backup_now', {}],
   ['freeter_run_commander', { widgetId: 'CMD1' }],
 ];
 
@@ -468,6 +467,35 @@ describe('MCP server: freeter_backup_now', () => {
       const res = await call('freeter_backup_now');
       expect(res.isError).toBe(false);
       expect(res.text).toBe('Backup written: freeter-backup-2026-11-28.json');
+      expect(deps.backupNow).toHaveBeenCalledTimes(1);
+      // a new file that never replaces an existing backup
+      expect(deps.backupNow).toHaveBeenCalledWith({ distinctName: true });
+    } finally {
+      await teardown();
+    }
+  });
+
+  it.each([
+    ['missing', {}],
+    ['false', { allowActions: false }],
+  ])('should work while "Allow AI to trigger actions" is %s (it only adds a backup file)', async (_name, mcp) => {
+    const { call, deps, teardown } = await setup(mcp);
+    try {
+      const res = await call('freeter_backup_now');
+      expect(res.isError).toBe(false);
+      expect(deps.backupNow).toHaveBeenCalledTimes(1);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('should write at most one backup a minute', async () => {
+    const { call, deps, teardown } = await setup();
+    try {
+      expect((await call('freeter_backup_now')).isError).toBe(false);
+      const again = await call('freeter_backup_now');
+      expect(again.isError).toBe(true);
+      expect(again.text).toMatch(/less than a minute ago/);
       expect(deps.backupNow).toHaveBeenCalledTimes(1);
     } finally {
       await teardown();

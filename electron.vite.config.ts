@@ -28,7 +28,11 @@ export default defineConfig({
   main: {
     // the packaged app ships no node_modules: bundle the MCP SDK + zod
     // into main.js instead of externalizing them
-    plugins: [externalizeDepsPlugin({ exclude: ['@modelcontextprotocol/sdk', 'zod'] })],
+    plugins: [
+      externalizeDepsPlugin({ exclude: ['@modelcontextprotocol/sdk', 'zod'] }),
+      // virtual:phosphor-names: the MCP server validates ph-* glyph ids
+      phosphorPlugin({ coreDir: path.resolve(__dirname, 'node_modules/@phosphor-icons/core') }),
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src/main'),

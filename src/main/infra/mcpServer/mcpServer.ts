@@ -18,10 +18,13 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { ObjectManager } from '@common/base/objectManager';
 import { logToFile } from '@/infra/logger/fileLog';
+import { forceUtf8Charset } from '@/infra/mcpServer/utf8Charset';
+import { glyphSettingError, searchGlyphs } from '@/infra/mcpServer/glyphCatalog';
+import phosphorNamesList from 'virtual:phosphor-names';
 import {
   parseAppState, listProjects, listWorkflows, listWidgets, getWidget, createWidgetInState,
   switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState,
-  updateWidgetInState, moveWidgetInState, resizeWidgetInState, searchNames, listContentWidgets,
+  updateWidgetInState, moveWidgetInState, resizeWidgetInState, setLayoutInState, searchNames, listContentWidgets,
   createWorkflowInState, renameWorkflowInState, duplicateWorkflowInState, deleteWidgetFromState,
   createProjectInState, renameProjectInState, setProjectArchivedInState,
   parseKanbanData, kanbanColumnsFromSettings, resolveKanbanColumn, readKanbanBoard,
@@ -76,7 +79,8 @@ type Deps = {
   /** shows an OS desktop notification */
   showNotification: (title: string, body: string) => void;
   /** writes a profile backup into the configured auto-backup folder now */
-  backupNow: () => Promise<RunNowResult>;
+  /** see AutoBackup.runNow; MCP always asks for a distinct file name */
+  backupNow: (opts?: { distinctName?: boolean }) => Promise<RunNowResult>;
   /**
    * runs command lines in the OS terminal, detached (the commander widget's
    * terminal API: main-process execCmdLinesInTerminal use case)
@@ -93,6 +97,19 @@ type Deps = {
 function textResult(data: unknown) {
   return { content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] };
 }
+
+const phosphorNames: ReadonlySet<string> = new Set(phosphorNamesList);
+
+/** freeter_backup_now writes at most one backup per minute */
+const mcpBackupMinIntervalMs = 60_000;
+
+/** a widget's grid position and size, in grid cells */
+const gridRectSchema = z.object({
+  x: z.number().int().min(0),
+  y: z.number().int().min(0),
+  w: z.number().int().min(1),
+  h: z.number().int().min(1)
+});
 
 function errorResult(message: string) {
   return { content: [{ type: 'text' as const, text: message }], isError: true };
@@ -135,6 +152,8 @@ export function createFreeterMcpServer({
   httpRequest, openExternalUrl, showNotification, backupNow, execCmdLines, undoMaxBytes = defaultUndoMaxBytes
 }: Deps) {
   let httpServer: http.Server | null = null;
+  /** when freeter_backup_now last wrote a backup (rate limit) */
+  let lastMcpBackupAt = 0;
 
   /**
    * Encrypts the secret keys (tokens, passwords) of a widget type's settings
@@ -516,11 +535,14 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_list_widgets', {
-      description: 'Lists the widgets of a workflow with id, type, name and grid position. Get workflow ids from freeter_list_workflows.',
-      inputSchema: { workflowId: z.string().describe('Workflow id') }
-    }, async ({ workflowId }) => {
+      description: 'Lists the widgets of a workflow with id, type, name and grid position. Get workflow ids from freeter_list_workflows. With includeSettings, each widget also carries its settings (secrets masked, as in freeter_get_widget), so a whole tab is read in one call.',
+      inputSchema: {
+        workflowId: z.string().describe('Workflow id'),
+        includeSettings: z.boolean().optional().describe('Also return each widget\'s settings, secrets masked (default false)')
+      }
+    }, async ({ workflowId, includeSettings }) => {
       const state = await readState();
-      const res = state && listWidgets(state, workflowId);
+      const res = state && listWidgets(state, workflowId, { includeSettings: includeSettings === true });
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
       }
@@ -620,9 +642,10 @@ export function createFreeterMcpServer({
         workflowId: z.string().describe('Workflow id to add the widget to'),
         type: z.enum(mcpCreatableWidgetTypes).describe('Widget type'),
         name: z.string().describe('Widget display name'),
-        settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)')
+        settings: z.record(z.string(), z.unknown()).optional().describe('Type-specific settings (optional)'),
+        rect: gridRectSchema.optional().describe('Grid position and size (optional; refused if it overlaps another widget). Default: 4x4 below the lowest row.')
       }
-    }, async ({ workflowId, type, name, settings }) => {
+    }, async ({ workflowId, type, name, settings, rect }) => {
       const state = await readState();
       if (!state) {
         return errorResult('Freeter has no saved state yet.');
@@ -633,13 +656,20 @@ export function createFreeterMcpServer({
       if (type === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);
       }
+      const glyphErr = glyphSettingError(settings, phosphorNames);
+      if (glyphErr) {
+        return errorResult(glyphErr);
+      }
       const settingsToWrite = encryptSecrets(type, settings ?? {});
       if (!settingsToWrite) {
         return errorResult(encryptFailedMessage);
       }
-      const res = createWidgetInState(state, workflowId, type, name, settingsToWrite, randomUUID);
+      const res = createWidgetInState(state, workflowId, type, name, settingsToWrite, randomUUID, rect);
       if (!res) {
         return errorResult(`Workflow "${workflowId}" not found. Use freeter_list_workflows to get valid ids.`);
+      }
+      if ('error' in res) {
+        return errorResult(`Create failed: ${res.error}.`);
       }
       await writeState(state, `create ${type} widget`);
       return textResult(`Created ${type} widget "${name}" (id ${res.widgetId}).`);
@@ -855,6 +885,14 @@ export function createFreeterMcpServer({
       inputSchema: {}
     }, async () => textResult(getAppInfo(await readState(), { version: appVersion, dataDir })));
 
+    server.registerTool('freeter_list_glyphs', {
+      description: 'Lists the icon gallery\'s glyph ids, for the "glyph" setting of link-opener (with iconMode "glyph"), app-launcher and webhook-button widgets. Filter with query (matches id or name, e.g. "git", "cloud"). Built-in ids (IcoMoon like "link", Tabler "tb-*", Bootstrap) come first, then Phosphor "ph-<name>" (add "-fill" for the filled variant). freeter_create_widget / freeter_update_widget refuse unknown glyph ids.',
+      inputSchema: {
+        query: z.string().optional().describe('Text to match in the glyph id or name (optional)'),
+        limit: z.number().int().min(1).max(2000).optional().describe('Most glyphs to return (default 200)')
+      }
+    }, async ({ query, limit }) => textResult(searchGlyphs(query ?? '', phosphorNamesList, limit ?? 200)));
+
     server.registerTool('freeter_set_theme', {
       description: `Switches the UI theme. Valid ids: ${validThemeIds.join(', ')} ("auto" follows the OS light/dark setting). Undoable via freeter_undo.`,
       inputSchema: { themeId: z.string().describe(`Theme id: ${validThemeIds.join(', ')}`) }
@@ -931,6 +969,10 @@ export function createFreeterMcpServer({
       if (widgetType === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);
       }
+      const glyphErr = glyphSettingError(settings, phosphorNames);
+      if (glyphErr) {
+        return errorResult(glyphErr);
+      }
       const settingsToWrite = settings && widgetType !== undefined ? encryptSecrets(widgetType, settings) : settings;
       if (settingsToWrite === null) {
         return errorResult(encryptFailedMessage);
@@ -962,15 +1004,10 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_resize_widget', {
-      description: 'Sets a widget\'s grid position and size (rect: x, y, w, h in grid cells). Current rects come from freeter_list_widgets. Use to tidy layouts.',
+      description: 'Sets a widget\'s grid position and size (rect: x, y, w, h in grid cells). Current rects come from freeter_list_widgets. Refused if the rect overlaps another widget (the error names it); to swap or rearrange several widgets use freeter_set_layout.',
       inputSchema: {
         widgetId: z.string().describe('Widget id'),
-        rect: z.object({
-          x: z.number().int().min(0),
-          y: z.number().int().min(0),
-          w: z.number().int().min(1),
-          h: z.number().int().min(1)
-        }).describe('New grid rect')
+        rect: gridRectSchema.describe('New grid rect')
       }
     }, async ({ widgetId, rect }) => {
       const state = await readState();
@@ -983,6 +1020,28 @@ export function createFreeterMcpServer({
       }
       await writeState(state, 'resize widget');
       return textResult('Widget resized.');
+    });
+
+    server.registerTool('freeter_set_layout', {
+      description: 'Sets the grid rects of several widgets of one workflow (tab) in one step, e.g. to swap two widgets or tidy a whole tab. Only the end state is checked: no listed widget may overlap another widget of the tab; widgets you leave out keep their rect. Nothing changes if it is refused. One undo step.',
+      inputSchema: {
+        workflowId: z.string().describe('Workflow id'),
+        items: z.array(z.object({
+          widgetId: z.string().describe('Widget id (a widget of this workflow)'),
+          rect: gridRectSchema.describe('New grid rect')
+        })).min(1).describe('The widgets to place and their new rects')
+      }
+    }, async ({ workflowId, items }) => {
+      const state = await readState();
+      if (!state) {
+        return errorResult('App state not available.');
+      }
+      const err = setLayoutInState(state, workflowId, items);
+      if (err) {
+        return errorResult(`Layout not changed: ${err}.`);
+      }
+      await writeState(state, 'set layout');
+      return textResult(`Layout set (${items.length} widget${items.length === 1 ? '' : 's'}).`);
     });
 
     server.registerTool('freeter_update_todo_item', {
@@ -1434,14 +1493,19 @@ export function createFreeterMcpServer({
     });
 
     server.registerTool('freeter_backup_now', {
-      description: 'Writes a profile backup now into the backup folder configured in Freeter Settings (the same file the daily auto-backup writes; secrets and the MCP token are left out). Requires the user to enable "Allow AI to trigger actions" in Settings > AI.',
+      description: 'Writes a profile backup now into the backup folder configured in Freeter Settings, as a new timestamped file (freeter-backup-<date>-<time>-mcp.json) that never replaces an existing backup; secrets and the MCP token are left out. Take one before a big change. Works even when "Allow AI to trigger actions" is off, since it only adds a file to the user\'s own backup folder; at most one per minute.',
       inputSchema: {}
     }, async () => {
       const tool = 'freeter_backup_now';
-      if (!await readStateForAction(tool)) {
-        return errorResult(actionsOffMessage);
+      const waitSecs = Math.ceil((lastMcpBackupAt + mcpBackupMinIntervalMs - Date.now()) / 1000);
+      if (waitSecs > 0) {
+        logAction(tool, undefined, 'refused (rate limit)');
+        return errorResult(`A backup was written less than a minute ago. Try again in ${waitSecs} s.`);
       }
-      const res = await backupNow();
+      const res = await backupNow({ distinctName: true });
+      if (res.written) {
+        lastMcpBackupAt = Date.now();
+      }
       if (!res.written) {
         logAction(tool, undefined, `failed (${res.reason})`);
         return errorResult(res.reason === 'no-folder'
@@ -1536,6 +1600,8 @@ export function createFreeterMcpServer({
         return;
       }
       httpServer = http.createServer(async (req, res) => {
+        // every JSON / SSE response says it is UTF-8 (ours and the SDK transport's)
+        forceUtf8Charset(res);
         try {
           // webhook ingest route: path token is the auth (no bearer header)
           const ingestMatch = /^\/ingest\/([^/?#]+)$/.exec(req.url ?? '');

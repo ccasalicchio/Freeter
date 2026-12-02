@@ -67,6 +67,20 @@ describe('AutoBackup.runNow', () => {
     expect(text).not.toMatch(/"allowActions":\s*true/);
   });
 
+  it('with distinctName, should write a new timestamped -mcp file, never overwriting, and leave the schedule alone', async () => {
+    const backup = create(appJson({ enabled: true, folder: dir, onClose: false }));
+    const first = await backup.runNow({ distinctName: true });
+    const second = await backup.runNow({ distinctName: true });
+    expect(first.written && second.written).toBe(true);
+    const names = [first, second].map(r => (r as { fileName: string }).fileName);
+    for (const name of names) {
+      expect(name).toMatch(/^freeter-backup-\d{4}-\d{2}-\d{2}-\d{6}-mcp(-\d+)?\.json$/);
+    }
+    expect(new Set(names).size).toBe(2);
+    const files = await readdir(dir);
+    expect(files.sort()).toEqual([...names].sort()); // no day file, no schedule marker
+  });
+
   it('should refuse when no folder is configured', async () => {
     expect(await create(appJson({ enabled: true, folder: '', onClose: false })).runNow()).toEqual({ written: false, reason: 'no-folder' });
     expect(await create(undefined).runNow()).toEqual({ written: false, reason: 'no-folder' });

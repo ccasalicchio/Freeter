@@ -59,6 +59,7 @@ import { createOsContextMenuProvider } from '@/infra/contextMenuProvider/osConte
 import { createClickContextMenuItemUseCase } from '@/application/useCases/contextMenu/clickContextMenuItem';
 import { createShowWidgetContextMenuUseCase } from '@/application/useCases/widget/showWidgetContextMenu';
 import { createClipboardProvider } from '@/infra/clipboardProvider/clipboardProvider';
+import { createCopyTextToClipboardUseCase } from '@/application/useCases/clipboard/copyTextToClipboard';
 import { createShellProvider } from '@/infra/shellProvider/shellProvider';
 import { createProcessProvider } from '@/infra/processProvider/processProvider';
 import { createSafeStorageProvider } from '@/infra/safeStorageProvider/safeStorageProvider';
@@ -571,6 +572,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   const uninstallNpmPluginUseCase = createUninstallNpmPluginUseCase({ pluginProvider, refreshPluginsUseCase });
   const searchPluginCatalogueUseCase = createSearchPluginCatalogueUseCase({ pluginProvider });
   const openPluginCatalogueLinkUseCase = createOpenPluginCatalogueLinkUseCase({ shellProvider });
+  const copyTextToClipboardUseCase = createCopyTextToClipboardUseCase({ clipboardProvider });
   const initPluginUpdatesUseCase = createInitPluginUpdatesUseCase({ appStore: store.appStore, pluginProvider });
 
   return {
@@ -703,6 +705,7 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
     uninstallNpmPluginUseCase,
     searchPluginCatalogueUseCase,
     openPluginCatalogueLinkUseCase,
+    copyTextToClipboardUseCase,
     initPluginUpdatesUseCase,
   }
 }

@@ -39,6 +39,7 @@ export default defineConfig({
           include: ['tests/main/**/*.spec.{js,jsx,ts,tsx}'],
           setupFiles: [jestCompat],
         },
+        plugins: [phosphorPlugin({ coreDir: r('node_modules/@phosphor-icons/core') })],
         resolve: {
           alias: {
             '@': r('src/main'),

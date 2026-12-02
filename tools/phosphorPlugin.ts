@@ -18,6 +18,8 @@ import type { Plugin } from 'vite';
 
 const META_ID = 'virtual:phosphor-meta';
 const PATHS_ID = 'virtual:phosphor-paths';
+/** just the icon names, for the main process (MCP glyph validation) */
+const NAMES_ID = 'virtual:phosphor-names';
 const WEIGHTS = [
   { dir: 'regular', suffix: '' },
   { dir: 'fill', suffix: '-fill' },
@@ -42,9 +44,12 @@ export function phosphorPlugin(opts: { coreDir: string }): Plugin {
   return {
     name: 'freeter-phosphor',
     resolveId(id) {
-      return id === META_ID || id === PATHS_ID ? '\0' + id : undefined;
+      return id === META_ID || id === PATHS_ID || id === NAMES_ID ? '\0' + id : undefined;
     },
     load(id) {
+      if (id === '\0' + NAMES_ID) {
+        return `export default ${JSON.stringify(load().map(i => i.name))};`;
+      }
       if (id === '\0' + META_ID) {
         const meta = load().map(i => [i.name, i.tags ?? [], i.categories ?? []]);
         return `export default ${JSON.stringify(meta)};`;

@@ -275,7 +275,7 @@ if (!app.requestSingleInstanceLock()) {
       httpRequest: performHttpRequest,
       openExternalUrl: url => shellProvider.openExternal(url),
       showNotification: showDesktopNotification,
-      backupNow: () => autoBackup.runNow(),
+      backupNow: opts => autoBackup.runNow(opts),
       execCmdLines: execCmdLinesInTerminalUseCase,
       // every window, after each one sent its pending edits (merged onto the MCP write)
       reloadRenderer: () => { void appWindows?.reloadAll(true); }

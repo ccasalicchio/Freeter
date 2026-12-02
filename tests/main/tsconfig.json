@@ -12,5 +12,9 @@
       "@testscommon/*": ["tests/common/*"],
       "@utils/*": ["tests/utils/*"],
     }
-  }
+  },
+  "include": [
+    "**/*.ts",
+    "../../src/main/phosphor.d.ts"
+  ]
 }

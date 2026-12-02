@@ -25,6 +25,8 @@ import { InstallPluginFromNpmUseCase, UninstallNpmPluginUseCase, UpdateNpmPlugin
 import { OpenPluginCatalogueLinkUseCase, SearchPluginCatalogueUseCase } from '@/application/useCases/plugins/pluginCatalogue';
 import { pendingPluginUpdates } from '@/base/plugins';
 import { PluginCatalogueEntry } from '@common/base/pluginCatalogue';
+import { CopyTextToClipboardUseCase } from '@/application/useCases/clipboard/copyTextToClipboard';
+import { buildMcpWslSetupText } from '@/base/mcpWslSetup';
 
 type Deps = {
   useAppState: UseAppState;
@@ -46,6 +48,7 @@ type Deps = {
   uninstallNpmPluginUseCase: UninstallNpmPluginUseCase;
   searchPluginCatalogueUseCase: SearchPluginCatalogueUseCase;
   openPluginCatalogueLinkUseCase: OpenPluginCatalogueLinkUseCase;
+  copyTextToClipboardUseCase: CopyTextToClipboardUseCase;
 }
 
 export function createApplicationSettingsViewModelHook({
@@ -68,6 +71,7 @@ export function createApplicationSettingsViewModelHook({
   uninstallNpmPluginUseCase,
   searchPluginCatalogueUseCase,
   openPluginCatalogueLinkUseCase,
+  copyTextToClipboardUseCase,
 }: Deps) {
   const appVersion = getAboutInfoUseCase().productInfo.version;
   const hotkeyOptions = getMainHotkeyOptionsUseCase();
@@ -136,6 +140,9 @@ export function createApplicationSettingsViewModelHook({
     // Browse plugins: install from a result is the regular install above
     const onSearchPluginCatalogue = useCallback((query: string, from: number) => searchPluginCatalogueUseCase(query, from), []);
     const onOpenPluginCatalogueLink = useCallback((entry: Pick<PluginCatalogueEntry, 'name' | 'repositoryUrl'>, url: string) => openPluginCatalogueLinkUseCase(entry, url), []);
+    // Settings > AI: WSL setup steps, copied for the user (Freeter runs none of them)
+    const mcpWslSetupText = appConfig ? buildMcpWslSetupText(appConfig.mcp.port, appConfig.mcp.token) : '';
+    const onCopyMcpWslSetupClick = useCallback(() => copyTextToClipboardUseCase(mcpWslSetupText), [mcpWslSetupText]);
     // update notices: still-pending ones only (an Update or Uninstall clears them)
     const pluginUpdates = useMemo(() => pendingPluginUpdates(plugins, pluginUpdatesFound), [plugins, pluginUpdatesFound]);
 
@@ -149,6 +156,8 @@ export function createApplicationSettingsViewModelHook({
       onSearchPluginCatalogue,
       onOpenPluginCatalogueLink,
       pluginUpdates,
+      mcpWslSetupText,
+      onCopyMcpWslSetupClick,
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,

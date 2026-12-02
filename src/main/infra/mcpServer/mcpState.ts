@@ -473,7 +473,13 @@ export function duplicateWorkflowInState(
   return { workflowId: newWorkflowId, clonedWidgetIds };
 }
 
-export function listWidgets(state: AppStateDoc, workflowId: string) {
+/**
+ * The widgets of a workflow with id, type, name and rect; with
+ * `includeSettings`, also each widget's settings, masked like
+ * freeter_get_widget (maskWidgetSettings). Password vaults never include
+ * their settings (get_widget refuses them).
+ */
+export function listWidgets(state: AppStateDoc, workflowId: string, opts: { includeSettings?: boolean } = {}) {
   const workflow = state.obj.entities.workflows[workflowId];
   if (!workflow) {
     return null;
@@ -481,7 +487,16 @@ export function listWidgets(state: AppStateDoc, workflowId: string) {
   return workflow.layout
     .map(item => {
       const w = state.obj.entities.widgets[item.widgetId];
-      return w ? { id: w.id, type: w.type, name: w.coreSettings.name ?? '', rect: item.rect } : null;
+      if (!w) {
+        return null;
+      }
+      const base = { id: w.id, type: w.type, name: w.coreSettings.name ?? '', rect: item.rect };
+      if (!opts.includeSettings) {
+        return base;
+      }
+      return w.type === 'password-vault'
+        ? { ...base, settings: null, settingsNote: 'Password vault widgets are not readable over MCP.' }
+        : { ...base, settings: maskWidgetSettings(w.type, w.settings as Record<string, unknown>) };
     })
     .filter((w): w is NonNullable<typeof w> => w !== null);
 }
@@ -555,39 +570,139 @@ export function moveWidgetInState(
   return undefined;
 }
 
+export interface GridRect { x: number; y: number; w: number; h: number }
+
+const rectValuesError = 'rect values must be non-negative integers with w/h >= 1';
+
+function isValidRect(rect: GridRect): boolean {
+  return [rect.x, rect.y, rect.w, rect.h].every(n => Number.isInteger(n) && n >= 0) && rect.w >= 1 && rect.h >= 1;
+}
+
+/** true when two grid rects share at least one cell */
+export function rectsOverlap(a: GridRect, b: GridRect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+function describeWidget(state: AppStateDoc, widgetId: string, rect: GridRect): string {
+  const name = state.obj.entities.widgets[widgetId]?.coreSettings.name ?? '';
+  return `widget "${name}" (id ${widgetId}) at x ${rect.x}, y ${rect.y}, w ${rect.w}, h ${rect.h}`;
+}
+
 /**
- * Sets the grid rect (x, y, w, h) of a widget's layout item.
- * Returns an error string on failure.
+ * The renderer's grid resolves a collision by pushing widgets around, so a
+ * rect that overlaps another widget would silently scramble the tab. Returns
+ * an error naming the first widget `rect` overlaps (other than `widgetId`).
+ */
+function overlapError(
+  state: AppStateDoc,
+  layout: { widgetId: string; rect: GridRect }[],
+  widgetId: string,
+  rect: GridRect
+): string | undefined {
+  const hit = layout.find(item => item.widgetId !== widgetId && rectsOverlap(item.rect, rect));
+  return hit
+    ? `the rect overlaps ${describeWidget(state, hit.widgetId, hit.rect)}; move or resize that widget first, or set the whole tab at once with freeter_set_layout`
+    : undefined;
+}
+
+/**
+ * Sets the grid rect (x, y, w, h) of a widget's layout item. Refuses a rect
+ * that overlaps another widget of the tab (overlaps that already exist
+ * between other widgets don't block it). Returns an error string on failure.
  */
 export function resizeWidgetInState(
   state: AppStateDoc,
   widgetId: string,
-  rect: { x: number; y: number; w: number; h: number }
+  rect: GridRect
 ): string | undefined {
-  if ([rect.x, rect.y, rect.w, rect.h].some(n => !Number.isInteger(n) || n < 0) || rect.w < 1 || rect.h < 1) {
-    return 'rect values must be non-negative integers with w/h >= 1';
+  if (!isValidRect(rect)) {
+    return rectValuesError;
   }
   const workflow = Object.values(state.obj.entities.workflows)
     .find(w => w.layout.some(item => item.widgetId === widgetId));
   if (!workflow) {
     return `widget ${widgetId} is not placed in any workflow`;
   }
+  const err = overlapError(state, workflow.layout, widgetId, rect);
+  if (err) {
+    return err;
+  }
   workflow.layout = workflow.layout.map(item => item.widgetId === widgetId ? { ...item, rect: { ...rect } } : item);
   return undefined;
 }
 
-/** places a new widget below the lowest row of the workflow layout */
+/**
+ * Sets the rects of several widgets of one workflow at once, so widgets can
+ * swap places. Only the end state is checked: no listed widget may overlap
+ * another widget of the tab (overlaps that already exist between widgets that
+ * are not listed don't block it). Widgets not listed keep their rect.
+ * Returns an error string on failure, and then changes nothing.
+ */
+export function setLayoutInState(
+  state: AppStateDoc,
+  workflowId: string,
+  items: { widgetId: string; rect: GridRect }[]
+): string | undefined {
+  const workflow = state.obj.entities.workflows[workflowId];
+  if (!workflow) {
+    return `workflow ${workflowId} not found`;
+  }
+  if (items.length === 0) {
+    return 'no widgets given';
+  }
+  const placed = new Set(workflow.layout.map(item => item.widgetId));
+  const newRects = new Map<string, GridRect>();
+  for (const { widgetId, rect } of items) {
+    if (!placed.has(widgetId)) {
+      return `widget ${widgetId} is not in workflow ${workflowId}`;
+    }
+    if (newRects.has(widgetId)) {
+      return `widget ${widgetId} is listed twice`;
+    }
+    if (!isValidRect(rect)) {
+      return `${rectValuesError} (widget ${widgetId})`;
+    }
+    newRects.set(widgetId, { x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+  }
+  const endLayout = workflow.layout.map(item => ({ widgetId: item.widgetId, rect: newRects.get(item.widgetId) ?? item.rect }));
+  for (const [widgetId, rect] of newRects) {
+    const hit = endLayout.find(item => item.widgetId !== widgetId && rectsOverlap(item.rect, rect));
+    if (hit) {
+      return `${describeWidget(state, widgetId, rect)} would overlap ${describeWidget(state, hit.widgetId, hit.rect)}`;
+    }
+  }
+  workflow.layout = workflow.layout.map(item => newRects.has(item.widgetId)
+    ? { ...item, rect: newRects.get(item.widgetId) as GridRect }
+    : item);
+  return undefined;
+}
+
+/**
+ * Creates a widget in a workflow: at `rect` when given (refused if it overlaps
+ * another widget), else 4x4 below the lowest row of the layout.
+ * Returns null when the workflow doesn't exist, `{ error }` for a bad rect.
+ */
 export function createWidgetInState(
   state: AppStateDoc,
   workflowId: string,
   type: string,
   name: string,
   settings: Record<string, unknown>,
-  generateId: () => string
-): { widgetId: string } | null {
+  generateId: () => string,
+  rect?: GridRect
+): { widgetId: string } | { error: string } | null {
   const workflow = state.obj.entities.workflows[workflowId];
   if (!workflow) {
     return null;
+  }
+  if (rect) {
+    if (!isValidRect(rect)) {
+      return { error: rectValuesError };
+    }
+    const err = overlapError(state, workflow.layout, '', rect);
+    if (err) {
+      return { error: err };
+    }
   }
   const widgetId = generateId();
   state.obj.entities.widgets[widgetId] = {
@@ -599,7 +714,7 @@ export function createWidgetInState(
   const maxY = workflow.layout.reduce((m, item) => Math.max(m, item.rect.y + item.rect.h), 0);
   workflow.layout = [
     ...workflow.layout,
-    { id: generateId(), widgetId, rect: { x: 0, y: maxY, w: 4, h: 4 } }
+    { id: generateId(), widgetId, rect: rect ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : { x: 0, y: maxY, w: 4, h: 4 } }
   ];
   return { widgetId };
 }

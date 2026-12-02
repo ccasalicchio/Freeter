@@ -59,6 +59,8 @@ export function createApplicationSettingsComponent({
       onPluginEnabledChange,
       onReloadPluginsClick,
       onOpenPluginsFolderClick,
+      mcpWslSetupText,
+      onCopyMcpWslSetupClick,
       includePrereleases,
       updateChecking,
       updateStatusText,
@@ -75,6 +77,7 @@ export function createApplicationSettingsComponent({
 
     // Install from npm: a small inline form (native dialogs have no text input)
     const [npmFormOpen, setNpmFormOpen] = useState(false);
+    const [wslSetupCopied, setWslSetupCopied] = useState(false);
     const [npmName, setNpmName] = useState('');
     const [npmVersion, setNpmVersion] = useState('');
     const [npmBusy, setNpmBusy] = useState(false);
@@ -476,7 +479,7 @@ export function createApplicationSettingsComponent({
           <SettingBlock
             titleForId='mcp-allow-actions'
             title='Allow AI to Trigger Actions'
-            moreInfo='Let MCP clients make things happen outside Freeter: fire a Webhook Button, open a Link Opener in your default browser, show a desktop notification, or run a backup now. Off by default. Every action uses only what the widget already has saved; the AI cannot supply URLs or commands. Commander widgets are never run.'
+            moreInfo='Let MCP clients make things happen outside Freeter: fire a Webhook Button, open a Link Opener in your default browser, or show a desktop notification. Off by default. (Taking a backup is always allowed: it only adds a new file to your backup folder.) Every action uses only what the widget already has saved; the AI cannot supply URLs or commands. Commander widgets are never run.'
           >
             <div>
               <label>
@@ -521,6 +524,19 @@ export function createApplicationSettingsComponent({
                 }
               }
             }, null, 2)} />
+          </SettingBlock>
+          <SettingBlock
+            titleForId='mcp-wsl-setup'
+            title='Connecting from WSL'
+            moreInfo='WSL runs on its own network, so an MCP client in WSL cannot reach 127.0.0.1 of Windows by default. These are the steps (Freeter does not run any of them): mirrored networking if your Windows has it, or else allowing connections from WSL plus a firewall rule for the WSL network only.'
+          >
+            <textarea id='mcp-wsl-setup' readOnly rows={12} value={mcpWslSetupText} />
+            <div>
+              <button onClick={() => {
+                void onCopyMcpWslSetupClick().then(() => setWslSetupCopied(true), () => setWslSetupCopied(false));
+              }}>Copy WSL Setup</button>
+              {wslSetupCopied && <span role='status'>{' Copied.'}</span>}
+            </div>
           </SettingBlock>
         </div>
         <div className={clsx(styles['settings-tab-panel'], tab === 'plugins' && styles['is-active'])}>
