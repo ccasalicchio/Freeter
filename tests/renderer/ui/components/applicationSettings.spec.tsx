@@ -57,6 +57,7 @@ async function setup(
   const searchPluginCatalogueUseCase = jest.fn(opts?.search
     ?? (async (_q: string, _from?: number): Promise<PluginCatalogueSearchResult> => ({ ok: true, page: { entries: [], total: 0, from: 0 } })));
   const openPluginCatalogueLinkUseCase = jest.fn((_e: Pick<PluginCatalogueEntry, 'name' | 'repositoryUrl'>, _url: string) => true);
+  const copyTextToClipboardUseCase = jest.fn(async (_text: string) => undefined);
   const getAboutInfoUseCase = jest.fn(() => ({
     productInfo: {
       version: opts?.appVersion ?? '3.0.0-alpha.1', builtAt: '', commitHash: '',
@@ -85,6 +86,7 @@ async function setup(
     uninstallNpmPluginUseCase,
     searchPluginCatalogueUseCase,
     openPluginCatalogueLinkUseCase,
+    copyTextToClipboardUseCase,
   })
 
   const ApplicationSettings = createApplicationSettingsComponent({
@@ -112,6 +114,7 @@ async function setup(
     uninstallNpmPluginUseCase,
     searchPluginCatalogueUseCase,
     openPluginCatalogueLinkUseCase,
+    copyTextToClipboardUseCase,
   }
 }
 
@@ -354,6 +357,29 @@ describe('<ApplicationSettings />', () => {
       expect(applyUpdatesConfigUseCase).toHaveBeenCalledWith(updates);
     })
   })
+  describe('MCP: connecting from WSL', () => {
+    it('shows the WSL steps for the current port and token, and copies them', async () => {
+      const { copyTextToClipboardUseCase } = await setup(fixtureAppState({
+        ui: {
+          modalScreens: fixtureModalScreens({
+            data: fixtureModalScreensData({
+              applicationSettings: fixtureApplicationSettings({
+                appConfig: fixtureAppConfig({ mcp: { enabled: true, port: 40001, token: 'tok-123', allowExternal: false, allowActions: false } }),
+              })
+            })
+          })
+        }
+      }));
+      const text = (screen.getByRole('textbox', { name: /Connecting from WSL/ }) as HTMLTextAreaElement).value;
+      expect(text).toContain('networkingMode=mirrored');
+      expect(text).toContain('http://127.0.0.1:40001/mcp --header "Authorization: Bearer tok-123"');
+      expect(text).toContain('-LocalPort 40001 -InterfaceAlias "vEthernet (WSL*"');
+      fireEvent.click(screen.getByRole('button', { name: 'Copy WSL Setup' }));
+      expect(copyTextToClipboardUseCase).toHaveBeenCalledWith(text);
+      expect(await screen.findByText(/Copied\./)).toBeInTheDocument();
+    })
+  });
+
   describe('Plugins', () => {
     const counter: PluginInfo = {
       dir: 'counter', path: '/data/plugins/counter', status: 'disabled', hash: 'a'.repeat(64),
