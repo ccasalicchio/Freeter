@@ -7,6 +7,8 @@
   "changesets": [
     "import-reload",
     "larger-toolbar-icons",
+    "mcp-handoff-fixes",
+    "mcp-wsl-setup",
     "plugin-provenance-catalogue",
     "quick-menu",
     "shelf-hide-names",
