@@ -13,6 +13,11 @@ export function fixtureSettings(settings: Partial<Settings>): Settings {
     endDesktop: true,
     endSound: '',
     endSoundVol: 80,
+    quickPicks: [],
+    breakMins: 5,
+    longBreakMins: 15,
+    longBreakEvery: 4,
+    cycleAutoStart: false,
     ...settings
   }
 }

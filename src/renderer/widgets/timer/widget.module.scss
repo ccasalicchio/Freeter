@@ -40,3 +40,43 @@
 .timer-button {
   max-width: 120px;
 }
+
+.timer-phase {
+  font-size: 12px;
+  color: var(--freeter-mutedText);
+}
+
+.timer-skip {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--freeter-mutedText);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.timer-picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 4px;
+}
+
+.timer-pick {
+  min-width: 32px;
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 10px;
+  border: 1px solid var(--freeter-inputBorder, #444);
+  background: var(--freeter-inputBackground, #313131);
+  color: var(--freeter-componentColor);
+  cursor: pointer;
+
+  &[aria-pressed='true'] {
+    border-color: var(--freeter-primary, #2488DB);
+    color: var(--freeter-primary, #2488DB);
+  }
+}
