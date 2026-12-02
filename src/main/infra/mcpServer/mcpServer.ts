@@ -19,6 +19,8 @@ import { DataStorage } from '@common/application/interfaces/dataStorage';
 import { ObjectManager } from '@common/base/objectManager';
 import { logToFile } from '@/infra/logger/fileLog';
 import { forceUtf8Charset } from '@/infra/mcpServer/utf8Charset';
+import { glyphSettingError, searchGlyphs } from '@/infra/mcpServer/glyphCatalog';
+import phosphorNamesList from 'virtual:phosphor-names';
 import {
   parseAppState, listProjects, listWorkflows, listWidgets, getWidget, createWidgetInState,
   switchProjectInState, switchWorkflowInState, reorderWorkflowsInState, setWorkflowArchivedInState,
@@ -94,6 +96,8 @@ type Deps = {
 function textResult(data: unknown) {
   return { content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] };
 }
+
+const phosphorNames: ReadonlySet<string> = new Set(phosphorNamesList);
 
 /** a widget's grid position and size, in grid cells */
 const gridRectSchema = z.object({
@@ -646,6 +650,10 @@ export function createFreeterMcpServer({
       if (type === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);
       }
+      const glyphErr = glyphSettingError(settings, phosphorNames);
+      if (glyphErr) {
+        return errorResult(glyphErr);
+      }
       const settingsToWrite = encryptSecrets(type, settings ?? {});
       if (!settingsToWrite) {
         return errorResult(encryptFailedMessage);
@@ -871,6 +879,14 @@ export function createFreeterMcpServer({
       inputSchema: {}
     }, async () => textResult(getAppInfo(await readState(), { version: appVersion, dataDir })));
 
+    server.registerTool('freeter_list_glyphs', {
+      description: 'Lists the icon gallery\'s glyph ids, for the "glyph" setting of link-opener (with iconMode "glyph"), app-launcher and webhook-button widgets. Filter with query (matches id or name, e.g. "git", "cloud"). Built-in ids (IcoMoon like "link", Tabler "tb-*", Bootstrap) come first, then Phosphor "ph-<name>" (add "-fill" for the filled variant). freeter_create_widget / freeter_update_widget refuse unknown glyph ids.',
+      inputSchema: {
+        query: z.string().optional().describe('Text to match in the glyph id or name (optional)'),
+        limit: z.number().int().min(1).max(2000).optional().describe('Most glyphs to return (default 200)')
+      }
+    }, async ({ query, limit }) => textResult(searchGlyphs(query ?? '', phosphorNamesList, limit ?? 200)));
+
     server.registerTool('freeter_set_theme', {
       description: `Switches the UI theme. Valid ids: ${validThemeIds.join(', ')} ("auto" follows the OS light/dark setting). Undoable via freeter_undo.`,
       inputSchema: { themeId: z.string().describe(`Theme id: ${validThemeIds.join(', ')}`) }
@@ -946,6 +962,10 @@ export function createFreeterMcpServer({
       }
       if (widgetType === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);
+      }
+      const glyphErr = glyphSettingError(settings, phosphorNames);
+      if (glyphErr) {
+        return errorResult(glyphErr);
       }
       const settingsToWrite = settings && widgetType !== undefined ? encryptSecrets(widgetType, settings) : settings;
       if (settingsToWrite === null) {

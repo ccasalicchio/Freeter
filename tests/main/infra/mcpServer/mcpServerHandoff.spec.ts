@@ -224,3 +224,34 @@ describe('MCP server: bulk read with masked secrets', () => {
     }
   });
 });
+
+describe('MCP server: glyph ids', () => {
+  it('freeter_update_widget and freeter_create_widget refuse an unknown glyph and accept real ones', async () => {
+    const t = await setup();
+    try {
+      const bad = await t.call('freeter_update_widget', { widgetId: 'A', settings: { glyph: 'tb-not-real' } });
+      expect(bad.isError).toBe(true);
+      expect(bad.text).toMatch(/not a glyph of the icon gallery/);
+      expect((await t.readState()).entities.widgets.A.settings.glyph).toBe('link');
+      for (const glyph of ['cloud', 'tb-bolt', 'ph-rocket-fill']) {
+        expect((await t.call('freeter_update_widget', { widgetId: 'A', settings: { glyph } })).isError).toBe(false);
+      }
+      expect((await t.readState()).entities.widgets.A.settings.glyph).toBe('ph-rocket-fill');
+      const badCreate = await t.call('freeter_create_widget', { workflowId: 'W1', type: 'link-opener', name: 'L', settings: { iconMode: 'glyph', glyph: 'nope' } });
+      expect(badCreate.isError).toBe(true);
+    } finally {
+      await t.teardown();
+    }
+  });
+
+  it('freeter_list_glyphs searches the gallery', async () => {
+    const t = await setup();
+    try {
+      const res = JSON.parse((await t.call('freeter_list_glyphs', { query: 'hourglass' })).text);
+      expect(res.glyphs.map((g: { id: string }) => g.id)).toContain('tb-hourglass');
+      expect(res.glyphs.map((g: { id: string }) => g.id)).toContain('ph-hourglass');
+    } finally {
+      await t.teardown();
+    }
+  });
+});
