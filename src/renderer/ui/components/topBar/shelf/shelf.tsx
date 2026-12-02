@@ -22,6 +22,7 @@ export function createShelfComponent({
     const {
       env,
       isEditMode,
+      showNames,
       widgetsById,
       widgetTypesById,
       widgetList,
@@ -70,6 +71,7 @@ export function createShelfComponent({
           widget={widget}
           widgetType={widgetType}
           isEditMode={isEditMode}
+          showName={showNames}
           isDragging={item.id===dndSourceListItemId}
           isDropArea={isEditMode && item.id===dndTargetListItemId}
           onDragStart={onItemDragStart}

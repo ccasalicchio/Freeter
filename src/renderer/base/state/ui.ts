@@ -261,6 +261,7 @@ export function createUiState(): UiState {
       autoBackup: createDefaultAutoBackupConfig(),
       launchAtStartup: false,
       reopenWindowsOnStartup: true,
+      shelfShowNames: true,
       mcp: createDefaultMcpConfig(),
       shortcuts: createDefaultShortcutsConfig(),
       themeOverrides: {},

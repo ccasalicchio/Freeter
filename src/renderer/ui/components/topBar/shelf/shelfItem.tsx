@@ -24,6 +24,7 @@ export function createShelfItemComponent({
       widgetName,
       widgetIconSvg,
       widgetIconColor,
+      isIconOnly,
       env,
       isEditMode,
       // isDragging,
@@ -44,7 +45,10 @@ export function createShelfItemComponent({
           styles['shelf-item'],
           // isDragging && styles['is-dragging'],
           isDropArea && styles['is-drop-area'],
+          isIconOnly && styles['is-icon-only'],
         )}
+        title={isIconOnly ? widgetName : undefined}
+        aria-label={isIconOnly ? widgetName : undefined}
         onContextMenu={onContextMenuHandler}
         tabIndex={0}
         ref={shelfItemEl}
@@ -66,7 +70,7 @@ export function createShelfItemComponent({
               style={widgetIconColor ? { color: widgetIconColor, fill: widgetIconColor } : undefined}
             />
           )}
-          {widgetName}
+          {!isIconOnly && widgetName}
         </div>
         <div
           className={styles['shelf-item-widget-box']}

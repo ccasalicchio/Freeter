@@ -20,6 +20,7 @@ const appConfig: AppConfig = {
   },
   launchAtStartup: false,
   reopenWindowsOnStartup: true,
+  shelfShowNames: true,
   mcp: { enabled: false, port: 39587, token: '', allowExternal: false, allowActions: false },
   shortcuts: { projectSwitch: 'ctrl', workflowSwitch: 'alt', editModeToggle: 'ctrl+e' },
   themeOverrides: {},

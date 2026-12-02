@@ -317,6 +317,14 @@ describe('<ApplicationSettings />', () => {
       }));
     })
 
+    it('stores the "Show widget names on Shelf buttons" setting (default on)', async () => {
+      const { updateApplicationSettingsUseCase } = await setup(stateWithSettings());
+      const cb = screen.getByRole('checkbox', { name: /Show widget names on Shelf buttons/ });
+      expect(cb).toBeChecked();
+      fireEvent.click(cb);
+      expect(updateApplicationSettingsUseCase).toHaveBeenLastCalledWith(expect.objectContaining({ shelfShowNames: false }));
+    })
+
     it('Check now runs a check with the channel being edited', async () => {
       const { checkForUpdatesNowUseCase } = await setup(stateWithSettings({ checkAutomatically: true, includePrereleases: true, dismissedVersion: '', checkPlugins: true }));
       fireEvent.click(screen.getByRole('button', { name: 'Check now' }));

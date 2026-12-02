@@ -15,6 +15,7 @@ import { fixtureWidgetAInColl, fixtureWidgetBInColl } from '@tests/base/state/fi
 import { fixtureWidgetTypeAInColl, fixtureWidgetTypeBInColl } from '@tests/base/state/fixtures/entitiesState';
 import { fixtureDragDropFromPaletteAdd, fixtureDragDropFromTopBarList, fixtureDragDropFromWorktableLayout, fixtureDragDropNotDragging, fixtureDragDropOverTopBarList } from '@tests/base/state/fixtures/dragDropState';
 import { fixtureShelf } from '@tests/base/state/fixtures/shelf';
+import { fixtureAppConfig } from '@tests/base/fixtures/appConfig';
 import { fixtureAppStore } from '@tests/data/fixtures/appStore';
 import { AppState } from '@/base/state/app';
 import { fixtureWidgetCoreSettingsA, fixtureWidgetCoreSettingsB } from '@tests/base/fixtures/widget';
@@ -196,6 +197,46 @@ describe('<Shelf />', () => {
     expect(icons.length).toBe(1);
     expect(icons[0].parentElement).toHaveTextContent('Tools');
     expect(icons[0]).toHaveStyle({ color: '#ff0000' });
+  })
+
+  it('should show only the icon, with the name as tooltip, when names are turned off; a button without an icon keeps its name', async () => {
+    const idA = 'W-A';
+    const idB = 'W-B';
+    const { comp } = await setup(fixtureAppState({
+      entities: {
+        widgetTypes: {
+          ...fixtureWidgetTypeAInColl({ id: 'TYPE-ID-A' }),
+        },
+        widgets: {
+          ...fixtureWidgetAInColl({
+            id: idA,
+            type: 'TYPE-ID-A',
+            coreSettings: fixtureWidgetCoreSettingsA({ name: 'Tools', icon: { glyph: 'rocket', color: '' } })
+          }),
+          ...fixtureWidgetBInColl({
+            id: idB,
+            type: 'TYPE-ID-A',
+            coreSettings: fixtureWidgetCoreSettingsB({ name: 'Plain' })
+          }),
+        }
+      },
+      ui: {
+        appConfig: fixtureAppConfig({ shelfShowNames: false }),
+        shelf: fixtureShelf({
+          widgetList: [
+            fixtureWidgetListItemA({ widgetId: idA }),
+            fixtureWidgetListItemB({ widgetId: idB }),
+          ]
+        })
+      }
+    }));
+
+    const iconOnly = screen.getByRole('listitem', { name: 'Tools' });
+    expect(iconOnly).toHaveAttribute('title', 'Tools');
+    expect(iconOnly.querySelector('.shelf-item-caption')).not.toHaveTextContent('Tools');
+    expect(iconOnly.querySelector('.shelf-item-icon')).toBeInTheDocument();
+    expect(screen.getByText('Plain')).toBeInTheDocument();
+    expect(comp.container.querySelectorAll('.is-icon-only').length).toBe(1);
   })
 
   it('should display Widget components with right id params', async () => {
