@@ -5,8 +5,10 @@
     "freeter": "3.0.0-alpha.1"
   },
   "changesets": [
+    "import-reload",
     "plugin-provenance-catalogue",
     "quick-menu",
+    "shelf-icons",
     "sprint-7-gaps",
     "text-box-scroll",
     "text-box-selection"

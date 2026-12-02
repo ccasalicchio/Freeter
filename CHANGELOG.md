@@ -1,5 +1,15 @@
 # freeter
 
+## 3.0.0-alpha.5
+
+### Minor Changes
+
+- Shelf buttons can show an icon: pick one (and its color) under Icon in a widget's settings, from the same icon gallery as project icons, or remove it. The Freeter 1 import gives its toolbar buttons icons (timer, tools, commands, links, searches).
+
+### Patch Changes
+
+- Importing a profile or Freeter 1 data shows the result right away again: the window that ran the import now reloads too (it kept showing the old state until Freeter was restarted).
+
 ## 3.0.0-alpha.4
 
 ### Minor Changes
