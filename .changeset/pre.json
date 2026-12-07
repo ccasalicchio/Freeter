@@ -7,6 +7,7 @@
   "changesets": [
     "import-reload",
     "larger-toolbar-icons",
+    "link-opener-browsers",
     "mcp-handoff-fixes",
     "mcp-wsl-setup",
     "plugin-provenance-catalogue",
