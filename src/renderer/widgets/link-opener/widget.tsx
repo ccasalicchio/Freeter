@@ -47,7 +47,7 @@ function WidgetComp({settings, widgetApi}: WidgetReactComponentProps<Settings>) 
   return urls.length>0
     ? <Button
         onClick={_ => urls.forEach(url => settings.browserPath
-          ? shell.openApp(settings.browserPath, [url])
+          ? shell.openApp(settings.browserPath, [...settings.browserArgs, url])
           : shell.openExternalUrl(url))}
         iconSvg={glyphSvg || openLinkSvg}
         iconUrl={effectiveIconUrl || undefined}

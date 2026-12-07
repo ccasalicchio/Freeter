@@ -74,6 +74,7 @@ import { createWorktableViewModelHook } from '@/ui/components/worktable/worktabl
 import { createAppViewModelHook } from '@/ui/components/app/appViewModel';
 import { createUpdateWidgetCoreSettingsUseCase } from '@/application/useCases/widgetSettings/updateWidgetCoreSettings';
 import { createGetWidgetSettingsApiUseCase } from '@/application/useCases/widgetSettings/getWidgetSettingsApi';
+import { createInstalledBrowsersProvider } from '@/infra/installedBrowsersProvider/installedBrowsersProvider';
 import { createOpenWorkflowSettingsUseCase } from '@/application/useCases/workflowSettings/openWorkflowSettings';
 import { createWorkflowSettingsComponent, createWorkflowSettingsViewModelHook } from '@/ui/components/workflowSettings';
 import { createCloseWorkflowSettingsUseCase } from '@/application/useCases/workflowSettings/closeWorkflowSettings';
@@ -255,7 +256,8 @@ async function createUseCases(store: ReturnType<typeof createStore>, windowInfo:
   const getWidgetSettingsApiUseCase = createGetWidgetSettingsApiUseCase({
     ...deps,
     dialogProvider: osDialogProvider,
-    openAppManagerUseCase
+    openAppManagerUseCase,
+    installedBrowsersProvider: createInstalledBrowsersProvider(),
   });
   const updateWidgetCoreSettingsUseCase = createUpdateWidgetCoreSettingsUseCase(deps);
 

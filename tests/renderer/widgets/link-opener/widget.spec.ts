@@ -63,6 +63,21 @@ describe('Link Opener Widget', () => {
     expect(openExternalUrl).toHaveBeenNthCalledWith(2, 'test://url2');
   })
 
+  it('should open each url with the chosen browser and its arguments', async () => {
+    const openApp = jest.fn();
+    const openExternalUrl = jest.fn();
+    const { userEvent } = setupSut(
+      fixtureSettings({ urls: ['test://url1', 'test://url2'], browserPath: '/usr/bin/flatpak', browserArgs: ['run', 'org.mozilla.firefox'] }),
+      { mockWidgetApi: { shell: { openApp, openExternalUrl } } }
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /open links/i }))
+
+    expect(openExternalUrl).not.toBeCalled();
+    expect(openApp).toHaveBeenNthCalledWith(1, '/usr/bin/flatpak', ['run', 'org.mozilla.firefox', 'test://url1']);
+    expect(openApp).toHaveBeenNthCalledWith(2, '/usr/bin/flatpak', ['run', 'org.mozilla.firefox', 'test://url2']);
+  })
+
   describe('favicon icon mode', () => {
     it('should render the favicon of a single URL via the freeter-file favicon protocol', () => {
       const url = 'https://example.com/some/page';

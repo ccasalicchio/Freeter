@@ -8,6 +8,7 @@
  * These interfaces define the communication layer between widgets and the Freeter application.
  */
 
+import { InstalledBrowser } from '@common/base/installedBrowsers';
 import { EntityId } from '@/base/entity';
 import { WidgetContextMenuFactory } from '@/base/widget';
 import { ActionBarItems } from './actionBar';
@@ -181,5 +182,9 @@ export interface WidgetSettingsApi<TSettings> {
     showAppManager: () => void;
     showOpenFileDialog: (cfg: OpenFileDialogConfig) => Promise<OpenDialogResult>;
     showOpenDirDialog: (cfg: OpenDirDialogConfig) => Promise<OpenDialogResult>;
+  }
+  readonly browsers: {
+    /** the web browsers installed on this computer */
+    listInstalled: () => Promise<InstalledBrowser[]>;
   }
 }

@@ -13,6 +13,7 @@ export function fixtureSettings(settings: Partial<Settings>): Settings {
     glyph: 'link',
     glyphColor: '',
     browserPath: '',
+    browserArgs: [],
     ...settings
   }
 }

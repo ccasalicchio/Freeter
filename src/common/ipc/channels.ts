@@ -23,6 +23,7 @@ import { RunSnippetResult } from '@common/base/snippetRunner';
 import { UpdateCheckConfig, UpdateCheckResult } from '@common/base/updateCheck';
 import { MessageBoxConfig, MessageBoxResult, OpenDialogResult, OpenDirDialogConfig, OpenFileDialogConfig, SaveDialogResult, SaveFileDialogConfig } from '@common/base/dialog';
 import { FsListDirResult } from '@common/base/fsEntries';
+import { InstalledBrowser } from '@common/base/installedBrowsers';
 import { DownloadInfo, DownloadSavePolicy } from '@common/base/download';
 import { AppStatePatch } from '@common/base/appStatePatch';
 import { WindowInfo } from '@common/base/windowInfo';
@@ -80,6 +81,11 @@ export type IpcPopupOsContextMenuRes = number | undefined;
 export const ipcShellOpenAppChannel = makeIpcChannelName('shell-open-app');
 export type IpcShellOpenAppArgs = [appPath: string, args?: string[]];
 export type IpcShellOpenAppRes = void;
+
+/** the web browsers installed on this computer (Link Opener settings) */
+export const ipcListInstalledBrowsersChannel = makeIpcChannelName('browsers-list-installed');
+export type IpcListInstalledBrowsersArgs = [];
+export type IpcListInstalledBrowsersRes = InstalledBrowser[];
 
 export const ipcShellOpenExternalUrlChannel = makeIpcChannelName('shell-open-external-url');
 export type IpcShellOpenExternalUrlArgs = [url: string];

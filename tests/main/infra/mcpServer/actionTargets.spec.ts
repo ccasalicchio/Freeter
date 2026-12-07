@@ -4,7 +4,8 @@
  */
 
 import {
-  actionTargetValues, addLiveTargetHashes, createEmptyActionTargetStore, hashActionTarget, keepCommanderOptInUserOnly, maxActionTargetHashesPerWidget,
+  actionTargetValues, addLiveTargetHashes, createEmptyActionTargetStore, hashActionTarget, keepCommanderOptInUserOnly, keepLinkOpenerBrowserUserOnly,
+  maxActionTargetHashesPerWidget,
   mcpWrittenTargets, parseActionTargetStore, pruneActionTargetStore, recordMcpTargetWrites
 } from '@/infra/mcpServer/actionTargets';
 import { AppStateDoc } from '@/infra/mcpServer/mcpState';
@@ -99,5 +100,25 @@ describe('actionTargets', () => {
     expect(keepCommanderOptInUserOnly(next, current).sort()).toEqual(['NEW', 'WAS_OFF']);
     expect(next.obj.entities.widgets.ON.settings.allowAiRun).toBe(true);
     expect(next.obj.entities.widgets.NEW.settings.allowAiRun).toBe(false);
+  });
+
+  it('keepLinkOpenerBrowserUserOnly should put back the browser the user chose', () => {
+    const lo = (browser: Record<string, unknown>) => ({ type: 'link-opener', settings: { urls: ['https://a'], ...browser } });
+    const chrome = { browserPath: '/usr/bin/chrome', browserArgs: [] };
+    const next = state({
+      SAME: lo(chrome),
+      CHANGED: lo({ browserPath: '/bin/sh', browserArgs: ['-c', 'x'] }),
+      NEW: lo({ browserPath: '/bin/sh' }),
+      CLONE: lo(chrome),
+      CLONE_CHANGED: lo({ browserPath: '/bin/sh', browserArgs: [] }),
+      PLAIN_NEW: lo({}),
+    });
+    const current = state({ SAME: lo(chrome), CHANGED: lo(chrome), SRC: lo(chrome) });
+    expect(keepLinkOpenerBrowserUserOnly(next, current, { CLONE: 'SRC', CLONE_CHANGED: 'SRC' }).sort()).toEqual(['CHANGED', 'CLONE_CHANGED', 'NEW']);
+    const w = next.obj.entities.widgets;
+    expect(w.CHANGED.settings).toEqual({ urls: ['https://a'], ...chrome });
+    expect(w.CLONE_CHANGED.settings).toEqual({ urls: ['https://a'], ...chrome });
+    expect(w.NEW.settings).toEqual({ urls: ['https://a'] });
+    expect(w.CLONE.settings).toEqual({ urls: ['https://a'], ...chrome });
   });
 });

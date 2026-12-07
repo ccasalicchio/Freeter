@@ -9,17 +9,20 @@ import { DialogProvider } from '@/application/interfaces/dialogProvider';
 import { modalScreensStateActions } from '@/base/state/actions';
 import { WidgetSettings } from '@/base/widget';
 import { OpenAppManagerUseCase } from '@/application/useCases/appManager/openAppManager';
+import { InstalledBrowsersProvider } from '@/application/interfaces/installedBrowsersProvider';
 
 interface Deps {
   appStore: AppStore;
   dialogProvider: DialogProvider;
   openAppManagerUseCase: OpenAppManagerUseCase;
+  installedBrowsersProvider: InstalledBrowsersProvider;
 }
 
 export function createGetWidgetSettingsApiUseCase({
   appStore,
   dialogProvider,
   openAppManagerUseCase,
+  installedBrowsersProvider,
 }: Deps) {
   function getWidgetSettingsApiUseCase() {
     const settingsApi: WidgetSettingsApi<WidgetSettings> = {
@@ -46,6 +49,9 @@ export function createGetWidgetSettingsApiUseCase({
         showAppManager: () => openAppManagerUseCase(),
         showOpenDirDialog: cfg => dialogProvider.showOpenDirDialog(cfg),
         showOpenFileDialog: cfg => dialogProvider.showOpenFileDialog(cfg),
+      },
+      browsers: {
+        listInstalled: () => installedBrowsersProvider.listInstalled(),
       }
     }
     return settingsApi;

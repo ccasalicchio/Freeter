@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { Button, CreateSettingsState, IconPicker, List, ReactComponent, SettingsEditorReactComponentProps, addItemToList, delete14Svg, removeItemFromList, SettingBlock, SettingRow, SettingActions } from '@/widgets/appModules';
+import { Button, CreateSettingsState, IconPicker, InstalledBrowser, List, ReactComponent, SettingsEditorReactComponentProps, addItemToList, delete14Svg, removeItemFromList, SettingBlock, SettingRow, SettingActions } from '@/widgets/appModules';
 import { useEffect, useRef, useState } from 'react';
 
 export type IconMode = 'default' | 'favicon' | 'custom' | 'glyph';
@@ -15,6 +15,8 @@ export interface Settings {
   glyph: string,
   glyphColor: string,
   browserPath: string,
+  /** arguments before the URL, from a detected browser (e.g. flatpak run ...); empty for a custom path */
+  browserArgs: string[],
 }
 
 export const createSettingsState: CreateSettingsState<Settings> = (settings) => ({
@@ -24,12 +26,42 @@ export const createSettingsState: CreateSettingsState<Settings> = (settings) => 
   glyph: typeof settings.glyph === 'string' ? settings.glyph : 'link',
   glyphColor: typeof settings.glyphColor === 'string' ? settings.glyphColor : '',
   browserPath: typeof settings.browserPath === 'string' ? settings.browserPath : '',
+  browserArgs: Array.isArray(settings.browserArgs) ? settings.browserArgs.filter((a): a is string => typeof a === 'string') : [],
 })
+
+const defaultBrowserValue = '';
+const otherBrowserValue = 'other';
+
+/** the dropdown value for the saved browser: default, one of the detected ones, or other (a custom path) */
+export function browserSelectValue(browserPath: string, browserArgs: string[], browsers: InstalledBrowser[] | null): string {
+  if (browserPath === '') {
+    return defaultBrowserValue;
+  }
+  const i = (browsers ?? []).findIndex(b => b.path === browserPath && JSON.stringify(b.args) === JSON.stringify(browserArgs));
+  return i >= 0 ? `browser:${i}` : otherBrowserValue;
+}
 
 function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactComponentProps<Settings>) {
   const urlRefs = useRef<Array<HTMLInputElement|null>>([]);
   const {updateSettings} = settingsApi;
   const [triggerLastUrlFocus, setTriggerLastUrlFocus] = useState(false);
+  /** detected browsers, null while looking */
+  const [browsers, setBrowsers] = useState<InstalledBrowser[] | null>(null);
+  /** "Other browser..." picked while no custom path is set yet */
+  const [otherPicked, setOtherPicked] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    settingsApi.browsers.listInstalled().then(
+      list => alive && setBrowsers(list),
+      () => alive && setBrowsers([])
+    );
+    return () => {
+      alive = false;
+    };
+  }, [settingsApi.browsers]);
+
+  const selectedBrowser = otherPicked ? otherBrowserValue : browserSelectValue(settings.browserPath, settings.browserArgs, browsers);
 
   useEffect(() => {
     if (triggerLastUrlFocus) {
@@ -124,25 +156,48 @@ function SettingsEditorComp({settings, settingsApi}: SettingsEditorReactComponen
       </SettingBlock>
 
       <SettingBlock
-        titleForId='link-browser-path'
-        title='Open With Browser (optional)'
-        moreInfo='Full path of a browser executable to open the links with. Leave empty to use the OS default browser.'
+        titleForId='link-browser'
+        title='Open With Browser'
+        moreInfo='The browser that opens the links: the default browser of your system, one of the browsers found on this computer, or another browser program you choose.'
       >
-        <SettingRow>
-          <input
-            id='link-browser-path'
-            type='text'
-            value={settings.browserPath}
-            placeholder='e.g. C:\Program Files\Google\Chrome\Application\chrome.exe'
-            onChange={e => updateSettings({ ...settings, browserPath: e.target.value })}
-          />
-          <Button caption='Browse…' onClick={async () => {
-            const { canceled, filePaths } = await settingsApi.dialog.showOpenFileDialog({ defaultPath: settings.browserPath, multiSelect: false });
-            if (!canceled && filePaths[0]) {
-              updateSettings({ ...settings, browserPath: filePaths[0] });
+        <select
+          id='link-browser'
+          value={selectedBrowser}
+          onChange={e => {
+            const v = e.target.value;
+            if (v === otherBrowserValue) {
+              setOtherPicked(true);
+              updateSettings({ ...settings, browserArgs: [] });
+              return;
             }
-          }} />
-        </SettingRow>
+            setOtherPicked(false);
+            const b = v.startsWith('browser:') ? browsers?.[Number(v.slice('browser:'.length))] : undefined;
+            updateSettings({ ...settings, browserPath: b?.path ?? '', browserArgs: b ? [...b.args] : [] });
+          }}
+        >
+          <option value={defaultBrowserValue}>Default browser (system setting)</option>
+          {browsers === null && <option disabled value='loading'>Looking for browsers…</option>}
+          {(browsers ?? []).map((b, i) => <option key={`${b.path} ${b.args.join(' ')}`} value={`browser:${i}`}>{b.name}</option>)}
+          <option value={otherBrowserValue}>Other browser…</option>
+        </select>
+        {selectedBrowser === otherBrowserValue && (
+          <SettingRow>
+            <input
+              id='link-browser-path'
+              type='text'
+              aria-label='Browser program'
+              value={settings.browserPath}
+              placeholder='e.g. C:\Program Files\Google\Chrome\Application\chrome.exe'
+              onChange={e => updateSettings({ ...settings, browserPath: e.target.value, browserArgs: [] })}
+            />
+            <Button caption='Browse…' onClick={async () => {
+              const { canceled, filePaths } = await settingsApi.dialog.showOpenFileDialog({ defaultPath: settings.browserPath, multiSelect: false });
+              if (!canceled && filePaths[0]) {
+                updateSettings({ ...settings, browserPath: filePaths[0], browserArgs: [] });
+              }
+            }} />
+          </SettingRow>
+        )}
       </SettingBlock>
     </>
   )

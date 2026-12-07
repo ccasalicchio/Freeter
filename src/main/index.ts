@@ -25,6 +25,9 @@ import { createPopupContextMenuUseCase } from '@/application/useCases/contextMen
 import { createContextMenuProvider } from '@/infra/contextMenuProvider/contextMenuProvider';
 import { createClipboardControllers } from '@/controllers/clipboard';
 import { createShellControllers } from '@/controllers/shell';
+import { createBrowsersControllers } from '@/controllers/browsers';
+import { createInstalledBrowsersProvider } from '@/infra/installedBrowsersProvider/installedBrowsersProvider';
+import { createListInstalledBrowsersUseCase } from '@/application/useCases/browsers/listInstalledBrowsers';
 import { createWriteTextIntoClipboardUseCase } from '@/application/useCases/clipboard/writeTextIntoClipboard';
 import { createReadTextFromClipboardUseCase } from '@/application/useCases/clipboard/readTextFromClipboard';
 import { createClipboardProvider } from '@/infra/clipboardProvider/clipboardProvider';
@@ -478,6 +481,9 @@ if (!app.requestSingleInstanceLock()) {
       ...createContextMenuControllers({ popupContextMenuUseCase }),
       ...createClipboardControllers({ writeBookmarkIntoClipboardUseCase, writeTextIntoClipboardUseCase, readTextFromClipboardUseCase }),
       ...createShellControllers({ openExternalUrlUseCase, openPathUseCase, openAppUseCase }),
+      ...createBrowsersControllers({
+        listInstalledBrowsersUseCase: createListInstalledBrowsersUseCase({ installedBrowsersProvider: createInstalledBrowsersProvider() })
+      }),
       ...createProcessControllers({ getProcessInfoUseCase, getSystemMetricsUseCase }),
       ...createDialogControllers({
         showMessageBoxUseCase: dialogShowMessageBoxUseCase,

@@ -39,6 +39,12 @@ export const snippetInterpreterSettingKey = snippetInterpreterKey;
 /** commander settings key of the per-widget "Allow AI to run" opt-in; only the user can set it */
 export const commanderAllowAiRunKey = 'allowAiRun';
 
+/**
+ * link-opener settings keys of the program its links open with (and that
+ * program's arguments): a click runs it, so only the user can set them
+ */
+export const linkOpenerBrowserKeys: readonly string[] = ['browserPath', 'browserArgs'];
+
 export interface ActionTargetValue {
   /** 'url' | 'body' (webhook-button), 'url' (link-opener), 'cmd' | 'cwd' (commander) */
   field: string;
@@ -401,6 +407,43 @@ export function recordSnippetCodesAsMcp(store: ActionTargetStore, codes: Iterabl
 /** whether this exact code text of the widget was written over MCP */
 export function isMcpWrittenSnippetCode(store: ActionTargetStore, widgetId: string, code: string): boolean {
   return store.widgets[widgetId]?.code?.includes(hashSnippetCode(code)) ?? false;
+}
+
+/**
+ * The link-opener browser (the program a click runs, with its arguments) can
+ * be set by the user only: in a state an MCP write is about to save, every
+ * link-opener whose browserPath/browserArgs differ from what it has in
+ * `current` (a new widget: none, a duplicate_workflow clone: its source's)
+ * gets those values back. Mutates `next`; returns the ids changed.
+ * Undo needs no pass: every value it can restore was saved by the user.
+ */
+export function keepLinkOpenerBrowserUserOnly(
+  next: AppStateDoc,
+  current: AppStateDoc | null,
+  clonedFrom: Readonly<Record<string, string>> = {}
+): string[] {
+  const currentWidgets = widgetsOf(current);
+  const browserOf = (w: WidgetLike): Record<string, unknown> => w?.type === 'link-opener'
+    ? Object.fromEntries(linkOpenerBrowserKeys.filter(k => w.settings?.[k] !== undefined).map(k => [k, w.settings?.[k]]))
+    : {};
+  const changed: string[] = [];
+  for (const [id, widget] of Object.entries(widgetsOf(next))) {
+    if (widget?.type !== 'link-opener') {
+      continue;
+    }
+    const sourceId = clonedFrom[id];
+    const allowed = currentWidgets[id] ? browserOf(currentWidgets[id]) : sourceId !== undefined ? browserOf(currentWidgets[sourceId]) : {};
+    if (JSON.stringify(browserOf(widget)) === JSON.stringify(allowed)) {
+      continue;
+    }
+    const settings = { ...widget.settings };
+    for (const k of linkOpenerBrowserKeys) {
+      delete settings[k];
+    }
+    widget.settings = { ...settings, ...allowed };
+    changed.push(id);
+  }
+  return changed;
 }
 
 /**
