@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ccasalicchio/Freeter/releases/download/v3.0.0-alpha.8/Freeter3-3.0.0-alpha.8-win-x64.msi"><strong>⬇ Download Freeter 3 for Windows (MSI, 3.0.0-alpha.8)</strong></a><br/>
+  <a href="https://github.com/ccasalicchio/Freeter/releases/download/v3.0.0-alpha.9/Freeter3-3.0.0-alpha.9-win-x64.msi"><strong>⬇ Download Freeter 3 for Windows (MSI, 3.0.0-alpha.9)</strong></a><br/>
   macOS, Linux and other versions: <a href="https://github.com/ccasalicchio/Freeter/releases/latest">latest release</a> •
   <a href="#installing-freeter-3-pre-release">install notes</a> (the installers are not code-signed yet)
 </p>
