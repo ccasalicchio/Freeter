@@ -878,6 +878,36 @@ describe('MCP server: freeter_run_commander (T010)', () => {
     }
   });
 
+  it.each([
+    ['update_widget browserPath', { tool: 'freeter_update_widget', args: { widgetId: 'LO1', settings: { browserPath: 'C:\\Windows\\System32\\cmd.exe' } } }],
+    ['update_widget browserArgs', { tool: 'freeter_update_widget', args: { widgetId: 'LO1', settings: { browserArgs: ['-Command', 'calc'] } } }],
+    ['create_widget', { tool: 'freeter_create_widget', args: { workflowId: 'W1', type: 'link-opener', name: 'X', settings: { urls: ['https://x.example/'], browserPath: '/bin/sh', browserArgs: ['-c'] } } }],
+  ])('MCP should not be able to set the link-opener browser with %s', async (_name, { tool, args }) => {
+    const { call, appDataStorage, noSideEffects, teardown } = await setup();
+    const before = await appDataStorage.getText('app');
+    try {
+      const res = await call(tool, args);
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain('can only be changed by the user');
+      expect(await appDataStorage.getText('app')).toBe(before);
+      noSideEffects();
+    } finally {
+      await teardown();
+    }
+  });
+
+  it('editing a link-opener over MCP keeps the browser the user chose', async () => {
+    const { call, savedObj, teardown } = await setup();
+    try {
+      expect((await call('freeter_update_widget', { widgetId: 'LO1', settings: { urls: ['https://c.example/'] } })).isError).toBe(false);
+      const lo1 = (await savedObj()).entities.widgets.LO1 as { settings: Record<string, unknown> };
+      expect(lo1.settings.browserPath).toBe(powershellPath);
+      expect(lo1.settings.urls).toEqual(['https://c.example/']);
+    } finally {
+      await teardown();
+    }
+  });
+
   it('a duplicated commander should not inherit the opt-in', async () => {
     const { call, savedObj, noSideEffects, teardown } = await setup();
     try {

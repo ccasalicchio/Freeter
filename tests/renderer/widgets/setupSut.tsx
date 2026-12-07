@@ -65,6 +65,10 @@ export function setupSettingsSut<T>(reactComp: ReactComponent<SettingsEditorReac
             showOpenFileDialog: jest.fn(),
             showAppManager: jest.fn(),
             ...mockSettingsApi.dialog
+          },
+          browsers: {
+            listInstalled: jest.fn(async () => []),
+            ...mockSettingsApi.browsers
           }
         }}
         sharedState={sharedState}

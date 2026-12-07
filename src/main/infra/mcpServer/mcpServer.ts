@@ -42,6 +42,7 @@ import { HttpRequestConfig, HttpResponse } from '@common/base/http';
 import { RunNowResult } from '@/infra/autoBackup/autoBackup';
 import {
   ActionTargetStore, ActionTargetValue, actionTargetValues, addLiveTargetHashes, commanderAllowAiRunKey, commanderCmdLines,
+  keepLinkOpenerBrowserUserOnly, linkOpenerBrowserKeys,
   createEmptyActionTargetStore, isMcpWrittenSnippetCode, keepCommanderOptInUserOnly, keepSnippetInterpreterUserOnly, mcpWrittenTargets,
   parseActionTargetStore, pruneActionTargetStore, recordAllCurrentTargetsAsMcp, recordMcpSnippetCodeWrite, recordMcpTargetWrites,
   recordSnippetCodesAsMcp, snippetInterpreterSettingKey, snippetWidgetType, snippetsWithChangedLanguage
@@ -176,6 +177,9 @@ export function createFreeterMcpServer({
   }
 
   const allowAiRunRefusedMessage = `The commander setting "${commanderAllowAiRunKey}" ("Allow AI to run these command-lines") can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
+
+  const browserRefusedMessage = 'The link-opener settings "browserPath" and "browserArgs" (the program its links open with) can only be changed by the user, '
+    + 'in the widget\'s settings in Freeter. Nothing was written.';
 
   const interpreterRefusedMessage = `The code-snippet setting "${snippetInterpreterSettingKey}" (the interpreter command the widget's Run button executes) can only be changed by the user, in the widget's settings in Freeter. Nothing was written.`;
 
@@ -381,6 +385,7 @@ export function createFreeterMcpServer({
       const prevState = parseAppState(prevJson);
       keepCommanderOptInUserOnly(stateObj, prevState);
       keepSnippetInterpreterUserOnly(stateObj, prevState, clonedFrom);
+      keepLinkOpenerBrowserUserOnly(stateObj, prevState, clonedFrom);
       const ops = undoLabel && prevJson !== undefined ? diffState(JSON.parse(prevJson), stateObj) : null;
       if (ops) {
         pushUndo({ label: undoLabel as string, at: new Date().toISOString(), state: ops });
@@ -652,6 +657,9 @@ export function createFreeterMcpServer({
       }
       if (type === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
         return errorResult(allowAiRunRefusedMessage);
+      }
+      if (type === 'link-opener' && settings && linkOpenerBrowserKeys.some(k => Object.prototype.hasOwnProperty.call(settings, k))) {
+        return errorResult(browserRefusedMessage);
       }
       if (type === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);
@@ -965,6 +973,9 @@ export function createFreeterMcpServer({
       }
       if (widgetType === 'commander' && settings && Object.prototype.hasOwnProperty.call(settings, commanderAllowAiRunKey)) {
         return errorResult(allowAiRunRefusedMessage);
+      }
+      if (widgetType === 'link-opener' && settings && linkOpenerBrowserKeys.some(k => Object.prototype.hasOwnProperty.call(settings, k))) {
+        return errorResult(browserRefusedMessage);
       }
       if (widgetType === snippetWidgetType && settings && Object.prototype.hasOwnProperty.call(settings, snippetInterpreterSettingKey)) {
         return errorResult(interpreterRefusedMessage);

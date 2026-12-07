@@ -24,21 +24,32 @@ async function setup(initState: AppState) {
   }
 
   const openAppManagerUseCase = jest.fn();
+  const installedBrowsersProvider = {
+    listInstalled: jest.fn(async () => [{ name: 'Firefox', path: '/usr/bin/firefox', args: [] }])
+  };
 
   const getWidgetSettingsApiUseCase = createGetWidgetSettingsApiUseCase({
     appStore,
     dialogProvider,
-    openAppManagerUseCase
+    openAppManagerUseCase,
+    installedBrowsersProvider
   });
   return {
     appStore,
     dialogProvider,
+    installedBrowsersProvider,
     openAppManagerUseCase,
     getWidgetSettingsApiUseCase
   }
 }
 
 describe('getWidgetSettingsApiUseCase()', () => {
+  it('lists the installed browsers through the provider', async () => {
+    const { getWidgetSettingsApiUseCase, installedBrowsersProvider } = await setup(fixtureAppState({}));
+    await expect(getWidgetSettingsApiUseCase().browsers.listInstalled()).resolves.toEqual([{ name: 'Firefox', path: '/usr/bin/firefox', args: [] }]);
+    expect(installedBrowsersProvider.listInstalled).toHaveBeenCalledTimes(1);
+  });
+
   describe('updateSettings', () => {
     it('should do nothing, if widgetInEnv is null', async () => {
       const newSettings = {
