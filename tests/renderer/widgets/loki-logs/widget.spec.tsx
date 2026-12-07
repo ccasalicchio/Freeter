@@ -186,10 +186,13 @@ describe('Loki Logs Widget', () => {
 
   it('should not notify on the first load, then only for new lines that match the filter', async () => {
     const show = jest.fn();
+    // built once: ns() reads the clock, so building it twice could give the
+    // "same" lines new timestamps when a millisecond passes in between
+    const later = res(streams([ns(2000, 2), 'all fine'], [ns(1500, 3), 'an Error happened']));
     const request = jest.fn()
       .mockResolvedValueOnce(res(streams([ns(5000, 1), 'ERROR already there'])))
-      .mockResolvedValueOnce(res(streams([ns(2000, 2), 'all fine'], [ns(1500, 3), 'an Error happened'])))
-      .mockResolvedValue(res(streams([ns(2000, 2), 'all fine'], [ns(1500, 3), 'an Error happened']))); // nothing new
+      .mockResolvedValueOnce(later)
+      .mockResolvedValue(later); // nothing new
     const { userEvent } = setupSut(fixtureSettings({ notifyOnMatch: true, notifyFilter: 'error' }), {
       mockWidgetApi: { http: { request }, notification: { show } }
     });
