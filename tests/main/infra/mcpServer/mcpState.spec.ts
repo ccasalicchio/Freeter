@@ -231,7 +231,7 @@ describe('mcpState phase 1', () => {
     const state = fixtureState();
     const res = createProjectInState(state, 'Gamma', () => 'GEN-P');
     expect(res).toEqual({ projectId: 'GEN-P' });
-    expect(state.obj.entities.projects['GEN-P']).toEqual({ id: 'GEN-P', settings: { name: 'Gamma' }, workflowIds: [], currentWorkflowId: '' });
+    expect(state.obj.entities.projects['GEN-P']).toEqual({ id: 'GEN-P', settings: { name: 'Gamma', memSaver: {} }, workflowIds: [], currentWorkflowId: '' });
     expect(state.obj.ui.projectSwitcher?.projectIds).toEqual(['P2', 'P1', 'GEN-P']);
   })
 
