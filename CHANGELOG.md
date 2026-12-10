@@ -1,5 +1,11 @@
 # freeter
 
+## 3.0.0-alpha.10
+
+### Patch Changes
+
+- Fixed a blank, unresponsive window when opening, in Manage Projects, a project created by an AI client over MCP (it lacked the memory-saver settings). Such projects are repaired when Freeter loads, and MCP now creates complete projects.
+
 ## 3.0.0-alpha.9
 
 ### Minor Changes
