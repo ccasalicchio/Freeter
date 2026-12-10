@@ -7,6 +7,7 @@ import { mapEntityCollection } from '@/base/entityCollection';
 import { createEntitiesState, EntitiesState } from '@/base/state/entities';
 import { createUiState, UiState } from '@/base/state/ui';
 import { Widget } from '@/base/widget';
+import { Project } from '@/base/project';
 import { MigrateVersionedObject } from '@common/base/versionedObject';
 
 export const currentAppStateVersion = 2;
@@ -35,6 +36,26 @@ export function prepareWidgetSettings(widget: Widget, widgetTypes: EntitiesState
   return widget;
 }
 
+/**
+ * Fills the settings a project must have: projects written outside the
+ * renderer (e.g. over MCP before 3.0.0-alpha.10) could lack memSaver, and
+ * the project settings screen crashed on them.
+ */
+export function prepareProjectSettings(project: Project): Project {
+  const { settings } = project;
+  if (settings && typeof settings.memSaver === 'object' && settings.memSaver !== null) {
+    return project;
+  }
+  return {
+    ...project,
+    settings: {
+      ...settings,
+      name: typeof settings?.name === 'string' ? settings.name : '',
+      memSaver: {},
+    }
+  };
+}
+
 export function initAppStateWidgets(appState: AppState): AppState {
   const { widgets, widgetTypes } = appState.entities;
   const updWidgets = mapEntityCollection(widgets, widget => prepareWidgetSettings(widget, widgetTypes))
@@ -44,6 +65,18 @@ export function initAppStateWidgets(appState: AppState): AppState {
     entities: {
       ...appState.entities,
       widgets: updWidgets
+    }
+  }
+}
+
+/** Prepares a loaded state: widget settings with their type's defaults, projects with their required settings */
+export function initAppState(appState: AppState): AppState {
+  const withWidgets = initAppStateWidgets(appState);
+  return {
+    ...withWidgets,
+    entities: {
+      ...withWidgets.entities,
+      projects: mapEntityCollection(withWidgets.entities.projects, prepareProjectSettings)
     }
   }
 }

@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { AppState, initAppStateWidgets, mergeAppStateWithPersistentAppState } from '@/base/state/app';
+import { AppState, initAppState, mergeAppStateWithPersistentAppState } from '@/base/state/app';
 import { createAppStore } from '@/data/appStore';
 import { createStore } from '@common/data/store';
 import { StateStorage } from '@common/data/stateStorage';
@@ -27,7 +27,7 @@ describe('AppStore', () => {
 
       const gotVal = createAppStore(deps, initialState, onReady);
       expect(mockedCreateStore).toBeCalledTimes(1);
-      expect(mockedCreateStore).toBeCalledWith(deps, initialState, initAppStateWidgets, mergeAppStateWithPersistentAppState, onReady);
+      expect(mockedCreateStore).toBeCalledWith(deps, initialState, initAppState, mergeAppStateWithPersistentAppState, onReady);
       expect(gotVal).toBe(retVal);
     })
   })

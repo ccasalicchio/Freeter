@@ -3,7 +3,7 @@
  * GNU General Public License v3.0 or later (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
  */
 
-import { AppState, createAppState, initAppStateWidgets, createPersistentAppState, mergeAppStateWithPersistentAppState, PersistentAppState } from '@/base/state/app';
+import { AppState, createAppState, initAppState, initAppStateWidgets, prepareProjectSettings, createPersistentAppState, mergeAppStateWithPersistentAppState, PersistentAppState } from '@/base/state/app';
 import { CreateSettingsState } from '@/widgets/appModules';
 import { fixtureWidgetA } from '@tests/base/fixtures/widget';
 import { fixtureAppConfig } from '@tests/base/fixtures/appConfig';
@@ -25,6 +25,30 @@ const createSettingsState: CreateSettingsState<Settings> = settings => ({
 })
 
 describe('AppState', () => {
+  describe('initAppState', () => {
+    it('gives projects without memSaver settings an empty one, keeping their other settings', () => {
+      const state = createAppState();
+      const withMcpProject = {
+        ...state,
+        entities: {
+          ...state.entities,
+          projects: {
+            OK: { id: 'OK', settings: { name: 'Ok', memSaver: { workflowInactiveAfter: 5 } }, workflowIds: [], currentWorkflowId: '' },
+            QA: { id: 'QA', settings: { name: 'QA (temp)', isArchived: true }, workflowIds: ['W'], currentWorkflowId: 'W' },
+          },
+        },
+      } as unknown as AppState;
+      const got = initAppState(withMcpProject);
+      expect(got.entities.projects.QA!.settings).toEqual({ name: 'QA (temp)', isArchived: true, memSaver: {} });
+      expect(got.entities.projects.QA!.workflowIds).toEqual(['W']);
+      expect(got.entities.projects.OK).toBe(withMcpProject.entities.projects.OK);
+    });
+
+    it('prepareProjectSettings also copes with missing settings', () => {
+      expect(prepareProjectSettings({ id: 'X', workflowIds: [], currentWorkflowId: '' } as never).settings).toEqual({ name: '', memSaver: {} });
+    });
+  });
+
   describe('initAppStateWidgets', () => {
     it('should update widgets\' settings to the current structure', async () => {
       const widgetType = 'WIDGET-TYPE';

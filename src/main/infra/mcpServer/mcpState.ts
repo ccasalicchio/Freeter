@@ -15,7 +15,7 @@ import { exportOnlyBlankedSettingsByWidgetType, secretSettingsByWidgetType } fro
 
 interface EntityBase { id: string }
 interface ProjectEntity extends EntityBase {
-  settings: { name?: string; isArchived?: boolean };
+  settings: { name?: string; isArchived?: boolean; memSaver?: Record<string, unknown> };
   workflowIds: string[];
   currentWorkflowId: string;
 }
@@ -750,7 +750,8 @@ export function createProjectInState(
   const projectId = generateId();
   state.obj.entities.projects[projectId] = {
     id: projectId,
-    settings: { name },
+    // memSaver: the renderer's project settings screen requires it
+    settings: { name, memSaver: {} },
     workflowIds: [],
     currentWorkflowId: ''
   };
